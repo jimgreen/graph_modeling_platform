@@ -66,6 +66,15 @@ describe("自定义深蓝画布的可读性", () => {
         expect(custom.primary).not.toBe(CANVAS_THEME_COLORS.dark.primary);
         expect(contrastRatio(custom.primary, custom.canvasBackground)).toBeGreaterThanOrEqual(4.5);
     });
+
+    it("自定义模式支持 transparent 与带透明度背景色且不被重置为默认深蓝", () => {
+        expect(parseCssColor("transparent")).toEqual([0, 0, 0, 0]);
+        expect(parseCssColor("  TRANSPARENT ")).toEqual([0, 0, 0, 0]);
+        expect(themeCanvasFill("custom", undefined, "transparent")).toBe("transparent");
+        const transparentTheme = customCanvasThemeColorsFor("transparent");
+        expect(transparentTheme.canvasBackground).toBe("transparent");
+        expect(transparentTheme.primary).toBe(CANVAS_THEME_COLORS.light.primary);
+    });
 });
 
 describe("画布配色：深浅两套值都要有", () => {

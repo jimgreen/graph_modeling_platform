@@ -12441,6 +12441,14 @@ body.canvas-drawing-mode .image-picker-backdrop * {
   opacity: 0.55 !important;
 }
 
+.deferred-color-input.transparent .deferred-color-swatch-trigger {
+  background: transparent;
+}
+
+.deferred-color-input.transparent .deferred-color-swatch-trigger .ant-color-picker-color-block-inner {
+  opacity: 0.22;
+}
+
 /* 取色弹窗打开且未点击「确认」前，保持外部控件色块显示已提交颜色 */
 .deferred-color-input.picker-open .ant-color-picker-color-block-inner {
   background: var(--deferred-committed-color) !important;
@@ -12459,6 +12467,87 @@ body.canvas-drawing-mode .image-picker-backdrop * {
   gap: 6px;
   padding-top: 6px;
   border-top: 1px solid #e2e8f0;
+}
+
+.deferred-color-picker-footer-tools {
+  margin-right: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.deferred-color-picker-transparent,
+.deferred-color-picker-eyedropper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid #cbd5e1;
+  color: #334155;
+  background: #ffffff;
+}
+
+.deferred-color-picker-transparent:hover,
+.deferred-color-picker-eyedropper:hover {
+  border-color: #60a5fa;
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+
+.deferred-color-picker-transparent.active {
+  border-color: #1d4ed8;
+  color: #ffffff;
+  background: #2563eb;
+}
+
+.deferred-color-custom-trigger-host {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.screen-color-eyedropper-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.screen-color-eyedropper-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  color: #475569;
+  background: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.screen-color-eyedropper-button:hover:not(:disabled) {
+  border-color: #3b82f6;
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+
+.screen-color-eyedropper-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.screen-color-eyedropper-fallback-input {
+  position: absolute;
+  width: 0;
+  height: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .deferred-color-picker-footer button {
@@ -14007,9 +14096,34 @@ body.canvas-drawing-mode .image-picker-backdrop * {
   vertical-align: top;
 }
 
-.custom-canvas-background-input .ant-input {
-  min-width: 0;
-  width: auto;
+.canvas-theme-custom-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.canvas-theme-custom-swatch {
+  position: relative;
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  flex: 0 0 11px;
+  border-radius: 2px;
+  border: 1px solid rgba(15, 23, 42, 0.28);
+  overflow: hidden;
+  background:
+    linear-gradient(45deg, #cbd5e1 25%, transparent 25%, transparent 75%, #cbd5e1 75%),
+    linear-gradient(45deg, #cbd5e1 25%, transparent 25%, transparent 75%, #cbd5e1 75%),
+    #ffffff;
+  background-position: 0 0, 3px 3px, 0 0;
+  background-size: 6px 6px;
+}
+
+.canvas-theme-custom-swatch-fill {
+  position: absolute;
+  inset: 0;
 }
 
 /* 主题切换按钮独占背景色单元格的一行，避免自定义输入出现后被多控件 flex 压窄。 */

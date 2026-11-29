@@ -41,4 +41,19 @@ describe("normalizeColorConfig custom theme", () => {
     expect(normalized.canvasThemeMode).toBe("light");
     expect(normalized.customTheme.background).toBe("#192586");
   });
+
+  test("preserves transparent and alpha-channel custom canvas backgrounds", () => {
+    const transparentConfig = normalizeColorConfig({
+      canvasThemeMode: "custom",
+      customTheme: { background: "  Transparent " }
+    });
+    expect(transparentConfig.canvasThemeMode).toBe("custom");
+    expect(transparentConfig.customTheme.background).toBe("transparent");
+
+    const alphaHexConfig = normalizeColorConfig({
+      canvasThemeMode: "custom",
+      customTheme: { background: "#19258680" }
+    });
+    expect(alphaHexConfig.customTheme.background).toBe("#19258680");
+  });
 });

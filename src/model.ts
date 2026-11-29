@@ -4843,8 +4843,11 @@ function normalizeCustomColorPalette(value?: CustomColorPaletteInput | null): Co
 export function normalizeCustomCanvasTheme(value?: CustomCanvasThemeInput | null): CustomCanvasThemeConfig {
   const candidateBackground = typeof value?.background === "string" ? value.background.trim() : "";
   const parsedBackground = candidateBackground ? parseCssColor(candidateBackground) : null;
+  const normalizedBackground = parsedBackground
+    ? (candidateBackground.toLowerCase() === "transparent" ? "transparent" : candidateBackground)
+    : CUSTOM_CANVAS_BACKGROUND;
   return {
-    background: parsedBackground && parsedBackground[3] > 0 ? candidateBackground : CUSTOM_CANVAS_BACKGROUND,
+    background: normalizedBackground,
     colorPalette: normalizeCustomColorPalette(value?.colorPalette)
   };
 }

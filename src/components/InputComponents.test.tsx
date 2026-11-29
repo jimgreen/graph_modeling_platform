@@ -12,7 +12,13 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 
-import { colorInputValue, DeferredColorInput, InlineEditableValue } from "./InputComponents";
+import {
+  colorInputValue,
+  DeferredColorInput,
+  InlineEditableValue,
+  pickColorWithEyeDropperOrFallback,
+  ScreenColorEyedropperButton
+} from "./InputComponents";
 
 /* ---------- 取色工具 ---------- */
 
@@ -574,5 +580,72 @@ describe("InlineEditableValue 编辑态的分支（源码守卫）", () => {
     expect(hits.length).toBeGreaterThan(0);
     // 兜底必须是 4：属性表多行属性行按 4 行排版，改成别的值属于排版语义变更
     expect(lineNumbersOf(src, "<TextArea {...inputProps} rows={rows ?? 6} />")).toEqual([]);
+  });
+});
+
+describe("DeferredColorInput allowAlpha 与屏幕吸管取色", () => {
+  test("allowAlpha 开启时识别全透明 hex/rgba 并提取半透明底色供色块展示", () => {
+    const zeroAlphaHex = renderColorInput({
+      value: "#19258600",
+      fallback: "#192586",
+      allowAlpha: true,
+      onCommit: vi.fn()
+    });
+    expect(wrapperClass(zeroAlphaHex)).toContain("transparent");
+    expect(pickedRgb(zeroAlphaHex)).toBe(hexToRgb("#192586"));
+
+    const semiAlphaHex = renderColorInput({
+      value: "#10203080",
+      fallback: "#192586",
+      allowAlpha: true,
+      onCommit: vi.fn()
+    });
+    expect(wrapperClass(semiAlphaHex)).not.toContain("transparent");
+    expect(pickedRgb(semiAlphaHex)).toBe(hexToRgb("#102030"));
+  });
+
+  test("pickColorWithEyeDropperOrFallback 优先调用原生 EyeDropper，缺失时降级触发隐藏 color input", async () => {
+    const onPicked = vi.fn();
+    const fallbackClick = vi.fn();
+    const fallbackInput = { click: fallbackClick } as unknown as HTMLInputElement;
+
+    vi.stubGlobal("window", {
+      EyeDropper: class {
+        async open() {
+          return { sRGBHex: "#345678" };
+        }
+      }
+    });
+    try {
+      await pickColorWithEyeDropperOrFallback(fallbackInput, onPicked);
+      expect(onPicked).toHaveBeenCalledWith("#345678");
+      expect(fallbackClick).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    onPicked.mockClear();
+    await pickColorWithEyeDropperOrFallback(fallbackInput, onPicked);
+    expect(fallbackClick).toHaveBeenCalledTimes(1);
+  });
+
+  test("DeferredColorInput 默认启用吸管屏幕取色并支持自定义触发器渲染", async () => {
+    const src = await readSource();
+    expect(src).toContain("enableEyeDropper = true");
+    expect(src).toContain('className="deferred-color-picker-eyedropper"');
+
+    const customTriggerHtml = renderColorInput({
+      value: "transparent",
+      fallback: "#192586",
+      allowAlpha: true,
+      showTransparentButton: false,
+      showPanelTransparentButton: true,
+      onCommit: vi.fn(),
+      renderTrigger: ({ transparent, displayColor }) =>
+        createElement("span", { "data-transparent": String(transparent), "data-display": displayColor }, "自定义")
+    });
+    expect(customTriggerHtml).toContain('data-transparent="true"');
+    expect(customTriggerHtml).toContain('data-display="transparent"');
+    expect(customTriggerHtml).toContain(">自定义<");
   });
 });

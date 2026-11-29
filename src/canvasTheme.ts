@@ -38,7 +38,11 @@ export function normalizeCanvasThemeMode(value: unknown): CanvasThemeMode {
 /** 给定主题返回画布底色。 */
 export function themeCanvasBackground(mode: CanvasThemeMode, customBackground = CUSTOM_CANVAS_BACKGROUND): string {
     if (mode === "dark") return DARK_CANVAS_BACKGROUND;
-    if (mode === "custom") return customBackground || CUSTOM_CANVAS_BACKGROUND;
+    if (mode === "custom") {
+        const trimmed = typeof customBackground === "string" ? customBackground.trim() : "";
+        if (!trimmed) return CUSTOM_CANVAS_BACKGROUND;
+        return trimmed.toLowerCase() === "transparent" ? "transparent" : trimmed;
+    }
     return LIGHT_CANVAS_BACKGROUND;
 }
 
@@ -271,8 +275,11 @@ const DARK_SEMANTIC: CanvasSemanticTokens = {
 
 /** 根据用户背景色生成自定义模式的辅助色。 */
 export function customCanvasThemeColorsFor(background = CUSTOM_CANVAS_BACKGROUND): CanvasThemeColors {
-    const parsed = parseCssColor(background);
-    const effectiveBackground = parsed ? background.trim() : CUSTOM_CANVAS_BACKGROUND;
+    const trimmed = typeof background === "string" ? background.trim() : "";
+    const parsed = parseCssColor(trimmed);
+    const effectiveBackground = parsed
+        ? (trimmed.toLowerCase() === "transparent" ? "transparent" : trimmed)
+        : CUSTOM_CANVAS_BACKGROUND;
     const rgb = parsed ? compositeOver(effectiveBackground, "#ffffff") : [11, 31, 58];
     const isDarkBackground = relativeLuminance([rgb[0], rgb[1], rgb[2]]) < 0.35;
     if (isDarkBackground) {
@@ -507,10 +514,11 @@ export function themeGlyphColor(color: unknown, mode: CanvasThemeMode, role: "fi
 // 可读性审计（测试与自检用）
 // ---------------------------------------------------------------------------
 
-/** 解析 #rgb / #rrggbb / #rrggbbaa / rgb() / rgba() 为 [r,g,b,a]。 */
+/** 解析 #rgb / #rrggbb / #rrggbbaa / rgb() / rgba() / transparent 为 [r,g,b,a]。 */
 export function parseCssColor(input: string): [number, number, number, number] | null {
     const value = String(input ?? "").trim().toLowerCase();
     if (!value) return null;
+    if (value === "transparent") return [0, 0, 0, 0];
     const hex = value.match(/^#([0-9a-f]{3,8})$/);
     if (hex) {
         const raw = hex[1];

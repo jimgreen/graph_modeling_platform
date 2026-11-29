@@ -272,37 +272,39 @@ describe("【基础】→【背景色】是三档主题切换", () => {
     expect(source).toContain('import { Segmented } from "antd";');
     expect(source).toContain('{ label: "白色", value: "light" }');
     expect(source).toContain('{ label: "黑色", value: "dark" }');
-    expect(source).toContain('{ label: "自定义", value: "custom" }');
+    expect(source).toContain('value: "custom"');
+    expect(source).toContain("<span>自定义</span>");
   });
 
-  test("只有自定义模式显示颜色输入", () => {
+  test("自定义颜色选择合入「自定义」分段按钮本身（单行一体，不折出第二行）", () => {
     const rowStart = source.indexOf('renderChineseParamHeader("canvasBackgroundColor")');
     expect(rowStart).toBeGreaterThan(-1);
-    // 取该行到下一个表头之间的一小段
     const rowEnd = source.indexOf("renderChineseParamHeader", rowStart + 10);
-    const row = source.slice(rowStart, rowEnd === -1 ? rowStart + 1200 : rowEnd);
-    expect(row).toContain('type="color"');
-    expect(row).toContain('themeMode === "custom"');
+    const row = source.slice(rowStart, rowEnd === -1 ? rowStart + 2800 : rowEnd);
+    expect(row).toContain("<DeferredColorInput");
+    expect(row).toContain("allowAlpha");
+    expect(row).toContain("enableEyeDropper");
+    expect(row).toContain("showPanelTransparentButton");
+    expect(row).toContain('className="canvas-theme-custom-option"');
+    expect(row).not.toContain("custom-canvas-background-input");
+    expect(row).not.toContain('type="color"');
   });
 
   test("三档选择走统一主题 setter，并清掉存量显式底色", () => {
     const index = source.indexOf('renderChineseParamHeader("canvasBackgroundColor")');
-    const row = source.slice(index, index + 1400);
+    const rowEnd = source.indexOf("renderChineseParamHeader", index + 10);
+    const row = source.slice(index, rowEnd === -1 ? index + 2800 : rowEnd);
     expect(row).toContain("setCanvasThemeMode(next)");
     expect(row).toContain('setCanvasBackgroundColor("")');
   });
 
-  test("自定义输入所在行解除固定高度，不能溢出覆盖背景图片行", () => {
-    expect(styles).toContain(".param-table tr:has(.custom-canvas-background-input)");
-    expect(styles).toContain("height: auto;");
-    expect(source).toContain('className="custom-canvas-background-input"');
-  });
-
-  test("自定义输入出现时三档主题按钮保持整行宽度，不被 flex 收缩", () => {
+  test("三档主题按钮保持整行宽度，自定义项内嵌色块预览样式齐备", () => {
     const index = source.indexOf('renderChineseParamHeader("canvasBackgroundColor")');
-    const row = source.slice(index, index + 1600);
+    const rowEnd = source.indexOf("renderChineseParamHeader", index + 10);
+    const row = source.slice(index, rowEnd === -1 ? index + 2800 : rowEnd);
     expect(row).toContain('className="canvas-theme-segmented"');
     expect(styles).toContain(".canvas-theme-segmented");
     expect(styles).toContain("flex: 0 0 100%;");
+    expect(styles).toContain(".canvas-theme-custom-swatch");
   });
 });

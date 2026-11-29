@@ -30,10 +30,87 @@ const { TextArea } = Input;
 /* 颜色输入 */
 
 const HEX_COLOR_INPUT_PATTERN = /^#[0-9a-f]{6}$/i;
+const HEX_ALPHA_COLOR_INPUT_PATTERN = /^#[0-9a-f]{8}$/i;
+const RGBA_COLOR_INPUT_PATTERN = /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*([0-9]*\.?[0-9]+))?\s*\)$/i;
 const TRANSPARENT_COLOR_VALUE = "transparent";
 
-const isTransparentColorValue = (value: string | undefined) =>
-  String(value ?? "").trim().toLowerCase() === TRANSPARENT_COLOR_VALUE;
+type BrowserEyeDropperConstructor = new () => {
+  open: (options?: { signal?: AbortSignal }) => Promise<{ sRGBHex: string }>;
+};
+
+function getBrowserEyeDropper(): BrowserEyeDropperConstructor | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  const ctor = (window as unknown as { EyeDropper?: unknown }).EyeDropper;
+  return typeof ctor === "function" ? (ctor as BrowserEyeDropperConstructor) : null;
+}
+
+export async function pickColorWithEyeDropperOrFallback(
+  fallbackInput: HTMLInputElement | null,
+  onPicked: (hex: string) => void
+): Promise<void> {
+  const EyeDropperCtor = getBrowserEyeDropper();
+  if (EyeDropperCtor) {
+    try {
+      const result = await new EyeDropperCtor().open();
+      if (result && typeof result.sRGBHex === "string" && result.sRGBHex.trim()) {
+        onPicked(result.sRGBHex.trim());
+      }
+    } catch {
+      // 用户取消屏幕吸管取色时静默忽略
+    }
+    return;
+  }
+  fallbackInput?.click();
+}
+
+const isTransparentColorValue = (value: string | undefined, allowAlpha = false) => {
+  const trimmed = String(value ?? "").trim().toLowerCase();
+  if (trimmed === TRANSPARENT_COLOR_VALUE) {
+    return true;
+  }
+  if (!allowAlpha) {
+    return false;
+  }
+  if (HEX_ALPHA_COLOR_INPUT_PATTERN.test(trimmed)) {
+    return Number.parseInt(trimmed.slice(7, 9), 16) === 0;
+  }
+  const rgbaMatch = RGBA_COLOR_INPUT_PATTERN.exec(trimmed);
+  if (rgbaMatch && rgbaMatch[4] !== undefined) {
+    return Number(rgbaMatch[4]) <= 0;
+  }
+  return false;
+};
+
+const extractOpaqueHexFromColor = (value: string, fallback: string): string => {
+  const trimmed = String(value ?? "").trim();
+  if (HEX_COLOR_INPUT_PATTERN.test(trimmed)) {
+    return trimmed;
+  }
+  if (HEX_ALPHA_COLOR_INPUT_PATTERN.test(trimmed)) {
+    return trimmed.slice(0, 7);
+  }
+  const rgbaMatch = RGBA_COLOR_INPUT_PATTERN.exec(trimmed);
+  if (rgbaMatch) {
+    const clampByte = (raw: string) => Math.max(0, Math.min(255, Number.parseInt(raw, 10) || 0));
+    const toHex = (num: number) => num.toString(16).padStart(2, "0");
+    return `#${toHex(clampByte(rgbaMatch[1]))}${toHex(clampByte(rgbaMatch[2]))}${toHex(clampByte(rgbaMatch[3]))}`;
+  }
+  return fallback;
+};
+
+const normalizeAlphaCapableColorValue = (value: string, fallback: string): string => {
+  const trimmed = String(value ?? "").trim();
+  if (
+    HEX_COLOR_INPUT_PATTERN.test(trimmed) ||
+    HEX_ALPHA_COLOR_INPUT_PATTERN.test(trimmed) ||
+    RGBA_COLOR_INPUT_PATTERN.test(trimmed)
+  ) {
+    return trimmed;
+  }
+  return fallback;
+};
 
 export const colorInputValue = (value: string, fallback = "#ffffff") =>
   HEX_COLOR_INPUT_PATTERN.test(value) ? value : fallback;
@@ -57,9 +134,22 @@ const joinInlineOptionValues = (options: readonly InlineEditableValueOption[] | 
   return out;
 };
 
+export type DeferredColorTriggerRenderState = {
+  color: string;
+  displayColor: string;
+  transparent: boolean;
+  open: boolean;
+  openPicker: () => void;
+};
+
 export type DeferredColorInputProps = {
   value: string;
   fallback?: string;
+  allowAlpha?: boolean;
+  enableEyeDropper?: boolean;
+  showTransparentButton?: boolean;
+  showPanelTransparentButton?: boolean;
+  renderTrigger?: (state: DeferredColorTriggerRenderState) => ReactNode;
   disabled?: boolean;
   modified?: boolean;
   className?: string;
@@ -68,9 +158,78 @@ export type DeferredColorInputProps = {
   onCommit: (value: string) => void;
 };
 
+function EyedropperSvgIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m2 22 1-1h3l9-9" />
+      <path d="M3 21v-3l9-9" />
+      <path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z" />
+    </svg>
+  );
+}
+
+export type ScreenColorEyedropperButtonProps = {
+  fallbackValue?: string;
+  disabled?: boolean;
+  title?: string;
+  "aria-label"?: string;
+  className?: string;
+  onPick: (color: string) => void;
+};
+
+/** 屏幕吸管取色按钮：优先调用原生 EyeDropper API，环境不支持时降级至系统颜色拾取框。 */
+export function ScreenColorEyedropperButton({
+  fallbackValue = "#192586",
+  disabled,
+  title = "屏幕点击取色",
+  "aria-label": ariaLabel = "屏幕点击取色",
+  className,
+  onPick
+}: ScreenColorEyedropperButtonProps) {
+  const fallbackInputRef = useRef<HTMLInputElement | null>(null);
+  const safeFallback = colorInputValue(fallbackValue, "#192586");
+
+  return (
+    <span className="screen-color-eyedropper-wrap">
+      <button
+        type="button"
+        disabled={disabled}
+        title={title}
+        aria-label={ariaLabel}
+        className={["screen-color-eyedropper-button", className].filter(Boolean).join(" ")}
+        onClick={() => {
+          if (!disabled) {
+            void pickColorWithEyeDropperOrFallback(fallbackInputRef.current, onPick);
+          }
+        }}
+      >
+        <EyedropperSvgIcon />
+      </button>
+      <input
+        ref={fallbackInputRef}
+        type="color"
+        tabIndex={-1}
+        aria-hidden="true"
+        className="screen-color-eyedropper-fallback-input"
+        value={safeFallback}
+        onChange={(event) => {
+          if (!disabled && event.target.value) {
+            onPick(event.target.value);
+          }
+        }}
+      />
+    </span>
+  );
+}
+
 export function DeferredColorInput({
   value,
   fallback = "#ffffff",
+  allowAlpha = false,
+  enableEyeDropper = true,
+  showTransparentButton = true,
+  showPanelTransparentButton = false,
+  renderTrigger,
   disabled,
   modified,
   className,
@@ -79,19 +238,44 @@ export function DeferredColorInput({
   onCommit
 }: DeferredColorInputProps) {
   const normalizedFallback = colorInputValue(fallback, "#ffffff");
-  const normalizedValue = colorInputValue(value, normalizedFallback);
-  const transparent = isTransparentColorValue(value);
+  const normalizedOpaqueValue = allowAlpha
+    ? extractOpaqueHexFromColor(value, normalizedFallback)
+    : colorInputValue(value, normalizedFallback);
+  const transparent = isTransparentColorValue(value, allowAlpha);
+  const normalizedValue = allowAlpha
+    ? (transparent ? normalizedOpaqueValue : normalizeAlphaCapableColorValue(value, normalizedOpaqueValue))
+    : normalizedOpaqueValue;
   const normalizedCommittedValue = transparent ? TRANSPARENT_COLOR_VALUE : normalizedValue;
-  const [draft, setDraft] = useState(normalizedValue);
+  const [draft, setDraft] = useState(normalizedOpaqueValue);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerColor, setPickerColor] = useState<ColorPickerProps["value"]>(normalizedValue);
-  const draftRef = useRef(normalizedValue);
+  const draftRef = useRef(normalizedOpaqueValue);
   const pickerColorRef = useRef<ColorPickerProps["value"]>(normalizedValue);
   const committedRef = useRef(normalizedCommittedValue);
   const onCommitRef = useRef(onCommit);
   const previousColorRef = useRef<string | null>(null);
+  const eyeDropperFallbackInputRef = useRef<HTMLInputElement | null>(null);
 
   const commitColor = (nextValue: string) => {
+    if (allowAlpha) {
+      if (isTransparentColorValue(nextValue, true)) {
+        previousColorRef.current = extractOpaqueHexFromColor(nextValue, draftRef.current || normalizedFallback);
+        if (committedRef.current !== TRANSPARENT_COLOR_VALUE) {
+          committedRef.current = TRANSPARENT_COLOR_VALUE;
+          onCommitRef.current(TRANSPARENT_COLOR_VALUE);
+        }
+        return;
+      }
+      const nextAlphaColor = normalizeAlphaCapableColorValue(nextValue, normalizedFallback);
+      const nextOpaqueDraft = extractOpaqueHexFromColor(nextAlphaColor, normalizedFallback);
+      draftRef.current = nextOpaqueDraft;
+      setDraft(nextOpaqueDraft);
+      if (nextAlphaColor !== committedRef.current) {
+        committedRef.current = nextAlphaColor;
+        onCommitRef.current(nextAlphaColor);
+      }
+      return;
+    }
     const nextColor = colorInputValue(nextValue, normalizedFallback);
     draftRef.current = nextColor;
     setDraft(nextColor);
@@ -107,11 +291,9 @@ export function DeferredColorInput({
     }
     if (committedRef.current === TRANSPARENT_COLOR_VALUE) {
       // Restore previous color
-      if (previousColorRef.current) {
-        const restoreColor = previousColorRef.current;
-        previousColorRef.current = null;
-        commitColor(restoreColor);
-      }
+      const restoreColor = previousColorRef.current || draftRef.current || normalizedFallback;
+      previousColorRef.current = null;
+      commitColor(restoreColor);
     } else {
       // Save current color and set to transparent
       previousColorRef.current = committedRef.current;
@@ -122,7 +304,24 @@ export function DeferredColorInput({
 
   const handleColorChange = (color: unknown, hex?: string) => {
     if (!disabled) {
-      const colorObject = color as { toHexString?: () => string } | null | undefined;
+      const colorObject = color as {
+        toHexString?: () => string;
+        toRgb?: () => { r: number; g: number; b: number; a?: number };
+      } | null | undefined;
+      if (allowAlpha && typeof colorObject?.toRgb === "function") {
+        const rgb = colorObject.toRgb();
+        if (typeof rgb?.a === "number" && rgb.a <= 0) {
+          const toHex = (num: number) => Math.max(0, Math.min(255, Math.round(num))).toString(16).padStart(2, "0");
+          previousColorRef.current = `#${toHex(rgb.r)}${toHex(rgb.g)}${toHex(rgb.b)}`;
+          draftRef.current = previousColorRef.current;
+          setDraft(previousColorRef.current);
+          if (committedRef.current !== TRANSPARENT_COLOR_VALUE) {
+            committedRef.current = TRANSPARENT_COLOR_VALUE;
+            onCommitRef.current(TRANSPARENT_COLOR_VALUE);
+          }
+          return;
+        }
+      }
       const nextColor = typeof hex === "string" && hex.trim()
         ? hex
         : typeof colorObject?.toHexString === "function"
@@ -141,29 +340,49 @@ export function DeferredColorInput({
     setPickerColor(color);
   };
 
+  const resetPickerDraftToCommitted = () => {
+    const initial = allowAlpha
+      ? (committedRef.current === TRANSPARENT_COLOR_VALUE
+        ? draftRef.current
+        : normalizeAlphaCapableColorValue(committedRef.current, draftRef.current))
+      : draftRef.current;
+    pickerColorRef.current = initial;
+    setPickerColor(initial);
+  };
+
   const handlePickerOpenChange = (nextOpen: boolean) => {
     if (disabled && nextOpen) {
       return;
     }
-    if (nextOpen) {
-      pickerColorRef.current = draftRef.current;
-      setPickerColor(draftRef.current);
-      setPickerOpen(true);
-    } else {
-      pickerColorRef.current = draftRef.current;
-      setPickerColor(draftRef.current);
-      setPickerOpen(false);
-    }
+    resetPickerDraftToCommitted();
+    setPickerOpen(nextOpen);
   };
 
   const handlePickerCancel = () => {
-    pickerColorRef.current = draftRef.current;
-    setPickerColor(draftRef.current);
+    resetPickerDraftToCommitted();
     setPickerOpen(false);
   };
 
   const handlePickerConfirm = () => {
     handleColorChange(pickerColorRef.current);
+    setPickerOpen(false);
+  };
+
+  const handlePickerEyeDropper = () => {
+    if (disabled) {
+      return;
+    }
+    void pickColorWithEyeDropperOrFallback(eyeDropperFallbackInputRef.current, (pickedHex) => {
+      pickerColorRef.current = pickedHex;
+      setPickerColor(pickedHex);
+    });
+  };
+
+  const handlePanelTransparentClick = () => {
+    if (disabled) {
+      return;
+    }
+    commitTransparent();
     setPickerOpen(false);
   };
 
@@ -173,13 +392,112 @@ export function DeferredColorInput({
 
   useEffect(() => {
     committedRef.current = normalizedCommittedValue;
-    draftRef.current = normalizedValue;
-    setDraft(normalizedValue);
+    draftRef.current = normalizedOpaqueValue;
+    setDraft(normalizedOpaqueValue);
     if (!pickerOpen) {
       pickerColorRef.current = normalizedValue;
       setPickerColor(normalizedValue);
     }
-  }, [normalizedCommittedValue, normalizedValue, pickerOpen]);
+  }, [normalizedCommittedValue, normalizedOpaqueValue, normalizedValue, pickerOpen]);
+
+  const renderPopupPanel = (panel: ReactNode) => (
+    <div
+      className="deferred-color-picker-panel"
+      onClick={(event) => event.stopPropagation()}
+      onMouseDown={(event) => event.stopPropagation()}
+    >
+      {panel}
+      <div className="deferred-color-picker-footer">
+        <div className="deferred-color-picker-footer-tools">
+          {showPanelTransparentButton && (
+            <button
+              type="button"
+              className={`deferred-color-picker-transparent ${transparent ? "active" : ""}`}
+              title={transparent ? "恢复不透明颜色" : "设置为透明色"}
+              aria-label={transparent ? "恢复不透明颜色" : "设置为透明色"}
+              aria-pressed={transparent}
+              onClick={handlePanelTransparentClick}
+            >
+              透明
+            </button>
+          )}
+          {enableEyeDropper && (
+            <button
+              type="button"
+              className="deferred-color-picker-eyedropper"
+              title="从屏幕点击取色"
+              aria-label="从屏幕点击取色"
+              onClick={handlePickerEyeDropper}
+            >
+              <EyedropperSvgIcon />
+              <span>取色</span>
+            </button>
+          )}
+        </div>
+        <button
+          type="button"
+          className="deferred-color-picker-cancel"
+          onClick={handlePickerCancel}
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          className="deferred-color-picker-confirm"
+          onClick={handlePickerConfirm}
+        >
+          确认
+        </button>
+      </div>
+    </div>
+  );
+
+  if (renderTrigger) {
+    const triggerNode = renderTrigger({
+      color: normalizedCommittedValue,
+      displayColor: transparent ? TRANSPARENT_COLOR_VALUE : normalizedValue,
+      transparent,
+      open: pickerOpen,
+      openPicker: () => handlePickerOpenChange(true)
+    });
+    return (
+      <span className="deferred-color-custom-trigger-host">
+        {pickerOpen ? (
+          <ColorPicker
+            value={pickerColor}
+            open={pickerOpen}
+            disabled={disabled}
+            disabledAlpha={!allowAlpha}
+            className={className}
+            aria-label={ariaLabel}
+            onOpenChange={handlePickerOpenChange}
+            onChange={handlePickerDraftChange}
+            panelRender={renderPopupPanel}
+          >
+            {triggerNode}
+          </ColorPicker>
+        ) : (
+          triggerNode
+        )}
+        {pickerOpen && enableEyeDropper && (
+          <input
+            ref={eyeDropperFallbackInputRef}
+            type="color"
+            tabIndex={-1}
+            aria-hidden="true"
+            className="screen-color-eyedropper-fallback-input"
+            value={draft}
+            onChange={(event) => {
+              if (!disabled && event.target.value) {
+                pickerColorRef.current = event.target.value;
+                setPickerColor(event.target.value);
+              }
+            }}
+          />
+        )}
+      </span>
+    );
+  }
 
   return (
     <span
@@ -192,32 +510,12 @@ export function DeferredColorInput({
           value={pickerColor}
           open={pickerOpen}
           disabled={disabled}
-          disabledAlpha
+          disabledAlpha={!allowAlpha}
           className={className}
           aria-label={ariaLabel}
           onOpenChange={handlePickerOpenChange}
           onChange={handlePickerDraftChange}
-          panelRender={(panel) => (
-            <div className="deferred-color-picker-panel">
-              {panel}
-              <div className="deferred-color-picker-footer">
-                <button
-                  type="button"
-                  className="deferred-color-picker-cancel"
-                  onClick={handlePickerCancel}
-                >
-                  取消
-                </button>
-                <button
-                  type="button"
-                  className="deferred-color-picker-confirm"
-                  onClick={handlePickerConfirm}
-                >
-                  确认
-                </button>
-              </div>
-            </div>
-          )}
+          panelRender={renderPopupPanel}
         />
       ) : (
         <button
@@ -241,17 +539,35 @@ export function DeferredColorInput({
           </span>
         </button>
       )}
-      <button
-        type="button"
-        className="deferred-color-transparent-button"
-        disabled={disabled}
-        title="设置为透明色"
-        aria-label={ariaLabel ? `${ariaLabel}设为透明色` : "设置为透明色"}
-        aria-pressed={transparent}
-        onClick={commitTransparent}
-      >
-        无
-      </button>
+      {pickerOpen && enableEyeDropper && (
+        <input
+          ref={eyeDropperFallbackInputRef}
+          type="color"
+          tabIndex={-1}
+          aria-hidden="true"
+          className="screen-color-eyedropper-fallback-input"
+          value={draft}
+          onChange={(event) => {
+            if (!disabled && event.target.value) {
+              pickerColorRef.current = event.target.value;
+              setPickerColor(event.target.value);
+            }
+          }}
+        />
+      )}
+      {showTransparentButton && (
+        <button
+          type="button"
+          className="deferred-color-transparent-button"
+          disabled={disabled}
+          title="设置为透明色"
+          aria-label={ariaLabel ? `${ariaLabel}设为透明色` : "设置为透明色"}
+          aria-pressed={transparent}
+          onClick={commitTransparent}
+        >
+          无
+        </button>
+      )}
     </span>
   );
 }

@@ -59,6 +59,9 @@ const defaultCustomTheme = {
 function normalizeCssColor(value, fallback) {
   if (typeof value !== "string") return fallback;
   const candidate = value.trim();
+  if (/^transparent$/i.test(candidate)) {
+    return "transparent";
+  }
   if (/^#[0-9a-f]{3,8}$/i.test(candidate) || /^rgba?\([^)]*\)$/i.test(candidate)) {
     return candidate;
   }

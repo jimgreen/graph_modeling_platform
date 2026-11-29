@@ -3,7 +3,7 @@ import { Segmented } from "antd";
 import { memo } from "react";
 import { areViewSectionPropsEqual, MemoizedViewSection } from "./appViewRenderBoundary";
 import type { ContainerDeviceParameterView, ContainerDeviceParameterViewRow, DeviceParameterDefinition, DeviceTemplate, ModelLayer, ModelNode, Terminal } from "../model";
-import { InlineEditableValue } from "../components/InputComponents";
+import { DeferredColorInput, InlineEditableValue } from "../components/InputComponents";
 import {
   CONTAINER_KIND_LABELS,
   containerGatewayUnbindNotice,
@@ -653,7 +653,55 @@ function AppRightPanelContent({ scope, embedded = false }: { scope: Record<strin
                         options={[
                           { label: "白色", value: "light" },
                           { label: "黑色", value: "dark" },
-                          { label: "自定义", value: "custom" },
+                          {
+                            value: "custom",
+                            label: (
+                              <DeferredColorInput
+                                value={customTheme.background}
+                                fallback="#192586"
+                                allowAlpha
+                                enableEyeDropper
+                                showTransparentButton={false}
+                                showPanelTransparentButton
+                                aria-label="自定义画布背景色"
+                                onCommit={(nextBackground: string) => {
+                                  const nextTheme = normalizeCustomCanvasTheme({ ...customTheme, background: nextBackground });
+                                  if (nextTheme.background === customTheme.background && themeMode === "custom") return;
+                                  pushUndoSnapshot();
+                                  setCustomTheme(nextTheme);
+                                  setCanvasThemeMode("custom");
+                                  setCanvasBackgroundColor("");
+                                }}
+                                renderTrigger={({ displayColor, transparent, openPicker }) => (
+                                  <span
+                                    className="canvas-theme-custom-option"
+                                    title="点击选择自定义背景色（支持透明色与屏幕取色）"
+                                    onClick={() => {
+                                      if (themeMode !== "custom") {
+                                        pushUndoSnapshot();
+                                        setCanvasThemeMode("custom");
+                                        setCanvasBackgroundColor("");
+                                      }
+                                      openPicker();
+                                    }}
+                                  >
+                                    <span
+                                      className={`canvas-theme-custom-swatch ${transparent ? "is-transparent" : ""}`}
+                                      aria-hidden="true"
+                                    >
+                                      {!transparent && (
+                                        <span
+                                          className="canvas-theme-custom-swatch-fill"
+                                          style={{ background: displayColor }}
+                                        />
+                                      )}
+                                    </span>
+                                    <span>自定义</span>
+                                  </span>
+                                )}
+                              />
+                            )
+                          },
                         ]}
                         onChange={(value) => {
                           const next = value === "dark" || value === "custom" ? value : "light";
@@ -664,33 +712,6 @@ function AppRightPanelContent({ scope, embedded = false }: { scope: Record<strin
                           setCanvasBackgroundColor("");
                         }}
                       />
-                      {themeMode === "custom" && (
-                        <div className="custom-canvas-background-input" style={{ display: "flex", gap: 8, alignItems: "center", width: "100%", minWidth: 0, marginTop: 8 }}>
-                          <input
-                            type="color"
-                            aria-label="自定义画布背景色"
-                            value={/^#[0-9a-fA-F]{6}$/.test(customTheme.background) ? customTheme.background : "#192586"}
-                            onChange={(event) => {
-                              const nextTheme = normalizeCustomCanvasTheme({ ...customTheme, background: event.target.value });
-                              setCustomTheme(nextTheme);
-                              setCanvasThemeMode("custom");
-                              setCanvasBackgroundColor("");
-                            }}
-                            style={{ width: 32, height: 32, padding: 0, border: "1px solid #d9d9d9", borderRadius: 6, cursor: "pointer" }}
-                          />
-                          <BufferedTextInput
-                            value={customTheme.background}
-                            onCommit={(value: string) => {
-                              const nextTheme = normalizeCustomCanvasTheme({ ...customTheme, background: value });
-                              setCustomTheme(nextTheme);
-                              setCanvasThemeMode("custom");
-                              setCanvasBackgroundColor("");
-                            }}
-                            aria-label="自定义画布背景色值"
-                            style={{ flex: "1 1 0", minWidth: 0, width: "auto" }}
-                          />
-                        </div>
-                      )}
                     </td>
                   </tr>
                   <tr data-ui-content="module.rightPanel.baseBackgroundSettings">

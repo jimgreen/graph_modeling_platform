@@ -165,6 +165,13 @@ describe("主题适配层", () => {
         expect(normalized.colorPalette.voltage["ac:110"]).not.toBe(DEFAULT_COLOR_PALETTE.voltage["ac:110"]);
     });
 
+    it("normalizeCustomCanvasTheme 保留 transparent 与带 alpha 的自定义背景色", () => {
+        expect(normalizeCustomCanvasTheme({ background: "transparent" }).background).toBe("transparent");
+        expect(normalizeCustomCanvasTheme({ background: "TRANSPARENT" }).background).toBe("transparent");
+        expect(normalizeCustomCanvasTheme({ background: "#19258680" }).background).toBe("#19258680");
+        expect(normalizeCustomCanvasTheme({ background: "rgba(0, 0, 0, 0)" }).background).toBe("rgba(0, 0, 0, 0)");
+    });
+
     it("#192586 蓝底下默认能流和电压等级颜色都达到正文可读门槛", () => {
         const background = "#192586";
         for (const [type, color] of Object.entries(DEFAULT_CUSTOM_COLOR_PALETTE.energy)) {
