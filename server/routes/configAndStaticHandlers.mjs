@@ -33,7 +33,8 @@ const staticAssetMimeTypes = {
   ".woff2": "font/woff2",
   ".ttf": "font/ttf",
   ".map": "application/json; charset=utf-8",
-  ".md": "text/markdown; charset=utf-8"
+  ".md": "text/markdown; charset=utf-8",
+  ".pdf": "application/pdf"
 };
 
 function isPathInsideStaticRoot(targetPath, staticRoot) {
@@ -50,6 +51,7 @@ export function createConfigAndStaticHandlers({
   mkdirInSpace,
   pipeFileToResponse,
   getIconLibraryPublicDir,
+  getUserManualPublicDir,
   maxColorConfigBodyBytes,
   maxMeasurementConfigBodyBytes,
   maxDeviceLibraryBodyBytes,
@@ -218,6 +220,42 @@ export function createConfigAndStaticHandlers({
     return false;
   }
 
+  async function serveUserManualAsset(request, response, url) {
+    const isRootAlias = url.pathname === "/user-manual" || url.pathname === "/user-manual/";
+    const prefix = "/user-manual/";
+    if (!isRootAlias && !url.pathname.startsWith(prefix)) {
+      return false;
+    }
+    const userManualPublicDir = typeof getUserManualPublicDir === "function" ? getUserManualPublicDir() : "";
+    if (!userManualPublicDir) {
+      return false;
+    }
+    const rawRelative = isRootAlias ? "index.html" : decodeURIComponent(url.pathname.slice(prefix.length)) || "index.html";
+    const filePath = join(userManualPublicDir, rawRelative);
+    if (!isPathInsideStaticRoot(filePath, userManualPublicDir)) {
+      sendError(response, 404, "资源不存在。");
+      return true;
+    }
+    try {
+      const info = await stat(filePath);
+      if (info.isFile()) {
+        const ext = extname(filePath).toLowerCase();
+        response.writeHead(200, {
+          "content-type": staticAssetMimeTypes[ext] ?? "application/octet-stream",
+          "cache-control": "no-cache",
+          ...accessControlHeaders
+        });
+        pipeFileToResponse(filePath, response);
+        return true;
+      }
+    } catch (error) {
+      if (error?.code !== "ENOENT") {
+        throw error;
+      }
+    }
+    return false;
+  }
+
   return {
     handleSaveColorConfig,
     handleSaveMeasurementConfig,
@@ -226,6 +264,7 @@ export function createConfigAndStaticHandlers({
     handleSymbolExport,
     handleStandaloneSymbolExport,
     serveStaticAsset,
-    serveIconLibraryAsset
+    serveIconLibraryAsset,
+    serveUserManualAsset
   };
 }

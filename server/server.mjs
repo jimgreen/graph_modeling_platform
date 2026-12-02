@@ -2459,7 +2459,8 @@ const {
   handleSymbolExport,
   handleStandaloneSymbolExport,
   serveStaticAsset,
-  serveIconLibraryAsset
+  serveIconLibraryAsset,
+  serveUserManualAsset
 } = createConfigAndStaticHandlers({
   readJsonBody,
   sendJson,
@@ -2470,6 +2471,7 @@ const {
   mkdirInSpace,
   pipeFileToResponse,
   getIconLibraryPublicDir: () => join(repoRoot, "public", "icon-library"),
+  getUserManualPublicDir: () => join(repoRoot, "public", "user-manual"),
   maxColorConfigBodyBytes,
   maxMeasurementConfigBodyBytes,
   maxDeviceLibraryBodyBytes,
@@ -2564,6 +2566,39 @@ export async function createImageServer({
         ...accessControlHeaders
       });
       response.end(html);
+    }],
+    [routeKey("GET", "/user-manual/download"), async ({ url, response }) => {
+      const format = String(url.searchParams.get("format") ?? "html").trim().toLowerCase();
+      if (format !== "html" && format !== "pdf") {
+        sendError(response, 400, "不支持的软件说明书下载格式，仅支持 html 或 pdf。", "INVALID_MANUAL_FORMAT");
+        return;
+      }
+      const filename = format === "pdf"
+        ? "电力能源系统图上建模平台-软件说明书.pdf"
+        : "电力能源系统图上建模平台-软件说明书.html";
+      const contentType = format === "pdf" ? "application/pdf" : "text/html; charset=utf-8";
+      const filePath = join(repoRoot, "public", "user-manual", filename);
+      try {
+        const info = await stat(filePath);
+        if (!info.isFile()) {
+          sendError(response, 404, "软件说明书文件尚未生成。", "MANUAL_NOT_FOUND");
+          return;
+        }
+        response.writeHead(200, {
+          "content-type": contentType,
+          "content-length": String(info.size),
+          "content-disposition": contentDispositionAttachment(filename),
+          "cache-control": "no-cache",
+          ...accessControlHeaders
+        });
+        pipeFileToResponse(filePath, response);
+      } catch (error) {
+        if (error?.code === "ENOENT") {
+          sendError(response, 404, "软件说明书文件尚未生成。", "MANUAL_NOT_FOUND");
+          return;
+        }
+        throw error;
+      }
     }],
     [routeKey("POST", "/platform/data-dir"), async ({ request, response }) => {
       const remoteAddress = String(request.socket?.remoteAddress ?? "").replace(/^::ffff:/u, "");
@@ -3008,7 +3043,8 @@ export async function createImageServer({
         || url.pathname === apiPath("/interface-customization")
         || url.pathname === apiPath("/spaces")
         || url.pathname === apiPath("/spaces/initialize")
-        || url.pathname === apiPath("/v1/receive");
+        || url.pathname === apiPath("/v1/receive")
+        || url.pathname === apiPath("/user-manual/download");
       let spaceCtx = {};
       const isApiRequest = url.pathname === apiPrefix || url.pathname.startsWith(`${apiPrefix}/`);
       if (!isSpaceAgnostic && isApiRequest) {
@@ -3072,6 +3108,16 @@ export async function createImageServer({
       if (request.method === "GET" && url.pathname.startsWith("/icon-library/")) {
         const servedIconLibrary = await serveIconLibraryAsset(request, response, url);
         if (servedIconLibrary) {
+          return;
+        }
+      }
+      // user-manual 静态资源（public/user-manual/），支持在线阅读说明书与截图展示
+      if (
+        request.method === "GET" &&
+        (url.pathname === "/user-manual" || url.pathname.startsWith("/user-manual/"))
+      ) {
+        const servedUserManual = await serveUserManualAsset(request, response, url);
+        if (servedUserManual) {
           return;
         }
       }

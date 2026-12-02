@@ -20,7 +20,8 @@ import {
 import { currentQiankunUser, filterSpacesForCurrentUser } from "../qiankunUserSpace";
 import { startAppTour } from "../appTour";
 import { getExportProgressState, saveLazyBlobFile, subscribeExportProgress, type SavedExportFile } from "../fileIO";
-import { ChevronDown, Download, Loader2, Menu, Moon, Palette, Pencil, Redo2, Send, Sun, Trash2, Undo2, Upload } from "lucide-react";
+import { BookOpen, ChevronDown, Download, ExternalLink, FileCode2, FileText, Loader2, Menu, Moon, Palette, Pencil, Redo2, Send, Sun, Trash2, Undo2, Upload } from "lucide-react";
+import { apiPath, frontendPath } from "../config";
 import { isInterfaceCustomizationVisible } from "../interfaceCustomization";
 import { useRuntimeWsIndicatorSnapshot } from "../runtimeWsIndicatorStore";
 
@@ -868,6 +869,61 @@ function AppTopbarContent({ scope }: { scope: Record<string, any> }) {
         </div>}
       </div>
       <SpaceSwitcher scope={scope}/>
+      {/* 软件说明书入口：点击直接新标签页打开在线说明书，悬浮下拉可直接下载 HTML 或 PDF */}
+      {visible("topbar.userManual") && (
+        <div id="topbar-user-manual-group" className="topbar-dropdown user-manual-dropdown">
+          {T("软件说明书（点击在线阅读，悬停可下载 HTML / PDF）", (
+            <button
+              type="button"
+              id="topbar-user-manual"
+              className="topbar-primary-button"
+              aria-label="软件说明书"
+              aria-haspopup="menu"
+              onClick={() => {
+                window.open(frontendPath("/user-manual/index.html"), "_blank", "noopener,noreferrer");
+              }}
+            >
+              <BookOpen size={16} />
+            </button>
+          ))}
+          <div className="topbar-dropdown-menu user-manual-dropdown-menu" role="menu" aria-label="软件说明书选项">
+            <a
+              id="topbar-user-manual-open"
+              role="menuitem"
+              className="topbar-dropdown-link"
+              href={frontendPath("/user-manual/index.html")}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="在线阅读软件说明书"
+            >
+              <ExternalLink size={15} />
+              <span>在线阅读说明书</span>
+            </a>
+            <a
+              id="topbar-user-manual-download-html"
+              role="menuitem"
+              className="topbar-dropdown-link"
+              href={apiPath("/user-manual/download?format=html")}
+              download="电力能源系统图上建模平台-软件说明书.html"
+              aria-label="下载 HTML 版软件说明书"
+            >
+              <FileCode2 size={15} />
+              <span>下载 HTML 版（离线单文件）</span>
+            </a>
+            <a
+              id="topbar-user-manual-download-pdf"
+              role="menuitem"
+              className="topbar-dropdown-link"
+              href={apiPath("/user-manual/download?format=pdf")}
+              download="电力能源系统图上建模平台-软件说明书.pdf"
+              aria-label="下载 PDF 版软件说明书"
+            >
+              <FileText size={15} />
+              <span>下载 PDF 版</span>
+            </a>
+          </div>
+        </div>
+      )}
       {/* 新手引导入口：点一下重放引导（跳过/完成后也能找回来） */}
       {visible("topbar.tour") && T("新手引导", <button type="button" id="topbar-tour" className="topbar-primary-button" onClick={() => startAppTour()} aria-label="新手引导">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

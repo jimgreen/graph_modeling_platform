@@ -2141,14 +2141,45 @@ button:not(.ant-btn):disabled {
     transform 80ms ease;
 }
 
+.topbar-dropdown-menu a.topbar-dropdown-link {
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  gap: 8px;
+  font-size: 12px;
+  color: #334155;
+  background: transparent;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    transform 80ms ease;
+}
+
+.user-manual-dropdown-menu {
+  min-width: 210px;
+}
+
 .topbar-dropdown-menu button:not(:disabled):hover,
-.topbar-dropdown-menu button:not(:disabled):focus-visible {
+.topbar-dropdown-menu button:not(:disabled):focus-visible,
+.topbar-dropdown-menu a.topbar-dropdown-link:hover,
+.topbar-dropdown-menu a.topbar-dropdown-link:focus-visible {
   color: #1d4ed8;
   background: #eff6ff;
   outline: none;
 }
 
-.topbar-dropdown-menu button:not(:disabled):active {
+.topbar-dropdown-menu button:not(:disabled):active,
+.topbar-dropdown-menu a.topbar-dropdown-link:active {
   color: #1e40af;
   background: #dbeafe;
   transform: translateY(1px);

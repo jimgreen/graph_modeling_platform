@@ -1,0 +1,2857 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="minimalist-light" data-paper="a4" data-standalone="false">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>电力能源系统图上建模平台 — 软件使用说明书（A4版）</title>
+  <style>
+    :root,
+    [data-theme="minimalist-light"] {
+      color-scheme: light;
+      --bg-canvas: #E2E8F0;
+      --bg-surface: #FFFFFF;
+      --bg-subtle: #F1F5F9;
+      --bg-selected: rgba(37, 99, 235, 0.09);
+      --table-stripe: #F8FAFC;
+      --table-hover: #EFF6FF;
+      --text-primary: #0F172A;
+      --text-secondary: #334155;
+      --text-tertiary: #64748B;
+      --accent: #1D4ED8;
+      --accent-hover: #1E40AF;
+      --ok: #0D9488;
+      --ok-soft: rgba(13, 148, 136, 0.10);
+      --border-color: #CBD5E1;
+      --border: 1px solid #CBD5E1;
+      --radius-btn: 6px;
+      --shadow-sheet: 0 6px 24px rgba(15, 23, 42, 0.10), 0 1px 3px rgba(15, 23, 42, 0.06);
+      --a4-width: 210mm;
+      --a4-min-height: 297mm;
+      --a4-pad-y: 16mm;
+      --a4-pad-x: 14mm;
+    }
+
+    [data-theme="precision-dark"] {
+      color-scheme: dark;
+      accent-color: var(--accent);
+      --bg-canvas: #0B0F19;
+      --bg-surface: #111827;
+      --bg-subtle: #1E293B;
+      --bg-selected: rgba(56, 189, 248, 0.15);
+      --table-stripe: #162032;
+      --table-hover: #1E293B;
+      --text-primary: #F8FAFC;
+      --text-secondary: #CBD5E1;
+      --text-tertiary: #94A3B8;
+      --accent: #38BDF8;
+      --accent-hover: #0EA5E9;
+      --ok: #34D399;
+      --ok-soft: rgba(52, 211, 153, 0.14);
+      --border-color: rgba(255, 255, 255, 0.12);
+      --border: 1px solid rgba(255, 255, 255, 0.12);
+      --radius-btn: 6px;
+      --shadow-sheet: 0 8px 30px rgba(0, 0, 0, 0.45);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      scrollbar-width: thin;
+      scrollbar-color: var(--text-tertiary) transparent;
+    }
+
+    body {
+      margin: 0;
+      font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Inter", "Segoe UI", Arial, sans-serif;
+      font-size: 10.5pt;
+      line-height: 1.68;
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    code {
+      font-family: "JetBrains Mono", "Fira Code", Consolas, ui-monospace, monospace;
+      font-size: 9pt;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--bg-subtle);
+      border: var(--border);
+    }
+
+    /* 顶部操作导航栏（屏幕预览显示，打印时自动隐藏） */
+    .manual-topbar {
+      position: sticky;
+      top: 0;
+      z-index: 60;
+      height: 50px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 18px;
+      background: var(--bg-surface);
+      border-bottom: var(--border);
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .brand-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      background: var(--accent);
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-size: 14.5px;
+      font-weight: 700;
+      margin: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .paper-spec-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      background: var(--bg-selected);
+      color: var(--accent);
+      border: 1px solid currentColor;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .search-box {
+      margin-left: auto;
+      position: relative;
+      width: 210px;
+      max-width: 24vw;
+    }
+
+    .search-box input {
+      width: 100%;
+      height: 32px;
+      padding: 0 10px;
+      border-radius: var(--radius-btn);
+      border: var(--border);
+      background: var(--bg-subtle);
+      color: var(--text-primary);
+      font-size: 12.5px;
+      outline: none;
+    }
+
+    .search-box input:focus {
+      border-color: var(--accent);
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .lang-select,
+    .action-btn {
+      height: 32px;
+      padding: 0 10px;
+      border-radius: var(--radius-btn);
+      border: var(--border);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      font-size: 12.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      text-decoration: none;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+    }
+
+    .lang-select option {
+      background: var(--bg-surface);
+      color: var(--text-primary);
+    }
+
+    .action-btn:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .action-btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    .action-btn.primary:hover {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+      color: #ffffff;
+    }
+
+    /* 主体：左侧悬浮章节导航 + 右侧标准 A4 纸页预览台 */
+    .manual-layout {
+      display: grid;
+      grid-template-columns: 272px minmax(0, 1fr);
+      align-items: start;
+    }
+
+    .manual-sidebar {
+      position: sticky;
+      top: 50px;
+      height: calc(100vh - 50px);
+      overflow-y: auto;
+      padding: 14px 12px 28px;
+      border-right: var(--border);
+      background: var(--bg-surface);
+    }
+
+    .sidebar-heading {
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--text-tertiary);
+      padding: 0 10px 8px;
+    }
+
+    .toc-nav {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .toc-indicator {
+      position: absolute;
+      left: 0;
+      width: 3px;
+      height: 26px;
+      border-radius: 999px;
+      background: var(--accent);
+      transition: transform 180ms cubic-bezier(0.2, 0, 0, 1), height 180ms cubic-bezier(0.2, 0, 0, 1);
+      pointer-events: none;
+    }
+
+    .toc-link,
+    .toc-sublink {
+      display: block;
+      padding: 5px 10px 5px 13px;
+      border-radius: 5px;
+      color: var(--text-secondary);
+      text-decoration: none;
+      font-size: 12.5px;
+      line-height: 1.4;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+
+    .toc-sublist {
+      padding-left: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      margin: 2px 0 4px;
+    }
+
+    .toc-sublink {
+      font-size: 11.5px;
+      color: var(--text-tertiary);
+    }
+
+    .toc-link:hover,
+    .toc-sublink:hover {
+      background: var(--bg-subtle);
+      color: var(--text-primary);
+    }
+
+    .toc-link.active,
+    .toc-sublink.active {
+      background: var(--bg-selected);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    /* A4 纸张预览容器：居中展示 210mm 宽标准竖版书页 */
+    .manual-main {
+      padding: 24px 20px 64px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+      min-width: 0;
+    }
+
+    .a4-sheet {
+      position: relative;
+      width: var(--a4-width);
+      max-width: 100%;
+      min-height: var(--a4-min-height);
+      padding: var(--a4-pad-y) var(--a4-pad-x);
+      background: var(--bg-surface);
+      border: var(--border);
+      box-shadow: var(--shadow-sheet);
+      scroll-margin-top: 64px;
+    }
+
+    .a4-sheet-tag {
+      position: absolute;
+      top: 6mm;
+      right: 14mm;
+      font-size: 8.5pt;
+      color: var(--text-tertiary);
+      letter-spacing: 0.03em;
+      user-select: none;
+    }
+
+    /* 第 1 页：A4 标准独立封面页 */
+    .a4-cover-sheet {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-height: var(--a4-min-height);
+      padding: 24mm 18mm 20mm;
+    }
+
+    .cover-top-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 10px;
+      border-bottom: 2px solid var(--accent);
+      font-size: 9.5pt;
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+
+    .cover-center {
+      margin: auto 0;
+      padding: 18mm 0;
+    }
+
+    .cover-eyebrow {
+      display: inline-block;
+      font-size: 10pt;
+      font-weight: 700;
+      color: var(--accent);
+      background: var(--bg-selected);
+      padding: 4px 12px;
+      border-radius: 4px;
+      margin-bottom: 16px;
+    }
+
+    .cover-title {
+      margin: 0 0 12px;
+      font-size: 26pt;
+      line-height: 1.28;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+      color: var(--text-primary);
+    }
+
+    .cover-subtitle {
+      margin: 0 0 22px;
+      font-size: 14pt;
+      font-weight: 600;
+      color: var(--accent);
+    }
+
+    .cover-desc {
+      margin: 0;
+      font-size: 10.5pt;
+      line-height: 1.8;
+      color: var(--text-secondary);
+      max-width: 168mm;
+    }
+
+    .cover-specs-table {
+      width: 100%;
+      border-collapse: collapse;
+      border-top: 1.5px solid var(--border-color);
+      border-bottom: 1.5px solid var(--border-color);
+      font-size: 9.5pt;
+    }
+
+    .cover-specs-table th,
+    .cover-specs-table td {
+      padding: 8px 10px;
+      border-bottom: var(--border);
+      text-align: left;
+      vertical-align: middle;
+    }
+
+    .cover-specs-table th {
+      width: 28%;
+      color: var(--text-tertiary);
+      font-weight: 600;
+      background: var(--bg-subtle);
+    }
+
+    .cover-specs-table tr:last-child th,
+    .cover-specs-table tr:last-child td {
+      border-bottom: 0;
+    }
+
+    /* 第 2 页：A4 纸质装订目录页 */
+    .a4-toc-sheet h2 {
+      margin: 0 0 14px;
+      padding-bottom: 10px;
+      border-bottom: 2px solid var(--text-primary);
+      font-size: 18pt;
+    }
+
+    .print-toc-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    .print-toc-item {
+      margin-bottom: 7px;
+    }
+
+    .print-toc-item > a,
+    .print-toc-sublist li > a {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      color: var(--text-primary);
+      text-decoration: none;
+      font-size: 10pt;
+      line-height: 1.55;
+    }
+
+    .print-toc-item > a:hover,
+    .print-toc-sublist li > a:hover {
+      color: var(--accent);
+    }
+
+    .print-toc-num {
+      font-weight: 700;
+      color: var(--accent);
+      min-width: 48px;
+      flex-shrink: 0;
+    }
+
+    .print-toc-title {
+      font-weight: 600;
+    }
+
+    .print-toc-dots {
+      flex: 1;
+      border-bottom: 1px dotted var(--border-color);
+      margin: 0 4px;
+      min-width: 20px;
+    }
+
+    .print-toc-sublist {
+      list-style: none;
+      margin: 3px 0 6px;
+      padding-left: 56px;
+    }
+
+    .print-toc-sublist li {
+      margin-bottom: 3px;
+    }
+
+    .print-toc-sublist li > a {
+      font-size: 9.2pt;
+      color: var(--text-secondary);
+    }
+
+    /* 章节正文排版（标准 A4 五号字 10.5pt 体系） */
+    .chapter-header {
+      border-bottom: 1.5px solid var(--border-color);
+      padding-bottom: 10px;
+      margin-bottom: 14px;
+    }
+
+    .chapter-num {
+      display: inline-block;
+      font-size: 9.5pt;
+      font-weight: 700;
+      color: var(--accent);
+      margin-bottom: 2px;
+    }
+
+    .chapter-header h2 {
+      margin: 0 0 6px;
+      font-size: 17pt;
+      line-height: 1.32;
+    }
+
+    .chapter-lead {
+      margin: 0;
+      color: var(--text-secondary);
+      font-size: 10pt;
+      line-height: 1.6;
+    }
+
+    .manual-subsection {
+      margin-top: 14px;
+    }
+
+    .manual-subsection h3 {
+      margin: 0 0 6px;
+      font-size: 12.5pt;
+      line-height: 1.4;
+      color: var(--text-primary);
+    }
+
+    .manual-subsection p {
+      margin: 0 0 8px;
+      text-align: justify;
+    }
+
+    .manual-list {
+      margin: 6px 0 10px;
+      padding-left: 18px;
+    }
+
+    .manual-list li {
+      margin-bottom: 5px;
+      text-align: justify;
+    }
+
+    /* 截图框：适配 A4 版心宽度（182mm）与防跨页高度上限 */
+    .manual-figure {
+      margin: 10px 0 14px;
+      border: var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+      background: var(--bg-subtle);
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    .manual-img-frame {
+      position: relative;
+      cursor: zoom-in;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      background: #f8fafc;
+      padding: 4px;
+    }
+
+    .manual-img-frame img {
+      display: block;
+      max-width: 100%;
+      width: auto;
+      height: auto;
+      max-height: 88mm;
+      object-fit: contain;
+    }
+
+    .step-figure .manual-img-frame img {
+      max-height: 75mm;
+    }
+
+    .zoom-badge {
+      position: absolute;
+      right: 8px;
+      top: 8px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.72);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 600;
+      opacity: 0;
+      transition: opacity 150ms ease;
+      pointer-events: none;
+    }
+
+    .manual-img-frame:hover .zoom-badge {
+      opacity: 1;
+    }
+
+    .manual-figure figcaption {
+      padding: 6px 10px;
+      font-size: 9pt;
+      line-height: 1.45;
+      color: var(--text-secondary);
+      background: var(--bg-surface);
+      border-top: var(--border);
+      text-align: center;
+    }
+
+    /* 参数与说明表格（单元格垂直居中 + A4 紧凑字号） */
+    .manual-table-wrap {
+      overflow-x: auto;
+      margin: 10px 0 14px;
+      border: var(--border);
+      border-radius: 6px;
+    }
+
+    .manual-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 9.2pt;
+      line-height: 1.48;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .manual-table thead {
+      display: table-header-group;
+    }
+
+    .manual-table tr {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    .manual-table th,
+    .manual-table td {
+      padding: 6px 9px;
+      border-bottom: var(--border);
+      text-align: left;
+      vertical-align: middle;
+    }
+
+    .manual-table th {
+      background: var(--bg-subtle);
+      font-weight: 700;
+      font-size: 9pt;
+    }
+
+    .manual-table tbody tr:nth-child(even) {
+      background: var(--table-stripe);
+    }
+
+    .manual-table tbody tr:last-child td {
+      border-bottom: 0;
+    }
+
+    /* 实战示例教学分步卡片 */
+    .tutorial-block {
+      margin-top: 16px;
+      padding-top: 12px;
+      border-top: 1.5px solid var(--border-color);
+      scroll-margin-top: 64px;
+    }
+
+    .tutorial-banner {
+      padding: 10px 14px;
+      border-radius: 6px;
+      background: var(--bg-subtle);
+      border-left: 4px solid var(--accent);
+      margin-bottom: 12px;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    .tutorial-badge {
+      display: inline-block;
+      font-size: 9pt;
+      font-weight: 700;
+      color: var(--accent);
+      margin-bottom: 2px;
+    }
+
+    .tutorial-banner h3 {
+      margin: 0 0 4px;
+      font-size: 13pt;
+    }
+
+    .tutorial-goal {
+      margin: 0;
+      font-size: 9.5pt;
+      color: var(--text-secondary);
+    }
+
+    .tutorial-step-card {
+      border: var(--border);
+      border-radius: 6px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      background: var(--bg-surface);
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    .tutorial-step-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+
+    .step-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #ffffff;
+      font-size: 8.5pt;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .tutorial-step-head h4 {
+      margin: 0;
+      font-size: 10.8pt;
+    }
+
+    .step-action {
+      margin: 0 0 5px;
+      font-size: 9.8pt;
+    }
+
+    .step-tip {
+      margin: 0 0 8px;
+      padding: 5px 9px;
+      border-radius: 4px;
+      background: var(--ok-soft);
+      font-size: 9.2pt;
+    }
+
+    /* 图片放大灯箱 */
+    .lightbox-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 999;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 28px;
+      background: rgba(15, 23, 42, 0.88);
+    }
+
+    .lightbox-backdrop.open {
+      display: flex;
+    }
+
+    .lightbox-backdrop img {
+      max-width: 94vw;
+      max-height: 85vh;
+      border-radius: 6px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+      background: #ffffff;
+    }
+
+    .lightbox-caption {
+      margin-top: 10px;
+      color: #f8fafc;
+      font-size: 13.5px;
+      text-align: center;
+    }
+
+    .lightbox-close {
+      position: absolute;
+      top: 18px;
+      right: 24px;
+      height: 34px;
+      padding: 0 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(15, 23, 42, 0.7);
+      color: #ffffff;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    .search-hidden {
+      display: none !important;
+    }
+
+    @media (max-width: 1120px) {
+      .manual-layout {
+        grid-template-columns: 1fr;
+      }
+      .manual-sidebar {
+        position: static;
+        height: auto;
+        border-right: 0;
+        border-bottom: var(--border);
+      }
+      .manual-main {
+        padding: 14px 10px 48px;
+      }
+      .a4-sheet {
+        padding: 10mm 8mm;
+      }
+    }
+
+    /* =====================================================================
+     * 标准 A4 纵向纸张打印规格（@page size: A4 portrait）
+     * 支持浏览器 Ctrl+P 直接打印、顶栏「打印 A4」按钮及无头浏览器矢量 PDF 导出
+     * ===================================================================== */
+    @page {
+      size: A4 portrait;
+      margin: 15mm 14mm 16mm 14mm;
+    }
+
+    @media print {
+      :root,
+      [data-theme="minimalist-light"],
+      [data-theme="precision-dark"] {
+        color-scheme: light !important;
+        --bg-canvas: #FFFFFF !important;
+        --bg-surface: #FFFFFF !important;
+        --bg-subtle: #F8FAFC !important;
+        --bg-selected: #EFF6FF !important;
+        --table-stripe: #F8FAFC !important;
+        --text-primary: #0F172A !important;
+        --text-secondary: #334155 !important;
+        --text-tertiary: #64748B !important;
+        --accent: #1D4ED8 !important;
+        --ok-soft: #F0FDFA !important;
+        --border-color: #CBD5E1 !important;
+        --border: 1px solid #CBD5E1 !important;
+      }
+
+      html,
+      body {
+        width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #FFFFFF !important;
+        color: #0F172A !important;
+        font-size: 10pt !important;
+        line-height: 1.6 !important;
+      }
+
+      .manual-topbar,
+      .manual-sidebar,
+      .a4-sheet-tag,
+      .zoom-badge,
+      .lightbox-backdrop {
+        display: none !important;
+      }
+
+      .manual-layout,
+      .manual-main {
+        display: block !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+
+      .a4-sheet {
+        width: 100% !important;
+        min-height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
+        box-shadow: none !important;
+      }
+
+      .a4-cover-sheet {
+        min-height: 256mm !important;
+        padding: 12mm 4mm 8mm !important;
+        break-after: page !important;
+        page-break-after: always !important;
+      }
+
+      .a4-toc-sheet {
+        break-after: page !important;
+        page-break-after: always !important;
+      }
+
+      .manual-chapter {
+        break-before: page !important;
+        page-break-before: always !important;
+      }
+
+      .tutorial-block + .tutorial-block {
+        break-before: page !important;
+        page-break-before: always !important;
+        border-top: 0 !important;
+        padding-top: 0 !important;
+      }
+
+      h2,
+      h3,
+      h4,
+      .chapter-header,
+      .tutorial-banner {
+        break-after: avoid !important;
+        page-break-after: avoid !important;
+      }
+
+      .manual-figure,
+      .tutorial-step-card,
+      .manual-table tr {
+        break-inside: avoid !important;
+        page-break-inside: avoid !important;
+      }
+
+      .manual-img-frame img {
+        max-height: 86mm !important;
+        max-width: 100% !important;
+        width: auto !important;
+        margin: 0 auto !important;
+      }
+
+      .step-figure .manual-img-frame img {
+        max-height: 74mm !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="manual-topbar">
+    <div class="brand-group">
+      <span class="brand-badge">GRP</span>
+      <h1 class="brand-title" data-i18n="ui.docTitle">电力能源系统图上建模平台 · 软件使用说明书</h1>
+      <span class="paper-spec-pill" data-i18n="ui.paperSpec">A4 打印版 (210×297mm)</span>
+    </div>
+    <div class="search-box">
+      <input id="manual-search" type="search" placeholder="搜索功能、按钮或示例关键字..." data-i18n-placeholder="ui.searchPlaceholder" aria-label="搜索说明书" />
+    </div>
+    <div class="topbar-actions">
+      <select id="lang-switcher" class="lang-select" aria-label="语言切换">
+        <option value="zh-CN">简体中文</option>
+        <option value="en-US">English</option>
+        <option value="ru-RU">Русский</option>
+      </select>
+      <button type="button" id="theme-switcher" class="action-btn" data-i18n="ui.toggleTheme">深色阅读</button>
+      <button type="button" id="btn-print-a4" class="action-btn" data-i18n="ui.printA4">打印 A4</button>
+      <a id="btn-download-html" class="action-btn" href="/webgrp/user-manual/download?format=html" download="电力能源系统图上建模平台-软件说明书.html" data-i18n="ui.downloadHtml">下载 HTML</a>
+      <a id="btn-download-pdf" class="action-btn primary" href="/webgrp/user-manual/download?format=pdf" download="电力能源系统图上建模平台-软件说明书.pdf" data-i18n="ui.downloadPdf">下载 PDF</a>
+    </div>
+  </header>
+
+  <div class="manual-layout">
+    <aside class="manual-sidebar" aria-label="章节目录">
+      <div class="sidebar-heading" data-i18n="ui.tocHeading">目录导航（14 章 + 5 套教学）</div>
+      <nav class="toc-nav" id="toc-nav">
+        <span class="toc-indicator" id="toc-indicator"></span>
+        
+        <div class="toc-group">
+          <a class="toc-link" href="#ch01-background" data-zh="第 1 章 · 项目背景、设计目的与产品特征" data-en="1. Background, Goals &amp; Product Features" data-ru="1. Предпосылки, цели и особенности платформы" title="第 1 章 · 项目背景、设计目的与产品特征">第 1 章 · 项目背景、设计目的与产品特征</a>
+          
+        </div>
+      
+
+        <div class="toc-group">
+          <a class="toc-link" href="#ch02-workspace-tour" data-zh="第 2 章 · 界面分区导览、说明书下载与新手引导" data-en="2. Workspace Layout, Manual Download &amp; Guided Tour" data-ru="2. Обзор интерфейса, загрузка руководства и обучение" title="第 2 章 · 界面分区导览、说明书下载与新手引导">第 2 章 · 界面分区导览、说明书下载与新手引导</a>
+          
+        </div>
+      
+
+        <div class="toc-group">
+          <a class="toc-link" href="#ch03-spaces" data-zh="第 3 章 · 多工作空间（Space）隔离与整库备份迁移" data-en="3. Multi-Space Isolation, Backup &amp; Migration" data-ru="3. Рабочие пространства, изоляция данных и архивы" title="第 3 章 · 多工作空间（Space）隔离与整库备份迁移">第 3 章 · 多工作空间（Space）隔离与整库备份迁移</a>
+          
+        </div>
+      
+
+        <div class="toc-group">
+          <a class="toc-link" href="#ch04-schemes-models" data-zh="第 4 章 · 方案树组织、四类模型管理与外部图纸导入" data-en="4. Scheme Tree, Model CRUD &amp; SVG/DOT Import" data-ru="4. Дерево схем, управление моделями и импорт SVG/DOT" title="第 4 章 · 方案树组织、四类模型管理与外部图纸导入">第 4 章 · 方案树组织、四类模型管理与外部图纸导入</a>
+          
+        </div>
+      
+
+        <div class="toc-group">
+          <a class="toc-link" href="#ch05-device-library" data-zh="第 5 章 · 图元库、模板库与自定义元件深度编辑" data-en="5. Device Library, Templates &amp; Custom Component Editor" data-ru="5. Библиотека символов, шаблоны и редактор компонентов" title="第 5 章 · 图元库、模板库与自定义元件深度编辑">第 5 章 · 图元库、模板库与自定义元件深度编辑</a>
+          
+        </div>
+      
+
+        <div class="toc-group">
+          <a class="toc-link" href="#ch06-canvas-modeling" data-zh="第 6 章 · 画布图形交互、正交布线、对齐排布与图层流水线" data-en="6. Canvas Modeling, Orthogonal Routing, Alignment &amp; Layers" data-ru="6. Работа на холсте, ортогональная трассировка, выравнивание и слои" title="第 6 章 · 画布图形交互、正交布线、对齐排布与图层流水线">第 6 章 · 画布图形交互、正交布线、对齐排布与图层流水线</a>
+          
+        </div>
+      
+
+        <div class="toc-group">
+          <a class="toc-link" href="#ch07-inspector-themes" data-zh="第 7 章 · 右侧属性检视器、画布主题与多维着色体系" data-en="7. Property Inspector, Themes &amp; Multi-Mode Coloring" data-ru="7. Инспектор свойств, темы холста и цветовая кодировка" title="第 7 章 · 右侧属性检视器、画布主题与多维着色体系">第 7 章 · 右侧属性检视器、画布主题与多维着色体系</a>
+          
+        </div>
+      
+
+        <div class="toc-group">
+          <a class="toc-link" href="#ch08-topology-globallines" data-zh="第 8 章 · 图上拓扑计算、告警定位、交流容器与全局线路" data-en="8. Topology Analysis, Diagnostics, Containers &amp; Global Lines" data-ru="8. Расчёт топологии, диагностика, контейнеры и глобальные линии" title="第 8 章 · 图上拓扑计算、告警定位、交流容器与全局线路">第 8 章 · 图上拓扑计算、告警定位、交流容器与全局线路</a>
+          
+        </div>
+      
+
+        <div class="toc-group">
+          <a class="toc-link" href="#ch09-measurements" data-zh="第 9 章 · 量测体系配置、图上量测摆位与测点查重" data-en="9. Measurement Profiles, On-Canvas Labels &amp; Point Deduplication" data-ru="9. Конфигурация измерений, отображение на схеме и проверка дублей" title="第 9 章 · 量测体系配置、图上量测摆位与测点查重">第 9 章 · 量测体系配置、图上量测摆位与测点查重</a>
+          
+        </div>
+      
+
+        <div class="toc-group">
+          <a class="toc-link" href="#ch10-efile-export" data-zh="第 10 章 · E 文件接口定制、在线编辑器与多格式导出发送" data-en="10. E-File Interface, Online Editor &amp; Multi-Format Export" data-ru="10. Настройка формата E, онлайн-редактор и экспорт данных" title="第 10 章 · E 文件接口定制、在线编辑器与多格式导出发送">第 10 章 · E 文件接口定制、在线编辑器与多格式导出发送</a>
+          
+        </div>
+      
+
+        <div class="toc-group">
+          <a class="toc-link" href="#ch11-customization-shortcuts" data-zh="第 11 章 · 界面按需裁剪、用户自定义资产管理与快捷键速查" data-en="11. UI Customization, Asset Snapshots &amp; Keyboard Shortcuts" data-ru="11. Настройка интерфейса, управление пакетами и горячие клавиши" title="第 11 章 · 界面按需裁剪、用户自定义资产管理与快捷键速查">第 11 章 · 界面按需裁剪、用户自定义资产管理与快捷键速查</a>
+          
+        </div>
+      
+
+        <div class="toc-group">
+          <a class="toc-link" href="#ch12-open-api-mcp" data-zh="第 12 章 · 开放接口集成（/swigger 文档、v1 API、WS 订阅与 MCP）" data-en="12. Open Integration: /swigger, v1 REST API, WS &amp; MCP" data-ru="12. Интеграция: документация /swigger, REST API v1, WS и MCP" title="第 12 章 · 开放接口集成（/swigger 文档、v1 API、WS 订阅与 MCP）">第 12 章 · 开放接口集成（/swigger 文档、v1 API、WS 订阅与 MCP）</a>
+          
+        </div>
+      
+
+        <div class="toc-group">
+          <a class="toc-link" href="#ch13-tutorials" data-zh="第 13 章 · 五大实战示例教学（每步配真实操作截图）" data-en="13. Five Step-by-Step Practical Tutorials" data-ru="13. Пять пошаговых практических руководств со скриншотами" title="第 13 章 · 五大实战示例教学（每步配真实操作截图）">第 13 章 · 五大实战示例教学（每步配真实操作截图）</a>
+          <div class="toc-sublist"><a class="toc-sublink" href="#tut-01" data-zh="实战教学 1：从零搭建 110kV/10kV 变电站双主变主接线并通过拓扑校核" data-en="Tutorial 1" data-ru="Практикум 1" title="实战教学 1：从零搭建 110kV/10kV 变电站双主变主接线并通过拓扑校核">实战教学 1：从零搭建 110kV/10kV 变电站双主变主接线并通过拓扑校核</a><a class="toc-sublink" href="#tut-02" data-zh="实战教学 2：风光储氢热四网耦合微网建模、模板沉淀与大屏能流动画" data-en="Tutorial 2" data-ru="Практикум 2" title="实战教学 2：风光储氢热四网耦合微网建模、模板沉淀与大屏能流动画">实战教学 2：风光储氢热四网耦合微网建模、模板沉淀与大屏能流动画</a><a class="toc-sublink" href="#tut-03" data-zh="实战教学 3：配置设备遥测量测、定制国网 E 接口模板并导出多格式文件" data-en="Tutorial 3" data-ru="Практикум 3" title="实战教学 3：配置设备遥测量测、定制国网 E 接口模板并导出多格式文件">实战教学 3：配置设备遥测量测、定制国网 E 接口模板并导出多格式文件</a><a class="toc-sublink" href="#tut-04" data-zh="实战教学 4：利用拓扑告警快速定位接线缺陷，并合并导出多厂站全网拓扑" data-en="Tutorial 4" data-ru="Практикум 4" title="实战教学 4：利用拓扑告警快速定位接线缺陷，并合并导出多厂站全网拓扑">实战教学 4：利用拓扑告警快速定位接线缺陷，并合并导出多厂站全网拓扑</a><a class="toc-sublink" href="#tut-05" data-zh="实战教学 5：定制专属设备图元并打包导出工作空间跨机共享" data-en="Tutorial 5" data-ru="Практикум 5" title="实战教学 5：定制专属设备图元并打包导出工作空间跨机共享">实战教学 5：定制专属设备图元并打包导出工作空间跨机共享</a></div>
+        </div>
+      
+
+        <div class="toc-group">
+          <a class="toc-link" href="#ch14-summary" data-zh="第 14 章 · 项目总结、标准建模工作流与常见问题排查" data-en="14. Summary, Best-Practice Workflow &amp; Troubleshooting" data-ru="14. Итоги, рекомендуемый рабочий процесс и решение проблем" title="第 14 章 · 项目总结、标准建模工作流与常见问题排查">第 14 章 · 项目总结、标准建模工作流与常见问题排查</a>
+          
+        </div>
+      
+      </nav>
+    </aside>
+
+    <main class="manual-main" id="manual-main">
+      <!-- 第 1 页：A4 标准封面页 -->
+      <section class="a4-sheet a4-cover-sheet" id="manual-cover">
+        <span class="a4-sheet-tag" aria-hidden="true">A4 · 封面</span>
+        <div class="cover-top-meta">
+          <span>GRP · 电力与综合能源图形化建模技术文档</span>
+          <span>版式规格：ISO A4 (210 × 297 mm)</span>
+        </div>
+        <div class="cover-center">
+          <span class="cover-eyebrow" data-i18n="ui.heroBadge">工程实操手册 · A4 标准图文印刷版</span>
+          <h1 class="cover-title" data-i18n="ui.heroTitle">电力能源系统图上建模平台<br/>软件使用说明书</h1>
+          <p class="cover-subtitle">全功能操作详解 · 52 幅真实界面截图 · 5 套从零分步实战教学</p>
+          <p class="cover-desc" data-i18n="ui.heroDesc">面向电网规划设计、调度自动化与电-直-氢-热综合能源仿真的浏览器端图形化拓扑建模平台使用指南。涵盖工作空间隔离、图元与自定义元件库、正交智能布线、电压继承与能流着色、图上拓扑告警消缺、量测配置、E 格式与 CIM/XML 标准导出及开放 API 集成。</p>
+        </div>
+        <table class="cover-specs-table" aria-label="手册基本信息">
+          <tbody>
+            <tr>
+              <th>适用系统</th>
+              <td>电力能源系统图上建模平台（Web 浏览器端 &amp; 开放接口服务）</td>
+            </tr>
+            <tr>
+              <th>内容结构</th>
+              <td>共 14 章（含项目背景与产品特征、全模块详解、26 步实战教学及标准工作流总结）</td>
+            </tr>
+            <tr>
+              <th>排版与打印规格</th>
+              <td>标准 A4 竖向排版（支持浏览器一键 <code>Ctrl + P</code> 打印及离线 HTML / 矢量 PDF 下载）</td>
+            </tr>
+            <tr>
+              <th>编制更新日期</th>
+              <td>2026-12-02</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- 第 2 页：A4 纸质装订目录页 -->
+      <section class="a4-sheet a4-toc-sheet" id="manual-print-toc" aria-label="纸质目录">
+        <span class="a4-sheet-tag" aria-hidden="true">A4 · 目录</span>
+        <h2>目 录</h2>
+        <ol class="print-toc-list">
+          
+        <li class="print-toc-item">
+          <a href="#ch01-background">
+            <span class="print-toc-num">第 1 章</span>
+            <span class="print-toc-title">项目背景、设计目的与产品特征</span>
+            <span class="print-toc-dots" aria-hidden="true"></span>
+          </a>
+          
+        </li>
+      
+
+        <li class="print-toc-item">
+          <a href="#ch02-workspace-tour">
+            <span class="print-toc-num">第 2 章</span>
+            <span class="print-toc-title">界面分区导览、说明书下载与新手引导</span>
+            <span class="print-toc-dots" aria-hidden="true"></span>
+          </a>
+          
+        </li>
+      
+
+        <li class="print-toc-item">
+          <a href="#ch03-spaces">
+            <span class="print-toc-num">第 3 章</span>
+            <span class="print-toc-title">多工作空间（Space）隔离与整库备份迁移</span>
+            <span class="print-toc-dots" aria-hidden="true"></span>
+          </a>
+          
+        </li>
+      
+
+        <li class="print-toc-item">
+          <a href="#ch04-schemes-models">
+            <span class="print-toc-num">第 4 章</span>
+            <span class="print-toc-title">方案树组织、四类模型管理与外部图纸导入</span>
+            <span class="print-toc-dots" aria-hidden="true"></span>
+          </a>
+          
+        </li>
+      
+
+        <li class="print-toc-item">
+          <a href="#ch05-device-library">
+            <span class="print-toc-num">第 5 章</span>
+            <span class="print-toc-title">图元库、模板库与自定义元件深度编辑</span>
+            <span class="print-toc-dots" aria-hidden="true"></span>
+          </a>
+          
+        </li>
+      
+
+        <li class="print-toc-item">
+          <a href="#ch06-canvas-modeling">
+            <span class="print-toc-num">第 6 章</span>
+            <span class="print-toc-title">画布图形交互、正交布线、对齐排布与图层流水线</span>
+            <span class="print-toc-dots" aria-hidden="true"></span>
+          </a>
+          
+        </li>
+      
+
+        <li class="print-toc-item">
+          <a href="#ch07-inspector-themes">
+            <span class="print-toc-num">第 7 章</span>
+            <span class="print-toc-title">右侧属性检视器、画布主题与多维着色体系</span>
+            <span class="print-toc-dots" aria-hidden="true"></span>
+          </a>
+          
+        </li>
+      
+
+        <li class="print-toc-item">
+          <a href="#ch08-topology-globallines">
+            <span class="print-toc-num">第 8 章</span>
+            <span class="print-toc-title">图上拓扑计算、告警定位、交流容器与全局线路</span>
+            <span class="print-toc-dots" aria-hidden="true"></span>
+          </a>
+          
+        </li>
+      
+
+        <li class="print-toc-item">
+          <a href="#ch09-measurements">
+            <span class="print-toc-num">第 9 章</span>
+            <span class="print-toc-title">量测体系配置、图上量测摆位与测点查重</span>
+            <span class="print-toc-dots" aria-hidden="true"></span>
+          </a>
+          
+        </li>
+      
+
+        <li class="print-toc-item">
+          <a href="#ch10-efile-export">
+            <span class="print-toc-num">第 10 章</span>
+            <span class="print-toc-title">E 文件接口定制、在线编辑器与多格式导出发送</span>
+            <span class="print-toc-dots" aria-hidden="true"></span>
+          </a>
+          
+        </li>
+      
+
+        <li class="print-toc-item">
+          <a href="#ch11-customization-shortcuts">
+            <span class="print-toc-num">第 11 章</span>
+            <span class="print-toc-title">界面按需裁剪、用户自定义资产管理与快捷键速查</span>
+            <span class="print-toc-dots" aria-hidden="true"></span>
+          </a>
+          
+        </li>
+      
+
+        <li class="print-toc-item">
+          <a href="#ch12-open-api-mcp">
+            <span class="print-toc-num">第 12 章</span>
+            <span class="print-toc-title">开放接口集成（/swigger 文档、v1 API、WS 订阅与 MCP）</span>
+            <span class="print-toc-dots" aria-hidden="true"></span>
+          </a>
+          
+        </li>
+      
+
+        <li class="print-toc-item">
+          <a href="#ch13-tutorials">
+            <span class="print-toc-num">第 13 章</span>
+            <span class="print-toc-title">五大实战示例教学（每步配真实操作截图）</span>
+            <span class="print-toc-dots" aria-hidden="true"></span>
+          </a>
+          <ul class="print-toc-sublist">
+                <li>
+                  <a href="#tut-01">
+                    <span class="print-toc-text">实战教学 1：从零搭建 110kV/10kV 变电站双主变主接线并通过拓扑校核</span>
+                    <span class="print-toc-dots" aria-hidden="true"></span>
+                  </a>
+                </li>
+                <li>
+                  <a href="#tut-02">
+                    <span class="print-toc-text">实战教学 2：风光储氢热四网耦合微网建模、模板沉淀与大屏能流动画</span>
+                    <span class="print-toc-dots" aria-hidden="true"></span>
+                  </a>
+                </li>
+                <li>
+                  <a href="#tut-03">
+                    <span class="print-toc-text">实战教学 3：配置设备遥测量测、定制国网 E 接口模板并导出多格式文件</span>
+                    <span class="print-toc-dots" aria-hidden="true"></span>
+                  </a>
+                </li>
+                <li>
+                  <a href="#tut-04">
+                    <span class="print-toc-text">实战教学 4：利用拓扑告警快速定位接线缺陷，并合并导出多厂站全网拓扑</span>
+                    <span class="print-toc-dots" aria-hidden="true"></span>
+                  </a>
+                </li>
+                <li>
+                  <a href="#tut-05">
+                    <span class="print-toc-text">实战教学 5：定制专属设备图元并打包导出工作空间跨机共享</span>
+                    <span class="print-toc-dots" aria-hidden="true"></span>
+                  </a>
+                </li></ul>
+        </li>
+      
+
+        <li class="print-toc-item">
+          <a href="#ch14-summary">
+            <span class="print-toc-num">第 14 章</span>
+            <span class="print-toc-title">项目总结、标准建模工作流与常见问题排查</span>
+            <span class="print-toc-dots" aria-hidden="true"></span>
+          </a>
+          
+        </li>
+      
+        </ol>
+      </section>
+
+      <!-- 正文第 1 章 ～ 第 14 章（A4 分页书页） -->
+      
+    <article class="manual-chapter a4-sheet" id="ch01-background">
+      <span class="a4-sheet-tag" aria-hidden="true">A4 · 第 1 章</span>
+      <header class="chapter-header">
+        <span class="chapter-num">第 1 章</span>
+        <h2 data-zh="项目背景、设计目的与产品特征" data-en="1. Background, Goals &amp; Product Features" data-ru="1. Предпосылки, цели и особенности платформы">项目背景、设计目的与产品特征</h2>
+        <p class="chapter-lead">在动手画第一张接线图之前，先用几分钟了解这套平台是怎么来的、专门解决日常工作里的哪些麻烦事，以及它和普通画图工具到底有什么区别。</p>
+      </header>
+      
+      <section class="manual-subsection">
+        <h3>1.1 项目背景：为什么要做“图上建模”？</h3>
+        <p>在电力系统和综合能源项目的规划、仿真与调度接入工作里，长期存在一个让人头疼的痛点：画图和建数据模型是割裂的两件事。工程师往往先用 Visio、AutoCAD 或普通绘图软件画一张漂亮的接线图，等需要跑潮流计算、做拓扑校核，或者往调度主站、配网自动化（DMS/EMS）导入 E 格式文件与 CIM/XML 模型时，又得打开表格或文本编辑器，对着图纸一行一行手工填写设备台账、母线编号、连接节点号、变压器分侧电压和量测测点。</p>
+<p>手工维护“一张图 + 一堆表”最大的问题不是慢，而是改不动。现场只要调整一个分段开关的位置、新增一段 10kV 母线，或者把某条馈线切到另一段母线上，图纸改完还得人工去翻好几张关联表改节点号。稍有疏漏就会出现“图上看着连上了，导出去的数据其实是断的”，或者两端电压等级填不一致，排查起来非常耗费精力。</p>
+<p>与此同时，现在的场站和园区早已不只是单纯的交流电网。风电、光伏、直流母线（750V / ±10kV）、电化学储能、电解水制氢、储氢罐、燃料电池以及高温供热管网经常耦合在同一个项目里。传统面向单一交流电网的建模工具画不出电、直、氢、热混合拓扑，迫使团队在不同软件之间来回拼凑。</p>
+        
+        
+      </section>
+    
+
+      <section class="manual-subsection">
+        <h3>1.2 设计目的：画完接线图，数据模型就建好了</h3>
+        <p>这套「电力能源系统图上建模平台」的设计初衷非常直接：让图形本身就是严谨的计算数据模型，彻底省掉“照着图纸二次录表”的重复劳动。</p>
+<p>在平台里，你往画布上拖进来的不是一个死板的图标，而是自带电气端子、设备参数表和默认量测模板的真实工程对象；你把主变高压侧连到 110kV 母线上，底层就真实建立了拓扑连接关系并自动传递电压等级；画完图点一下顶栏的「图上拓扑」，软件直接帮你把悬空未接的开关、电压填错的支路抓出来并定位到图元上；检查无误后，不管是国网标准 E 格式文件（支持 GBK 和 UTF-8）、IEC 61970 CIM/XML、自包含矢量 SVG 图纸还是原始 JSON 模型，都能直接一键生成。</p>
+        
+        
+      </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/01-workspace-overview.png" data-lightbox-caption="图 1-1 电力能源系统图上建模平台工作台全景（图形绘制、电气参数、量测与拓扑校核同屏完成）">
+          <img src="./screenshots/01-workspace-overview.png" alt="图 1-1 电力能源系统图上建模平台工作台全景（图形绘制、电气参数、量测与拓扑校核同屏完成）" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 1-1 电力能源系统图上建模平台工作台全景（图形绘制、电气参数、量测与拓扑校核同屏完成）</figcaption>
+      </figure>
+    
+
+      <section class="manual-subsection">
+        <h3>1.3 核心产品特征一览</h3>
+        <p>围绕一线建模与联调的实际习惯，平台重点打磨了以下八项实用特性：</p>
+        
+        
+        <div class="manual-table-wrap">
+          <table class="manual-table">
+            <thead><tr><th>特性维度</th><th>具体能做什么</th><th>给实际工作带来的省心之处</th></tr></thead>
+            <tbody><tr><td>浏览器即开即用 + 多空间隔离</td><td>无需安装厚重桌面客户端，打开浏览器就能建模；支持创建多个互相独立的「工作空间（Space）」，每个空间拥有独立的方案树、图元库和配色配置。</td><td>做正式工程、做规划比选方案、做新人练习时可以分在不同空间里，互不干扰，还能把整个空间一键打成 ZIP 包备份或发给同事。</td></tr><tr><td>电 / 直 / 氢 / 热四网同台建模</td><td>内置超过 140 种标准图元，涵盖交流主配网设备、直流配电与变流器、制氢/储氢/氢压机/燃料电池、供热锅炉/换热器/水泵/储热罐以及虚拟电厂容器。</td><td>综合能源微网、风光储氢示范站可以在同一张画布上把多能耦合回路画全，端子会自动校验能源类型（比如交流端子不会误连到输氢管道上）。</td></tr><tr><td>正交自动布线与智能排布</td><td>连线默认走横平竖直的正交折线，自动避开途经的其他设备；提供左/中/右/顶/底对齐、等距分布、一键「自动对齐」与「自动散开」。</td><td>不用花大量时间手工抠线条折点；导入模型或挪动大批设备后，可快速把杂乱接线理顺成符合工程制图习惯的规整布局。</td></tr><tr><td>双模式着色与三态画布主题</td><td>支持按「能源类型」或「电压等级」一键切换全图着色；画布支持白色、黑色以及带透明度/屏幕吸管取色的「自定义」背景主题。</td><td>平时白底审图护眼清晰，投到大屏汇报或嵌入深色监控系统时切到黑底或透明底，文字与图元描边会自动做反色提亮，不会看不清。</td></tr><tr><td>可定制元件库与模板沉淀</td><td>内置元件不够用时，可新建自定义类别与自定义元件，自由绘制多状态 SVG 外观、增减端子位置、配置下拉枚举参数；常用间隔可存为「模板库」。</td><td>遇到特殊非标设备不用改代码等发版，自己花几分钟就能配出来；主变完整间隔、标准馈线间隔存成模板后下次直接拖出来用。</td></tr><tr><td>图上拓扑计算与故障一键定位</td><td>内置连通岛识别、母线合并、节点编号分配和电压一致性检查；发现问题在告警面板中分类列出，点哪条告警，画布就自动滚过去高亮哪个设备。</td><td>在导出文件前就把“看着挨上了其实没连上”、“两端电压基值矛盾”这类常见低级错误消灭在画布上。</td></tr><tr><td>多标准格式与双编码无损导出</td><td>支持导出电力系统 E 文件（预置国网、DMS、EMS 模板，支持字段裁剪改名与在线文本编辑）、IEC 61970 CIM16 XML、自包含 SVG 与 JSON，原生支持 GBK / UTF-8。</td><td>老调度系统要 GBK 编码 <code>.e</code> 文件、新平台要 UTF-8 或 CIM/XML、写报告要高清不失真 SVG 矢量图，一次建模全部搞定，无中文乱码。</td></tr><tr><td>跨厂站全局线路与开放接口</td><td>支持跨模型的「全局线路」双端绑定与全网多模型合并导出；同时内置 <code>/webgrp/v1</code> REST 接口、WebSocket 增量订阅和 31 个 MCP 工具。</td><td>既能把几十座变电站和联络线合并导出一份全网拓扑 E 文件，也方便后台计算服务或 AI 助手直接读取和操控画布。</td></tr></tbody>
+          </table>
+        </div>
+      
+      </section>
+    
+    </article>
+  
+
+    <article class="manual-chapter a4-sheet" id="ch02-workspace-tour">
+      <span class="a4-sheet-tag" aria-hidden="true">A4 · 第 2 章</span>
+      <header class="chapter-header">
+        <span class="chapter-num">第 2 章</span>
+        <h2 data-zh="界面分区导览、说明书下载与新手引导" data-en="2. Workspace Layout, Manual Download &amp; Guided Tour" data-ru="2. Обзор интерфейса, загрузка руководства и обучение">界面分区导览、说明书下载与新手引导</h2>
+        <p class="chapter-lead">打开平台首页后，所有高频操作都集中在五个固定区域里，不会藏在很深的多级弹窗中。本章带你认清界面上的每一块区域和顶栏的每个图标。</p>
+      </header>
+      
+      <section class="manual-subsection">
+        <h3>2.1 五大工作区各管什么？</h3>
+        <p>为了把尽量大的屏幕面积留给中间的接线图，平台采用紧凑型工程布局，左右两侧面板都可以按需钉住固定、自动收起或拖拽边缘调整宽度：</p>
+        <ul class="manual-list"><li>① 顶部全局工具栏：从左到右依次摆放当前打开的「方案名 / 模型名」（有未保存修改时末尾会出现红色 * 号）、图层下拉框、撤销/重做与对齐标线、拓扑与全网工具组、配色与量测/流水线显示组、保存与 E 文件/多格式导出组、工作空间切换器、软件说明书、新手引导、主题切换及 RT-WS 连接状态灯。</li><li>② 左侧三合一资源库面板：分「模型库」（管理多级方案与模型文件）、「图元库」（查找并拖出各类电气/氢热/静态图元，底部含「量测定义」与「元件定义」入口）、「模板库」（存放保存好的典型接线组合）三个页签。</li><li>③ 中央标尺画布与底部悬浮快捷栏：带横纵像素标尺与大小网格的主绘图区；下方悬浮条左侧管选中图元的组合、前后层级、八向对齐与旋转翻转，右侧管居中适应、放大缩小、小地图开关和全屏。</li><li>④ 右侧三合一属性检视面板：分「基础」（当前模型的画布宽高、背景色主题、功率/电压单位、所属区域/厂站等）、「图元树」（按设备类型折叠列出画布全部图元，点名字直接定位）、「图元」（查看和修改当前选中设备的坐标尺寸、电气参数和量测项，框选多个设备时支持批量改共同属性）。</li><li>⑤ 底部实时诊断状态栏：实时显示当前导出模式、鼠标画布坐标、缩放比例、拓扑计算状态（未拓扑 / 已拓扑）、告警条数、最近一条操作日志、图元与联络线计数、空间 ID 以及右下角的保存状态提示。</li></ul>
+        
+      </section>
+    
+
+      <section class="manual-subsection">
+        <h3>2.2 在线查看与下载本软件说明书（HTML / PDF）</h3>
+        <p>顶栏右侧（空间选择器旁边）配有专门的「软件说明书」书本图标按钮：</p>
+<p>• 直接点击书本图标：会在浏览器新标签页打开在线交互版说明书（支持左侧目录跳转、关键词全文搜索、点击任意截图高清放大查看）。</p>
+<p>• 鼠标悬停在书本图标上：会展开快捷菜单，可直接点击「下载 HTML 版（离线单文件）」或「下载 PDF 版」。其中离线 HTML 版已经把所有操作截图打包内嵌在同一个 .html 文件里，拷进 U 盘带到内网离线环境双击就能看，不会裂图；PDF 版适合直接归档或打印装订。</p>
+        
+        
+      </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/02-topbar-manual-and-tour.png" data-lightbox-caption="图 2-1 顶栏右侧的「软件说明书」在线阅读/双格式下载菜单与「新手引导」入口">
+          <img src="./screenshots/02-topbar-manual-and-tour.png" alt="图 2-1 顶栏右侧的「软件说明书」在线阅读/双格式下载菜单与「新手引导」入口" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 2-1 顶栏右侧的「软件说明书」在线阅读/双格式下载菜单与「新手引导」入口</figcaption>
+      </figure>
+    
+
+      <section class="manual-subsection">
+        <h3>2.3 交互式新手引导与侧边栏停靠控制</h3>
+        <p>第一次进入平台，或者想快速熟悉界面时，随时点击顶栏书本图标右侧的问号按钮「?」（新手引导），系统会用高亮聚光灯一步步指给你看模型库、图元库、画布、属性栏和导出工具分别在哪里，可按「下一步」逐步浏览，也可随时点「跳过」退出。</p>
+<p>左右两侧面板顶部都带有三个小控制图标：图钉图标用于「固定常驻」、箭头图标用于「鼠标移开自动收起（贴边后移入边缘重新滑出）」、眼睛斜杠图标用于「暂时隐藏面板」，在小屏幕笔记本上画大图时把两侧设成自动收起能腾出不少视野。</p>
+        
+        
+      </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/03-app-tour-step.png" data-lightbox-caption="图 2-2 点击顶栏「?」随时重放分步聚光灯新手引导">
+          <img src="./screenshots/03-app-tour-step.png" alt="图 2-2 点击顶栏「?」随时重放分步聚光灯新手引导" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 2-2 点击顶栏「?」随时重放分步聚光灯新手引导</figcaption>
+      </figure>
+    
+    </article>
+  
+
+    <article class="manual-chapter a4-sheet" id="ch03-spaces">
+      <span class="a4-sheet-tag" aria-hidden="true">A4 · 第 3 章</span>
+      <header class="chapter-header">
+        <span class="chapter-num">第 3 章</span>
+        <h2 data-zh="多工作空间（Space）隔离与整库备份迁移" data-en="3. Multi-Space Isolation, Backup &amp; Migration" data-ru="3. Рабочие пространства, изоляция данных и архивы">多工作空间（Space）隔离与整库备份迁移</h2>
+        <p class="chapter-lead">如果你手头同时有好几个不同地区的电网项目，或者想建一个专门用来试验自定义元件和导入测试包的沙箱，用「工作空间」把它们隔开是最稳妥的做法。</p>
+      </header>
+      
+      <section class="manual-subsection">
+        <h3>3.1 工作空间到底隔离了哪些内容？</h3>
+        <p>平台首次启动时会初始化一个固定的默认空间（ID 为 default，名称可改但不可删除）。你可以通过顶栏右侧的空间下拉框随时新建更多空间（例如「迎峰度夏规划空间」、「示范微网测试空间」）。</p>
+<p>每个空间在服务端拥有自己独立的数据目录，以下内容在空间之间完全隔离、互不串改：</p>
+<p>1) 全部方案目录树与模型文件（.json）；2) 自定义元件定义、元件覆盖配置与组合模板库；3) 能流与电压等级配色方案、画布主题配置；4) 平台量测定义与全局跨模型线路注册表；5) 上传的自定义背景图与图标资源。</p>
+        
+        
+      </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/04-space-management.png" data-lightbox-caption="图 3-1 顶栏工作空间切换下拉框与空间导出/导入/重命名/删除管理菜单">
+          <img src="./screenshots/04-space-management.png" alt="图 3-1 顶栏工作空间切换下拉框与空间导出/导入/重命名/删除管理菜单" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 3-1 顶栏工作空间切换下拉框与空间导出/导入/重命名/删除管理菜单</figcaption>
+      </figure>
+    
+
+      <section class="manual-subsection">
+        <h3>3.2 新建、切换、重命名与删除空间</h3>
+        
+        
+        
+        <div class="manual-table-wrap">
+          <table class="manual-table">
+            <thead><tr><th>操作项</th><th>具体入口与步骤</th><th>注意事项</th></tr></thead>
+            <tbody><tr><td>切换工作空间</td><td>点击顶栏空间下拉框，直接选择目标空间名称。若当前模型有未保存修改，系统会先弹出确认框询问「保存并切换 / 放弃修改 / 取消」，不会直接冲掉你的草稿。</td><td>地址栏 hash 中的 #space=&lt;空间ID&gt; 会随切换同步更新，复制链接发给同事打开可直接定位到对应空间。</td></tr><tr><td>新建工作空间</td><td>点开空间下拉框底部或新建入口，输入空间显示名称（如「2026配网改造」）并确认创建，创建成功后自动切入新空间。</td><td>空间名称在实例内不允许重名；空间底部状态栏显示的「空间ID」在创建时生成，点击即可复制到剪贴板。</td></tr><tr><td>重命名当前空间</td><td>打开空间下拉框旁边的菜单按钮，点击「重命名空间」输入新名字。只修改显示名称，底层目录 ID 不变，页面无需刷新。</td><td>若输入的名字与已有空间重名，系统会拦截提示，避免混淆。</td></tr><tr><td>删除当前空间</td><td>在空间操作菜单点击「删除空间」，在二次确认弹窗中确认后执行。删除后系统自动切回剩余的第一个可用空间。</td><td>默认空间（default）受保护不可删除；被删空间的物理文件会移入服务端回收目录（trash-spaces/），防止误删彻底丢数据。</td></tr></tbody>
+          </table>
+        </div>
+      
+      </section>
+    
+
+      <section class="manual-subsection">
+        <h3>3.3 空间整包导出与冲突安全导入（跨电脑迁移首选）</h3>
+        <p>换电脑办公、给现场部署同步整套模型库和自定义图元，或者做阶段性全量备份时，不需要一个个模型单独导：</p>
+<p>• 导出空间：在顶栏空间菜单点击「导出空间」，后端会把当前空间下的方案、模型、自定义元件、量测配置、图片和全局线路完整打包成一个 .zip 压缩包下载到本地。</p>
+<p>• 导入空间：点击空间菜单里的「导入空间」选择 .zip 包。导入永远以新建空间或显式处理冲突的方式执行，绝不会悄悄覆盖你正在干活的当前空间；如果压缩包的空间名与本机已有空间同名，会明确弹窗让你选择「覆盖同名空间」还是「改个新名字导入」，导入中途万一出错也会自动回滚，不留半成品目录。</p>
+        
+        
+      </section>
+    
+    </article>
+  
+
+    <article class="manual-chapter a4-sheet" id="ch04-schemes-models">
+      <span class="a4-sheet-tag" aria-hidden="true">A4 · 第 4 章</span>
+      <header class="chapter-header">
+        <span class="chapter-num">第 4 章</span>
+        <h2 data-zh="方案树组织、四类模型管理与外部图纸导入" data-en="4. Scheme Tree, Model CRUD &amp; SVG/DOT Import" data-ru="4. Дерево схем, управление моделями и импорт SVG/DOT">方案树组织、四类模型管理与外部图纸导入</h2>
+        <p class="chapter-lead">平台用「多级方案文件夹 → 具体模型」的树形结构来管图纸，就像电脑里的文件夹和文件一样清晰，支持自由建立子方案、拖拽调整层级和按压缩包批量收发。</p>
+      </header>
+      
+      <section class="manual-subsection">
+        <h3>4.1 多级方案树与右键菜单操作</h3>
+        <p>在左侧面板切到「模型库」页签，就能看到当前空间下的全部方案和模型：</p>
+<p>• 在列表空白处点击鼠标右键：可「新建方案」、「导入方案压缩包（.zip）」。</p>
+<p>• 在某个方案行上点击鼠标右键：可「新建模型」、「新建子方案」（支持多层嵌套，比如按『地市 → 县区 → 变电站群』分级管理）、「导入模型（JSON / E文件 / SVG / DOT）」、「导出方案压缩包」、「重命名方案」、「复制方案」或「删除方案」。</p>
+<p>• 在某个模型行上点击鼠标右键：可「打开模型」、「重命名模型」、「复制模型（生成副本）」或「删除模型」。</p>
+        
+        
+      </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/05-model-library-tree.png" data-lightbox-caption="图 4-1 左侧「模型库」多级方案树、右键快捷菜单与底部的方案ID/模型ID一键复制栏">
+          <img src="./screenshots/05-model-library-tree.png" alt="图 4-1 左侧「模型库」多级方案树、右键快捷菜单与底部的方案ID/模型ID一键复制栏" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 4-1 左侧「模型库」多级方案树、右键快捷菜单与底部的方案ID/模型ID一键复制栏</figcaption>
+      </figure>
+    
+
+      <section class="manual-subsection">
+        <h3>4.2 四种工程模型类型怎么选？</h3>
+        <p>新建模型时（见下图），除了填模型名字，还需要选择「模型类型」。平台支持 4 种业务类型：厂站、馈线、台区、虚拟电厂。这个选项不是摆设，它直接影响后续连接规则和 E 文件导出分表策略：</p>
+<p>• 厂站：用于 35kV～1000kV 变电站、开关站、发电厂、综合能源总站的主接线建模（例如在厂站模型中，连接厂站电源与外部时受线路设备规则约束）。</p>
+<p>• 馈线：用于 6kV～35kV 配电网出线联络、环网柜、柱上开关及分段分支拓扑建模。</p>
+<p>• 台区：用于 10kV/0.4kV 配电室、箱变及低压用户接入建模。</p>
+<p>• 虚拟电厂：用于聚合分布式光伏、储能、可控负荷、充电桩或电氢热协同单元的聚合商/园区级建模。</p>
+        
+        
+      </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/06-create-model-dialog.png" data-lightbox-caption="图 4-2 新建模型窗口：指定模型名称并选择对应的业务模型类型">
+          <img src="./screenshots/06-create-model-dialog.png" alt="图 4-2 新建模型窗口：指定模型名称并选择对应的业务模型类型" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 4-2 新建模型窗口：指定模型名称并选择对应的业务模型类型</figcaption>
+      </figure>
+    
+
+      <section class="manual-subsection">
+        <h3>4.3 行首把手拖拽排序、跨层移动与编号复制</h3>
+        <p>模型多了之后想调整顺序或挪动归属方案，认准每行最左边的小拖拽把手图标（注意：为防止平时点击切换模型时手滑误拖，只有按住行首把手才能拖动，直接拖文字本身不会乱动）：</p>
+<p>• 同级调序：按住把手在同一层级上下拖动，松手即可调整展示先后顺序（保存在本机阅读偏好中）。</p>
+<p>• 跨方案移动：按住子方案或模型的把手拖到另一个方案行的上半区（松手变成它的子级）或下半区（松手排在它后面成为同级兄弟），拖到最底部空白区则移回顶层末尾；软件会自动拦截“把父方案拖进自己子方案里”这类死循环操作。</p>
+<p>• 方案ID 与 模型ID：左侧面板最底端常驻显示当前打开图纸的「方案ID」与「模型ID」（均为后端分配的稳定正整数，模型改名或挪动方案后 ID 依然保持不变），鼠标点一下数字就能直接复制，方便调用第三方 API 时填参数。</p>
+        
+        
+      </section>
+    
+
+      <section class="manual-subsection">
+        <h3>4.4 模型保存机制与外部 SVG / DOT / ZIP 导入</h3>
+        <p>• 保存与未保存提醒：只要画布上的设备位置、连线、参数或基础设置发生了改动，顶栏左上角的模型名后面就会亮起红色星号「*」，顶栏软盘「保存」按钮变为可点状态（也可随时按 Ctrl + S 保存）。如果还没保存就去切别的模型、切空间或关网页，系统都会弹窗拦一下，防止误丢修改。</p>
+<p>• 外部格式导入：除了导入本平台导出的方案 .zip 和模型 .json 外，还支持 SVG 模型导入（识别已有 SVG 接线图中的图元与连接关系还原为可编辑模型）以及 Graphviz DOT 拓扑描述文件导入（自动完成正交朝向推断与布线排版）。</p>
+        
+        
+      </section>
+    
+    </article>
+  
+
+    <article class="manual-chapter a4-sheet" id="ch05-device-library">
+      <span class="a4-sheet-tag" aria-hidden="true">A4 · 第 5 章</span>
+      <header class="chapter-header">
+        <span class="chapter-num">第 5 章</span>
+        <h2 data-zh="图元库、模板库与自定义元件深度编辑" data-en="5. Device Library, Templates &amp; Custom Component Editor" data-ru="5. Библиотека символов, шаблоны и редактор компонентов">图元库、模板库与自定义元件深度编辑</h2>
+        <p class="chapter-lead">左侧面板的「图元库」和「模板库」是你画图的零件箱。日常 95% 的设备直接搜名字拖出来就能画；遇到特殊新设备，打开底部的「元件定义」就能自己造。</p>
+      </header>
+      
+      <section class="manual-subsection">
+        <h3>5.1 图元库检索、展现模式与顶栏最近使用快选</h3>
+        <p>切到左侧「图元库」页签后，所有图元按「交流设备、直流设备、氢能设备、热力设备、容器类、静态绘图图元」等类别分组排列：</p>
+<p>• 快速查找：在顶部搜索框输入中文简称或英文类名（例如搜『主变』、『断路器』、『制氢』、『ACSwitch』），列表会即时过滤出匹配项。</p>
+<p>• 两种浏览方式：面板上方提供「向下展开」与「向右浮动」切换——屏幕宽时选「向右浮动」，鼠标移到设备大类上会在侧边弹出网格卡片抽屉，找图标更快；想一边对照列表一边拖放则选「向下展开」。</p>
+<p>• 最近使用快选条：只要你往画布上放过某种图元，画布正上方的小悬浮条会自动记住最近用过的几种高频图元，画连续同类型开关或负荷时直接点上方小图标就能接着放，不用反复回左边翻目录。</p>
+        
+        
+      </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/07-device-library-panel.png" data-lightbox-caption="图 5-1 左侧「图元库」面板：支持搜索过滤、分类折叠/向右浮动抽屉及底部的量测与元件定义入口">
+          <img src="./screenshots/07-device-library-panel.png" alt="图 5-1 左侧「图元库」面板：支持搜索过滤、分类折叠/向右浮动抽屉及底部的量测与元件定义入口" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 5-1 左侧「图元库」面板：支持搜索过滤、分类折叠/向右浮动抽屉及底部的量测与元件定义入口</figcaption>
+      </figure>
+    
+
+      <section class="manual-subsection">
+        <h3>5.2 元件定义与自定义元件编辑器（图标 / 端子 / 参数 / 量测）</h3>
+        <p>点击左侧图元库底部的「元件定义」按钮，会打开元件定义管理窗口。这里既可以查看和微调系统内置元件的默认属性，也可以从零新建「自定义类别库 → 自定义元件类 → 自定义元件」：</p>
+<p>1) 图元外观与多状态绘制：支持直接从内置 7800+ 矢量图标库挑选图标、导入外部 SVG 图元拆解为可编辑图层，或者用内置画笔工具（直线、圆、矩形、多边形、圆弧、文字）手绘图标；对于断路器/刀闸这类分合闸外观不同的设备，可添加多个「状态页」（例如 state=0 分闸态、state=1 合闸态），各自配置不同颜色或图形。</p>
+<p>2) 端子数量与锚点拖拽：可设定 0～N 个连接端子，分别指定每个端子的能源类型（交流 AC / 直流 DC / 氢能 H2 / 热力 Heat）；在右侧预览框里直接拖动端子圆点，会自动吸附到图元边缘或中心线刻度上，保证后续连线严丝合缝。</p>
+<p>3) 参数表与枚举下拉项：切换到「参数定义」页签，可增删改元件的业务字段（中文名、英文键名、数据类型、默认值、单位、下拉候选枚举项），保存后新建或同步到画布上的实例右侧属性表立刻生效。</p>
+<p>4) 默认量测模板：切换到「量测定义」页签，为该类设备绑定默认遥测/遥信条目（如发电机的有功 P、无功 Q、端电压 U），以后生成设备量测时一键带出。</p>
+        
+        
+      </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/08-device-definition-dialog.png" data-lightbox-caption="图 5-2 「元件定义」窗口（图元外观与端子锚点可视化编辑）">
+          <img src="./screenshots/08-device-definition-dialog.png" alt="图 5-2 「元件定义」窗口（图元外观与端子锚点可视化编辑）" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 5-2 「元件定义」窗口（图元外观与端子锚点可视化编辑）</figcaption>
+      </figure>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/09-custom-device-params.png" data-lightbox-caption="图 5-3 「元件定义 — 参数定义」页签：维护元件参数字段、默认值与候选枚举约束">
+          <img src="./screenshots/09-custom-device-params.png" alt="图 5-3 「元件定义 — 参数定义」页签：维护元件参数字段、默认值与候选枚举约束" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 5-3 「元件定义 — 参数定义」页签：维护元件参数字段、默认值与候选枚举约束</figcaption>
+      </figure>
+    
+
+      <section class="manual-subsection">
+        <h3>5.3 模板库：把常用典型间隔存起来反复用</h3>
+        <p>在变电站或配网建模里，像「断路器 + 隔离开关 + 变压器 + 低压开关」或「一进四出环网柜间隔」经常要在几十个地方重复画。与其每次重新摆图元连线，不如画好一组后：</p>
+<p>1) 在画布上框选这批图元和它们之间的连线，右键选择「保存为模板」（或通过组合菜单保存），填好模板名称与分类；</p>
+<p>2) 切到左侧「模板库」页签，就能看到刚存好的组合模板。以后在任何模型里点击该模板往画布上一点，整套带内部连线和默认参数的间隔就一次性放好了，而且设备序号会自动顺延重排，不会重号；模板库同样支持单独导出/导入备份。</p>
+        
+        
+      </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/11-template-library-panel.png" data-lightbox-caption="图 5-4 左侧「模板库」面板：沉淀主变间隔、新能源接入单元等典型组合并支持导入导出">
+          <img src="./screenshots/11-template-library-panel.png" alt="图 5-4 左侧「模板库」面板：沉淀主变间隔、新能源接入单元等典型组合并支持导入导出" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 5-4 左侧「模板库」面板：沉淀主变间隔、新能源接入单元等典型组合并支持导入导出</figcaption>
+      </figure>
+    
+    </article>
+  
+
+    <article class="manual-chapter a4-sheet" id="ch06-canvas-modeling">
+      <span class="a4-sheet-tag" aria-hidden="true">A4 · 第 6 章</span>
+      <header class="chapter-header">
+        <span class="chapter-num">第 6 章</span>
+        <h2 data-zh="画布图形交互、正交布线、对齐排布与图层流水线" data-en="6. Canvas Modeling, Orthogonal Routing, Alignment &amp; Layers" data-ru="6. Работа на холсте, ортогональная трассировка, выравнивание и слои">画布图形交互、正交布线、对齐排布与图层流水线</h2>
+        <p class="chapter-lead">中央画布是日常停留时间最长的地方。掌握端子吸附连线、折线段拖拽、自动对齐散开以及多图层和电流流水线动画，画图效率至少能翻一倍。</p>
+      </header>
+      
+      <section class="manual-subsection">
+        <h3>6.1 放置图元、母线拉伸与端子正交连线</h3>
+        <p>• 放置与吸附：在左侧图元库点选某个设备（鼠标旁会出现半透明预览影），移到画布合适位置单击即完成放置；开启顶栏「对齐标线」按钮时，移动图元靠近相邻设备的中心线或边缘会自动亮起蓝色参考虚线并轻微吸附，帮你顺手摆齐。</p>
+<p>• 母线自由拉长缩短：交流母线、直流母线、氢能母线和热力母线属于线段型母线——选中母线后直接按住两端的缩放控点往外拉，只会改变母线本身的长度，不会把线条粗细拉变形，连在母线上的多条支路挂接点也会规规矩矩留在母线上。</p>
+<p>• 两种连线方式：① 普通电气连接线：鼠标移到设备端子圆点上按住拖向目标设备端子（或直接拖到母线任意位置），当目标亮起绿色可接提示时松手，软件自动生成横平竖直的正交连接线；② 自适应路由线路设备（如『交流线路（自适应）』、『输氢管道（自适应）』）：它们既是线条也是带阻抗/长度参数的独立设备，依次点击起点端子和终点端子即可生成自动避障绕行的线路设备。</p>
+<p>• 改线与调折点：选中已有连线后，拖动中段横竖线段可整体平移走廊，双击连线可插入/调整手动折点，拖住连线两头的端点圆圈可以直接把这根线改接到别的设备端子上（Rewire）。</p>
+        
+        
+      </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/12-canvas-selection-and-align.png" data-lightbox-caption="图 6-1 画布选中操作、底部悬浮对齐/层级/旋转工具栏与右侧设备属性联动">
+          <img src="./screenshots/12-canvas-selection-and-align.png" alt="图 6-1 画布选中操作、底部悬浮对齐/层级/旋转工具栏与右侧设备属性联动" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 6-1 画布选中操作、底部悬浮对齐/层级/旋转工具栏与右侧设备属性联动</figcaption>
+      </figure>
+    
+
+      <section class="manual-subsection">
+        <h3>6.2 底部悬浮快捷工具栏详解（对齐、自动排布、旋转翻转与小地图）</h3>
+        
+        
+        
+        <div class="manual-table-wrap">
+          <table class="manual-table">
+            <thead><tr><th>工具组</th><th>包含的具体动作</th><th>实用技巧说明</th></tr></thead>
+            <tbody><tr><td>组合与解组</td><td>组合选中图元（Group）、解除组合（Ungroup）</td><td>把同一间隔的开关、刀闸和主变组合在一起后，默认单击即可整组选中一起平移；若只想单改组里某一个开关，可在选择范围里切到单图元模式。</td></tr><tr><td>显示前后层级</td><td>置于顶层、上移一层、下移一层、置于底层</td><td>当背景色块、分组底框或静态标注框盖住了电气设备时，把底框「置于底层」即可让上方设备正常点选。</td></tr><tr><td>对齐与自动排布</td><td>左对齐、水平居中、右对齐、顶对齐、垂直居中、底对齐、水平等距分布、垂直等距分布、自动对齐、自动散开</td><td>选中一排馈线开关点「顶对齐 + 水平等距分布」瞬间整齐；「自动对齐」与「自动散开」支持两阶段智能整理（含交流容器内部自对齐与整组平移），并带有线路避障质量终检保护。</td></tr><tr><td>旋转与镜像翻转</td><td>逆时针旋转 90°、顺时针旋转 90°、水平镜像翻转、垂直镜像翻转</td><td>电源、负荷默认朝向与现场出线方向相反时，点一下旋转 90° 或镜像翻转即可调顺端子朝向，设备标签和导出 SVG 桩线会自动正向适配，不会把文字倒过来。</td></tr><tr><td>视口导航与小地图</td><td>适应全图、定位选中图元、放大/缩小、100% 复位、小地图开关、全屏切换</td><td>按住鼠标中键或空格键拖动画布可平滑漫游；滚轮直接围绕鼠标指针处无级缩放；上千节点的大图打开右下角「小地图」可快速跨区跳转。</td></tr></tbody>
+          </table>
+        </div>
+      
+      </section>
+    
+
+      <section class="manual-subsection">
+        <h3>6.3 多图层分层管理与只读背景页参考</h3>
+        <p>一张复杂图纸里往往既有一次主接线，又有二次保护示意、新能源规划扩容方案或文字图框标注。点击顶栏左上方的「默认图层」下拉按钮，可打开图层管理器：</p>
+<p>• 新建并命名多个图层（例如『一次主接线层』、『新能源二期层』、『运维备注层』）；点击图层名将其设为当前激活绘制层，新拖入的图元自动归入该层；</p>
+<p>• 点击每层右侧的眼睛图标可单独隐藏或显示该层（隐藏层的图元不会被框选误删），上下箭头可调整图层叠放次序。</p>
+<p>• 背景页面叠加：在右侧「基础」面板的「背景页面」下拉框里，还可以选择同空间下的另一个已保存模型（并勾选它的指定图层）作为当前画布底部的半透明只读底图——做二期扩建或馈线联络规划时对照原状底图画新线非常方便。</p>
+        
+        
+      </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/15-layer-management.png" data-lightbox-caption="图 6-2 顶栏「图层管理」下拉面板：分层控制显隐、切换当前绘制层与调整叠放顺序">
+          <img src="./screenshots/15-layer-management.png" alt="图 6-2 顶栏「图层管理」下拉面板：分层控制显隐、切换当前绘制层与调整叠放顺序" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 6-2 顶栏「图层管理」下拉面板：分层控制显隐、切换当前绘制层与调整叠放顺序</figcaption>
+      </figure>
+    
+
+      <section class="manual-subsection">
+        <h3>6.4 电流/能流动态流水线与外观实时调节</h3>
+        <p>需要直观展示功率流向、汇报演示或制作监控大屏时，点击顶栏显示组的右向箭头图标「电流流水线」即可一键开启沿连线流动的动态方向箭头；把鼠标悬停在该按钮上点击「设置」，会弹出可自由拖动的「电流流水线设置」小窗口，支持实时调节箭头形状（三角形/燕尾/圆点等）、大小倍率、填充色、描边色、间距密度以及流动周期秒数，边调边在画布上看到即时动画效果。</p>
+        
+        
+      </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/25-multi-energy-and-flow-settings.png" data-lightbox-caption="图 6-3 电-直-氢-热四网耦合画布开启「电流流水线」动态箭头及其实时外观参数设置窗">
+          <img src="./screenshots/25-multi-energy-and-flow-settings.png" alt="图 6-3 电-直-氢-热四网耦合画布开启「电流流水线」动态箭头及其实时外观参数设置窗" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 6-3 电-直-氢-热四网耦合画布开启「电流流水线」动态箭头及其实时外观参数设置窗</figcaption>
+      </figure>
+    
+    </article>
+  
+
+    <article class="manual-chapter a4-sheet" id="ch07-inspector-themes">
+      <span class="a4-sheet-tag" aria-hidden="true">A4 · 第 7 章</span>
+      <header class="chapter-header">
+        <span class="chapter-num">第 7 章</span>
+        <h2 data-zh="右侧属性检视器、画布主题与多维着色体系" data-en="7. Property Inspector, Themes &amp; Multi-Mode Coloring" data-ru="7. Инспектор свойств, темы холста и цветовая кодировка">右侧属性检视器、画布主题与多维着色体系</h2>
+        <p class="chapter-lead">右边栏是整个模型的“参数控制台”。不管是要改整张画布的底色透明度、统一设置全站 110kV/10kV 电压颜色，还是按类别批量修改几十台断路器的属性，都在这里完成。</p>
+      </header>
+      
+      <section class="manual-subsection">
+        <h3>7.1 「基础」页签：画布边界、工程单位与背景图设置</h3>
+        <p>没选中具体图元，或者手动点开右侧面板第一个「基础」页签时，表格里列的是当前整张模型的全局属性：</p>
+<p>• 基本台账信息：模型名称（可直接改名）、所属方案、最近更新时间、所属区域（subcontrolarea）、厂站/馈线/台区归属以及当前模型类型。</p>
+<p>• 画布尺寸与自动扩界：默认宽高为 1920 × 1024；开启「允许自动扩界」后，当你把设备拖到画布右下边缘附近时，画布会自动往外延展留出余量，不用担心地方不够画。</p>
+<p>• 工程基准单位：统一设置全图的功率单位（MW / kW）、电压单位（kV / V）、电流单位（A / kA）及功率基准值（默认 100 MVA），拓扑限值折算与导出文件都会读取这组单位。</p>
+<p>• 背景图片：做地理位置接线图或厂区平面布置图时，点击「背景图片 → 选择」可从图标库或本地上传一张地图/平面底图，并选择「填满裁切 / 完整包含 / 拉伸铺满」显示方式。</p>
+        
+        
+      </section>
+    
+
+      <section class="manual-subsection">
+        <h3>7.2 三态画布主题、透明背景色与全平台吸管取色</h3>
+        <p>在「基础」页签的「背景色」一行（或顶栏右上角的太阳/月亮/调色盘图标），可以把画布在「白色」、「黑色」、「自定义」三种模式间随时切换。注意这里只改画布区域的配色，顶栏和左右侧栏始终保持清爽的浅色外壳，不会晃眼：</p>
+<p>• 单行一体化「自定义」按钮：「自定义」选项里直接嵌着一个小色块预览（透明态显示灰白棋盘格），点它一下就会切到自定义模式并弹出取色面板，不再在下面占第二行位置。</p>
+<p>• 设置全透明或半透明底色：想导出不带底色的透明 SVG 叠在别的汇报底图上时，点开「自定义」取色面板，直接点左下角的「透明」按钮即可一键设为全透明（transparent），或者拖动面板里的 Alpha 透明度滑条调半透明色。</p>
+<p>• 全平台统一的屏幕吸管取色：不只是背景色，平台里所有颜色选择弹窗（包括图元标识颜色、描边色、配色设置、量测字色等）左下角都配了带滴管图标的「取色」按钮。点一下就能用鼠标吸管在屏幕任意位置（比如你的参考图纸、企业 Logo 上）咔哒一点把颜色吸过来。</p>
+        
+        
+      </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/14-custom-theme-eyedropper-picker.png" data-lightbox-caption="图 7-1 右侧「基础」面板的单行一体化「自定义」主题按钮与内置透明/吸管取色浮层">
+          <img src="./screenshots/14-custom-theme-eyedropper-picker.png" alt="图 7-1 右侧「基础」面板的单行一体化「自定义」主题按钮与内置透明/吸管取色浮层" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 7-1 右侧「基础」面板的单行一体化「自定义」主题按钮与内置透明/吸管取色浮层</figcaption>
+      </figure>
+    
+
+      <section class="manual-subsection">
+        <h3>7.3 「图元树」定位与「图元」单选/多选批量编辑</h3>
+        <p>• 图元树页签：当画布里有几百个元件找不到某台开关时，点开「图元树」，里面按设备类型分好组列出了所有图元。点哪一行，画布视口就会自动平移居中并选中那台设备。</p>
+<p>• 图元页签（含双击浮动窗）：在画布上点选任意一个设备，「图元」页签会分成「图形（坐标、宽高、倍率、旋转、文字字号颜色）」、「模型（额定电压、容量、阻抗、连接节点等业务参数）」和「量测（该设备挂接的遥测/遥信表）」三块。如果你嫌右边栏窄，直接在画布上双击该设备，还能弹出一个可自由拖拽缩放的独立属性编辑窗。</p>
+<p>• 框选批量改属性：按住鼠标在画布框选多台设备后，右侧会自动筛出这批设备的「共同属性」，改一次就能同步写进选中的所有设备里。</p>
+        
+        
+      </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/13-inspector-element-tree.png" data-lightbox-caption="图 7-2 右侧「图元树」页签：按设备类别汇总统计并支持点击一键定位画布图元">
+          <img src="./screenshots/13-inspector-element-tree.png" alt="图 7-2 右侧「图元树」页签：按设备类别汇总统计并支持点击一键定位画布图元" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 7-2 右侧「图元树」页签：按设备类别汇总统计并支持点击一键定位画布图元</figcaption>
+      </figure>
+    
+
+      <section class="manual-subsection">
+        <h3>7.4 能源类型 / 电压等级双模式配色与电压继承</h3>
+        <p>顶栏显示组第一个画笔按钮用来切换全图着色逻辑：</p>
+<p>1) 能源类型模式：交流默认蓝色、直流青色、氢能紫色、热力暖红色，适合综合能源微网一眼分清四种管网；</p>
+<p>2) 电压等级模式：按设备端子上的电压基值（vbase，如 500kV、220kV、110kV、35kV、10kV、0.4kV）显示标准电压色，适合变电站和配网主接线。</p>
+<p>点击旁边的调色盘按钮「配色设置」和闪电按钮「电压等级设置」，可以自定义每种能源和每个电压等级对应的颜色（在白色、黑色和自定义画布主题下还各自独立存有一套高对比度色表，互不干扰）。在画布右键菜单中执行「设置电压基值」，支持按选中图元或按整个连通岛批量赋电压值，连在同一段母线上的开关和支路会自动顺着连接关系把电压等级继承过去，省去逐个手填。</p>
+        
+        
+      </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/16-color-palette-dialog.png" data-lightbox-caption="图 7-3 「配色设置」窗口：分别维护能源类型颜色与交直流各电压等级颜色">
+          <img src="./screenshots/16-color-palette-dialog.png" alt="图 7-3 「配色设置」窗口：分别维护能源类型颜色与交直流各电压等级颜色" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 7-3 「配色设置」窗口：分别维护能源类型颜色与交直流各电压等级颜色</figcaption>
+      </figure>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/17-voltage-level-dialog.png" data-lightbox-caption="图 7-4 「电压等级设置」窗口：管理平台支持的标称电压序列">
+          <img src="./screenshots/17-voltage-level-dialog.png" alt="图 7-4 「电压等级设置」窗口：管理平台支持的标称电压序列" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 7-4 「电压等级设置」窗口：管理平台支持的标称电压序列</figcaption>
+      </figure>
+    
+    </article>
+  
+
+    <article class="manual-chapter a4-sheet" id="ch08-topology-globallines">
+      <span class="a4-sheet-tag" aria-hidden="true">A4 · 第 8 章</span>
+      <header class="chapter-header">
+        <span class="chapter-num">第 8 章</span>
+        <h2 data-zh="图上拓扑计算、告警定位、交流容器与全局线路" data-en="8. Topology Analysis, Diagnostics, Containers &amp; Global Lines" data-ru="8. Расчёт топологии, диагностика, контейнеры и глобальные линии">图上拓扑计算、告警定位、交流容器与全局线路</h2>
+        <p class="chapter-lead">图画完了到底对不对？端子有没有真连上？跨变电站的联络线两边能不能对得上？这一章的四个工具专门负责把图形变成经得起校验的全网拓扑。</p>
+      </header>
+      
+      <section class="manual-subsection">
+        <h3>8.1 一键「图上拓扑」计算与电气校验规则</h3>
+        <p>点击顶栏中间偏左的网格图标「图上拓扑」，平台会对当前画布执行完整的电气拓扑分析与参数规整：</p>
+<p>• 自动合并等电位连接点，给每个电气连接节点分配规范的拓扑节点号（写入设备连接端字段），识别全图共有几个连通岛；</p>
+<p>• 自动根据画布功率/电压单位归一化运行限值参数；</p>
+<p>• 逐项排查常见建模错误：端子悬空未接、同一连通点两端电压基值冲突、额定电压与端子基值偏差过大、储氢/换热端口缺失等。</p>
+        
+        
+      </section>
+    
+
+      <section class="manual-subsection">
+        <h3>8.2 拓扑告警诊断面板：点哪条错就跳到哪台设备</h3>
+        <p>一旦拓扑计算发现隐患，顶栏的小铃铛图标「告警窗口」就会亮起并自动展开浮动诊断面板（底部状态栏也会显示具体告警数）：</p>
+<p>• 面板支持按错误类别和级别过滤查看；</p>
+<p>• 最实用的功能是点击定位：直接用鼠标点面板里的任意一条告警记录，画布视口会立刻滚过去把出问题的那台设备或连线框选高亮出来，并在右侧展开它的属性面板，改完再点一次「图上拓扑」确认告警归零即可。</p>
+        
+        
+      </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/24-topology-warning-panel.png" data-lightbox-caption="图 8-1 执行「图上拓扑」后弹出的拓扑告警面板：点击任一告警直接居中定位问题图元">
+          <img src="./screenshots/24-topology-warning-panel.png" alt="图 8-1 执行「图上拓扑」后弹出的拓扑告警面板：点击任一告警直接居中定位问题图元" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 8-1 执行「图上拓扑」后弹出的拓扑告警面板：点击任一告警直接居中定位问题图元</figcaption>
+      </figure>
+    
+
+      <section class="manual-subsection">
+        <h3>8.3 交流容器（开关箱 / 配变箱 / 虚拟电厂）</h3>
+        <p>建模时经常要把一批内部开关、分布式电源或储能框进一个「开关箱」、「配变箱」或「虚拟电厂」边界框里管理：</p>
+<p>• 从图元库拖出容器框调整好矩形大小（或选中已有设备右键「添加到容器」），框内的成员设备会与容器建立归属关系——拖动或自动对齐容器整体时，里面的成员设备会保持相对位置整组跟着走；</p>
+<p>• 容器支持绑定边界网关设备（gateway），连接容器内外设备的连线在自动布线时会自动按容器豁免口径顺畅穿出边界，不会绕大圈子，导出 E 文件时也会同步输出成员归属关系段。</p>
+        
+        
+      </section>
+    
+
+      <section class="manual-subsection">
+        <h3>8.4 跨模型「全局线路」注册与双端一致性校验</h3>
+        <p>当一个项目里有十几座变电站分开画在不同模型文件里时，连接「城东变」和「城西变」的那条 110kV 联络线在两张图上其实是同一条物理线路。如果两边各画各的，合并全网拓扑时就会断成两条单端线。</p>
+<p>平台通过「全局线路」机制彻底解决了这个问题：</p>
+<p>1) 在一端模型放置联络线路时，可将其注册或关联到空间级的全局线路表（分配唯一全局线路 ID）；在另一座变电站模型里直接选用同一条全局线路挂接对端母线；</p>
+<p>2) 点击顶栏线缆图标打开「全局线路」窗口，可随时查看当前空间所有跨模型联络线的首末端绑定情况，并点击「一致性校验」自动检查有没有只绑了一头、两端电压等级不一致或引用的模型已被删除的异常记录。</p>
+        
+        
+      </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/21-global-lines-window.png" data-lightbox-caption="图 8-2 「全局线路」浮动管理窗：统一维护跨厂站共享联络线并执行双端一致性校验">
+          <img src="./screenshots/21-global-lines-window.png" alt="图 8-2 「全局线路」浮动管理窗：统一维护跨厂站共享联络线并执行双端一致性校验" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 8-2 「全局线路」浮动管理窗：统一维护跨厂站共享联络线并执行双端一致性校验</figcaption>
+      </figure>
+    
+    </article>
+  
+
+    <article class="manual-chapter a4-sheet" id="ch09-measurements">
+      <span class="a4-sheet-tag" aria-hidden="true">A4 · 第 9 章</span>
+      <header class="chapter-header">
+        <span class="chapter-num">第 9 章</span>
+        <h2 data-zh="量测体系配置、图上量测摆位与测点查重" data-en="9. Measurement Profiles, On-Canvas Labels &amp; Point Deduplication" data-ru="9. Конфигурация измерений, отображение на схеме и проверка дублей">量测体系配置、图上量测摆位与测点查重</h2>
+        <p class="chapter-lead">给调度主站或数字孪生系统供数时，光有设备拓扑还不够，还得把有功 P、无功 Q、电压 U、电流 I 和开关状态这些遥测遥信测点挂到图元上。</p>
+      </header>
+      
+      <section class="manual-subsection">
+        <h3>9.1 平台级「量测定义」字典与设备默认模板</h3>
+        <p>点击左侧图元库最下方的「量测定义」按钮，打开平台量测配置中心。这里管两件事：</p>
+<p>• 量测类型字典：定义全平台通用的量测种类（如 P 有功功率、Q 无功功率、U 线电压、I 电流、SOC 荷电状态、温度、压力、开关位置等）及其数据类型、默认单位、小数位数、字号颜色与显示格式模板；</p>
+<p>• 设备量测配置（Device Profiles）：规定每种设备默认带哪几项量测（比如双绕组主变高低压侧默认带 P/Q/I，母线默认带 U 和频率 f），一次配好，全空间所有模型共用。</p>
+        
+        
+      </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/10-measurement-config-dialog.png" data-lightbox-caption="图 9-1 「量测定义」配置窗口：统一管理量测类型显示格式与各类设备的默认量测项">
+          <img src="./screenshots/10-measurement-config-dialog.png" alt="图 9-1 「量测定义」配置窗口：统一管理量测类型显示格式与各类设备的默认量测项" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 9-1 「量测定义」配置窗口：统一管理量测类型显示格式与各类设备的默认量测项</figcaption>
+      </figure>
+    
+
+      <section class="manual-subsection">
+        <h3>9.2 图上量测框显示、自由拖拽、行内编辑与测点查重</h3>
+        <p>• 一键显隐与摆位：点亮顶栏的字母「M」按钮（显示设备量测），绑定了量测组的设备旁边就会显示出整齐的实时量测数据框；在画布上可以直接用鼠标拖动量测框挪到不挡线空白处，远景缩小时平台还会自动按 LOD 策略隐藏细碎量测框保持画面清爽。</p>
+<p>• 行内修改与【默认】恢复：在右侧「图元 → 量测」子页签（或量测编辑器）里，可直接点击单元格修改测点编码（pointId）、名称与模拟值；改乱了点一下旁边的「默认」按钮即可按规则恢复标准测点名。</p>
+<p>• 跨组测点唯一性查重：为了防止两台不同设备误填同一个采集测点号导致SCADA数据串点，平台在保存和编辑测点时会自动做跨量测组唯一性校验，一旦重号会立刻拦截并明确告诉你是跟哪个量测组撞号了。</p>
+        
+        
+      </section>
+    
+    </article>
+  
+
+    <article class="manual-chapter a4-sheet" id="ch10-efile-export">
+      <span class="a4-sheet-tag" aria-hidden="true">A4 · 第 10 章</span>
+      <header class="chapter-header">
+        <span class="chapter-num">第 10 章</span>
+        <h2 data-zh="E 文件接口定制、在线编辑器与多格式导出发送" data-en="10. E-File Interface, Online Editor &amp; Multi-Format Export" data-ru="10. Настройка формата E, онлайн-редактор и экспорт данных">E 文件接口定制、在线编辑器与多格式导出发送</h2>
+        <p class="chapter-lead">不同省份、不同厂家后台对 E 格式文件的表头名字和字段顺序要求经常不一样。平台把 E 格式映射做成了可视化配置表，还配了在线文本编辑器和多编码导出菜单。</p>
+      </header>
+      
+      <section class="manual-subsection">
+        <h3>10.1 「E文件接口定义」：不改代码适配不同厂家规范</h3>
+        <p>点击顶栏保存按钮旁边的文档图标「打开 E 文件接口定义」（顶栏右侧也会常驻显示当前生效的模板名，如『原始定义』或『国网E格式』）：</p>
+<p>• 预定义模板一键切换：点击右上角「加载预定义模板」，可直接切换内置的国网标准 E 格式、DMS 配网实时库规则、EMS 主网规则等预设，也可「从文件加载」团队整理好的接口模板或「保存成文件」留档。</p>
+<p>• 按设备类精细定制：在左侧树点选任意设备类（如双绕组主变、交流负荷、虚拟电厂），右侧可单独控制「该设备类是否参与导出」、修改导出表名（如 <code>PowerTransformer</code>），并用上下箭头调整每个字段的列顺序、勾选哪些字段要导出、修改导出的英文列名。</p>
+        
+        
+      </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/18-e-interface-definition.png" data-lightbox-caption="图 10-1 「E文件接口定义」窗口：可视化勾选导出设备类、调整参数列顺序与自定义导出字段名">
+          <img src="./screenshots/18-e-interface-definition.png" alt="图 10-1 「E文件接口定义」窗口：可视化勾选导出设备类、调整参数列顺序与自定义导出字段名" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 10-1 「E文件接口定义」窗口：可视化勾选导出设备类、调整参数列顺序与自定义导出字段名</figcaption>
+      </figure>
+    
+
+      <section class="manual-subsection">
+        <h3>10.2 「E文件在线查看/编辑器」：导出前先看清每一行数据</h3>
+        <p>在「E文件接口定义」右上角点击「查看/编辑E文件」，无需先把文件存到桌面再找记事本打开，直接在浏览器里就能预览当前模型实时生成的完整 E 文件内容：</p>
+<p>• 顶部按 <code>&lt;BaseVoltage&gt;</code>、<code>&lt;Substation&gt;</code>、<code>&lt;BusbarSection&gt;</code>、<code>&lt;ACLineSegment&gt;</code> 等标准数据块提供快速分节标签切换，带列对齐与语法高亮；</p>
+<p>• 支持在编辑器内直接增删微调文本、搜索关键字，并可直接按指定编码另存到本地。</p>
+        
+        
+      </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/19-e-file-online-editor.png" data-lightbox-caption="图 10-2 「E文件在线查看/编辑器」：分节核查实时生成的电力系统 E 格式表内容">
+          <img src="./screenshots/19-e-file-online-editor.png" alt="图 10-2 「E文件在线查看/编辑器」：分节核查实时生成的电力系统 E 格式表内容" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 10-2 「E文件在线查看/编辑器」：分节核查实时生成的电力系统 E 格式表内容</figcaption>
+      </figure>
+    
+
+      <section class="manual-subsection">
+        <h3>10.3 五种导出方式、GBK/UTF-8 双编码与全网拓扑合并导出</h3>
+        <p>把鼠标移到顶栏下载箭头「导出文件」按钮上，以及旁边的「全网拓扑」与纸飞机「发送」按钮，涵盖了所有交付出口：</p>
+        
+        
+        <div class="manual-table-wrap">
+          <table class="manual-table">
+            <thead><tr><th>导出 / 发送入口</th><th>生成内容与格式特点</th><th>编码与适用场景</th></tr></thead>
+            <tbody><tr><td>导出 E、JSON 和 SVG（组合导出）</td><td>弹出一次系统另存为目录/文件名选择框，后端一次性把同名的 <code>.e</code>、<code>.json</code>、<code>.svg</code> 三份配套文件同时写盘，顶部显示实时导出阶段条，结束后支持一键打开所在文件夹查看。</td><td>项目阶段归档首选，图纸、原始模型与计算表一次存齐。</td></tr><tr><td>导出 E 文件</td><td>按当前选定的 E 文件接口模板实时生成单模型电力系统 <code>.e</code> 文件（纯按需实时生成，不在服务端留陈旧缓存文件）。</td><td>默认推荐 GBK（兼容绝大多数传统 C++ 潮流与调度主站程序），也可在右侧子菜单选 UTF-8。</td></tr><tr><td>导出 SVG</td><td>生成 100% 自包含的标准矢量 <code>.svg</code> 文件：自动内联样式、字体声明以及用到的所有自定义图片（转为 data URL），翻转设备的端子桩线与自适应线宽与画布完全一致。</td><td>UTF-8；放进 Word 报告、PPT 汇报或浏览器无损无限放大，绝不丢图。</td></tr><tr><td>导出 JSON</td><td>导出本平台完整的单模型原始结构 <code>.json</code>（含节点、正交路径、图层、组合、量测与画布设置）。</td><td>UTF-8；用于单张图纸跨空间导入或版本对比。</td></tr><tr><td>导出 CIM/XML</td><td>按 IEC 61970 CIM16 标准生成 RDF/XML 拓扑模型文件，包含交流一次设备、ConnectivityNode、Terminal 连接关系及关联量测。</td><td>UTF-8 / GBK 可选；用于与标准图模中心及新一代调控云平台做模型交换。</td></tr><tr><td>全网拓扑窗口（合并导出）</td><td>点击顶栏网络图标打开「全网拓扑」，可跨方案勾选多座有关联的厂站与馈线模型，先跑全局线路一致性检查，再一键合并导出一份打通全网连接节点的整网 <code>.e</code> 文件。</td><td>区域主配网联合潮流计算、多站联络断面分析必备。</td></tr><tr><td>发送模型（纸飞机按钮）</td><td>打开「发送」窗口，将当前模型的 JSON / E / SVG / CIM 产物按标准 multipart 报文直接推送至指定的第三方接收服务地址。</td><td>与外部仿真计算引擎做在线一键联调时使用。</td></tr></tbody>
+          </table>
+        </div>
+      
+      </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/20-export-and-all-network-topology.png" data-lightbox-caption="图 10-3 顶栏单模型多格式/双编码导出子菜单与跨厂站「全网拓扑」合并导出窗口">
+          <img src="./screenshots/20-export-and-all-network-topology.png" alt="图 10-3 顶栏单模型多格式/双编码导出子菜单与跨厂站「全网拓扑」合并导出窗口" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 10-3 顶栏单模型多格式/双编码导出子菜单与跨厂站「全网拓扑」合并导出窗口</figcaption>
+      </figure>
+    
+    </article>
+  
+
+    <article class="manual-chapter a4-sheet" id="ch11-customization-shortcuts">
+      <span class="a4-sheet-tag" aria-hidden="true">A4 · 第 11 章</span>
+      <header class="chapter-header">
+        <span class="chapter-num">第 11 章</span>
+        <h2 data-zh="界面按需裁剪、用户自定义资产管理与快捷键速查" data-en="11. UI Customization, Asset Snapshots &amp; Keyboard Shortcuts" data-ru="11. Настройка интерфейса, управление пакетами и горячие клавиши">界面按需裁剪、用户自定义资产管理与快捷键速查</h2>
+        <p class="chapter-lead">如果是把平台嵌进某个专项业务系统里给特定岗位用，可以把用不上的按钮藏起来让界面更精简；同时记熟几个顺手的快捷键，画图不用来回找菜单。</p>
+      </header>
+      
+      <section class="manual-subsection">
+        <h3>11.1 「用户自定义修改管理」：集中看清改了哪些默认配置</h3>
+        <p>随着使用深入，你可能陆陆续续新建了好几个自定义元件、改过配色方案、调过量测模板和 E 文件导出列。点击顶栏中间偏右的调节滑块按钮「用户自定义修改管理」，可以在一个窗口里按领域（自定义元件、元件定义覆盖、配色与主题、量测配置、E接口定义、组合模板）集中审阅所有跟出厂默认值不一样的地方，支持勾选项导出成一份轻量级定制包（.json）分享给团队其他成员导入，也能一键恢复某一项的出厂默认设置。</p>
+        
+        
+      </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/22-user-customization-manager.png" data-lightbox-caption="图 11-1 「用户自定义修改管理」窗口：按业务域盘点、导出备份或重置全部用户定制项">
+          <img src="./screenshots/22-user-customization-manager.png" alt="图 11-1 「用户自定义修改管理」窗口：按业务域盘点、导出备份或重置全部用户定制项" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 11-1 「用户自定义修改管理」窗口：按业务域盘点、导出备份或重置全部用户定制项</figcaption>
+      </figure>
+    
+
+      <section class="manual-subsection">
+        <h3>11.2 「界面定制设置」：按业务角色裁剪按钮与图元分类</h3>
+        <p>点击顶栏最右侧（RT-WS 指示灯左边）的「界面定制设置」按钮，可自由勾选顶栏每一个功能按钮、左右侧栏每一个子模块以及图元库各个分类/元件的显示与隐藏，还能调整图元分类的默认展示顺序。保存后会持久化写入服务端配置（其中『界面定制设置』自身受保护不可隐藏，不用担心手滑把所有按钮全关掉后再也调不回来）。</p>
+        
+        
+      </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/23-interface-customization-dialog.png" data-lightbox-caption="图 11-2 「界面定制设置」窗口：自由控制顶栏按钮、侧栏子模块显隐及图元目录顺序">
+          <img src="./screenshots/23-interface-customization-dialog.png" alt="图 11-2 「界面定制设置」窗口：自由控制顶栏按钮、侧栏子模块显隐及图元目录顺序" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 11-2 「界面定制设置」窗口：自由控制顶栏按钮、侧栏子模块显隐及图元目录顺序</figcaption>
+      </figure>
+    
+
+      <section class="manual-subsection">
+        <h3>11.3 全平台高频键盘与鼠标快捷键速查表</h3>
+        
+        
+        
+        <div class="manual-table-wrap">
+          <table class="manual-table">
+            <thead><tr><th>快捷键 / 鼠标手势</th><th>功能说明</th><th>适用区域</th></tr></thead>
+            <tbody><tr><td>Ctrl + S</td><td>立即保存当前模型到后台（清除标题红色 * 号）</td><td>全局画布与主界面</td></tr><tr><td>Ctrl + Z</td><td>撤销上一步图形、连线、属性或主题修改</td><td>建模画布</td></tr><tr><td>Ctrl + Y / Ctrl + Shift + Z</td><td>重做刚才撤销的操作</td><td>建模画布</td></tr><tr><td>Ctrl + C / Ctrl + X / Ctrl + V</td><td>复制 / 剪切 / 粘贴选中的图元与内部连线（粘贴时自动偏移并重排设备序号）</td><td>建模画布</td></tr><tr><td>Ctrl + A</td><td>全选当前可见激活图层上的所有图元与连线</td><td>建模画布</td></tr><tr><td>Delete / Backspace</td><td>删除当前选中的图元或连接线（删除容器节点时自动解除关联）</td><td>建模画布</td></tr><tr><td>方向键 ↑ ↓ ← →</td><td>微调平移选中的图元（按住可连续平滑移动，松手合并为一次撤销记录）</td><td>建模画布</td></tr><tr><td>鼠标滚轮</td><td>围绕当前鼠标指针位置无级放大 / 缩小画布视口</td><td>建模画布</td></tr><tr><td>按住鼠标中键拖拽 / 空格 + 左键拖拽</td><td>平滑漫游平移画布视口</td><td>建模画布</td></tr><tr><td>Shift / Ctrl + 左键点选或框选</td><td>在现有选中集合上增减图元，或跨区域加选多个设备批量编辑</td><td>建模画布</td></tr><tr><td>双击画布设备图元</td><td>弹出可独立拖拽缩放的该设备专属参数/量测浮动编辑窗</td><td>建模画布</td></tr><tr><td>双击连接线路径</td><td>在鼠标点击位置新增或编辑连线手动折点</td><td>建模画布</td></tr><tr><td>Enter / Escape（属性输入框内）</td><td>单行框按 Enter 立即提交修改（多行框 Ctrl+Enter），按 Escape 放弃本次输入恢复原值</td><td>右侧面板与弹窗表格</td></tr></tbody>
+          </table>
+        </div>
+      
+      </section>
+    
+    </article>
+  
+
+    <article class="manual-chapter a4-sheet" id="ch12-open-api-mcp">
+      <span class="a4-sheet-tag" aria-hidden="true">A4 · 第 12 章</span>
+      <header class="chapter-header">
+        <span class="chapter-num">第 12 章</span>
+        <h2 data-zh="开放接口集成（/swigger 文档、v1 API、WS 订阅与 MCP）" data-en="12. Open Integration: /swigger, v1 REST API, WS &amp; MCP" data-ru="12. Интеграция: документация /swigger, REST API v1, WS и MCP">开放接口集成（/swigger 文档、v1 API、WS 订阅与 MCP）</h2>
+        <p class="chapter-lead">除了人工在网页上画图，这套平台还能作为底层“图形模型底座”嵌进外部系统，或者让后台程序与 AI 智能体通过标准接口读写模型。</p>
+      </header>
+      
+      <section class="manual-subsection">
+        <h3>12.1 自包含在线接口文档与调试台（/swigger）</h3>
+        <p>在后端服务地址后加上 <code>/swigger</code>（例如本机开发态访问 <code>http://127.0.0.1:5174/swigger</code>），就能打开平台自带的交互式 API 文档页：</p>
+<p>• 页面按「空间、方案、图元库、运行时态、拓扑、控制台写操作、配置」清晰分组列出了全部 HTTP 接口的路径、参数说明与响应示例；</p>
+<p>• 自带在线 Try-it 调试面板：在页面上直接填参数点发送，就能看到真实返回的格式化可折叠 JSON 树和状态码，对接联调时不用额外装 Postman。</p>
+        
+        
+      </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/26-swigger-open-api.png" data-lightbox-caption="图 12-1 平台内置 `/swigger` 在线 API 文档与交互式接口调试页面">
+          <img src="./screenshots/26-swigger-open-api.png" alt="图 12-1 平台内置 `/swigger` 在线 API 文档与交互式接口调试页面" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 12-1 平台内置 <code>/swigger</code> 在线 API 文档与交互式接口调试页面</figcaption>
+      </figure>
+    
+
+      <section class="manual-subsection">
+        <h3>12.2 四类核心外部集成方式速览</h3>
+        
+        
+        
+        <div class="manual-table-wrap">
+          <table class="manual-table">
+            <thead><tr><th>集成通道</th><th>入口路径与核心机制</th><th>典型对接场景</th></tr></thead>
+            <tbody><tr><td>只读模型与批量导出 API</td><td><code>/webgrp/v1/schemes/*</code>、<code>/webgrp/v1/models/export</code>、<code>/webgrp/v1/library</code>；统一返回 <code>{ok:true,data}</code> 信封格式，通过 <code>X-Space</code> 请求头或 <code>?space=</code> 指定空间。</td><td>外部潮流/状态估计服务按需拉取已保存模型的最新 E 文件、CIM/XML、自包含 SVG 或图元库定义。</td></tr><tr><td>前端运行时态读取与远程控制 API</td><td><code>/webgrp/v1/runtime/*</code>（读画布实时快照/选中项/截图/DOM）与 <code>/webgrp/v1/control/*</code>（程序化建方案、建模型、加删改设备、保存、切模型）；搭配顶栏右上角 <code>RT-WS</code> 绿灯点击复制页面 <code>token</code> 定位具体标签页。</td><td>宿主外框网页通过微前端（qiankun）或 iframe 联动控制画布选中高亮、自动建图或截取当前画布快照。</td></tr><tr><td>模型更新 WebSocket 实时订阅</td><td><code>ws://&lt;host&gt;:&lt;port&gt;/webgrp/v1/subscriptions/ws</code>；连接后可按空间、方案子树或稳定模型 ID（idx）订阅，勾选需要的产物（JSON / CIM / E 文件）。</td><td>只要建模人员在界面上点保存或导入新方案，外部计算后台毫秒级自动收到推送的最新 Base64 模型文件并触发重算。</td></tr><tr><td>MCP 智能体服务（31 个 gmp_* 工具）</td><td><code>POST /webgrp/mcp</code>（Streamable HTTP 无状态模式）；与 v1 处理器同源共享校验与空间隔离，详见仓库 <code>docs/MCP.md</code>。</td><td>接入支持 Model Context Protocol 的大模型客户端，直接用自然语言让 AI 助手查询方案树、摆放设备、排查拓扑告警并保存导出。</td></tr></tbody>
+          </table>
+        </div>
+      
+      </section>
+    
+    </article>
+  
+
+    <article class="manual-chapter a4-sheet" id="ch13-tutorials">
+      <span class="a4-sheet-tag" aria-hidden="true">A4 · 第 13 章</span>
+      <header class="chapter-header">
+        <span class="chapter-num">第 13 章</span>
+        <h2 data-zh="五大实战示例教学（每步配真实操作截图）" data-en="13. Five Step-by-Step Practical Tutorials" data-ru="13. Пять пошаговых практических руководств со скриншотами">五大实战示例教学（每步配真实操作截图）</h2>
+        <p class="chapter-lead">光看功能说明不如亲手走一遍完整例子。本章准备了 5 个最典型的工程实战案例，一共拆成 26 个具体动作，每一步都配了对应的真实界面截图，照着做一遍就能把全套功能彻底摸熟。</p>
+      </header>
+      
+        <section class="tutorial-block" id="tut-01">
+          <div class="tutorial-banner">
+            <span class="tutorial-badge">示例教学一 · 基础必学（共 7 步）</span>
+            <h3>从零搭建 110kV/10kV 变电站双主变主接线并通过拓扑校核</h3>
+            <p class="tutorial-goal"><strong>学习目标：</strong>从空白方案出发，完整走通「新建方案 → 新建厂站模型 → 布置高低压分段母线 → 摆放电源/主变/断路器/负荷 → 正交连线与对齐 → 赋电压等级分色 → 图上拓扑计算与保存」全流程。</p>
+          </div>
+          <div class="tutorial-steps-list">
+            
+            <div class="tutorial-step-card">
+              <div class="tutorial-step-head">
+                <span class="step-pill">步骤 1 / 7</span>
+                <h4>在左侧「模型库」新建工程方案文件夹</h4>
+              </div>
+              <div class="tutorial-step-body">
+                <p class="step-action"><strong>操作步骤：</strong>打开左侧面板「模型库」页签，在列表空白处（或现有方案上）点击鼠标右键，在弹出菜单中选择「新建方案」，输入方案名称（如『变电站实战教学方案』）并回车确认。</p>
+                <p class="step-tip"><strong>经验提示：</strong>做正式项目时，建议按『年度/地区 → 具体专题』建两级子方案，后续按方案打 ZIP 包发给别人时目录层次会非常清楚。</p>
+                <figure class="manual-figure step-figure">
+                  <div class="manual-img-frame" data-lightbox-src="./screenshots/tut1-step1-create-scheme.png" data-lightbox-caption="图 13-1-1 在左侧模型库右键新建工程方案">
+                    <img src="./screenshots/tut1-step1-create-scheme.png" alt="图 13-1-1 在左侧模型库右键新建工程方案" loading="lazy" />
+                    <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                  </div>
+                  <figcaption>图 13-1-1 在左侧模型库右键新建工程方案</figcaption>
+                </figure>
+              </div>
+            </div>
+          
+
+            <div class="tutorial-step-card">
+              <div class="tutorial-step-head">
+                <span class="step-pill">步骤 2 / 7</span>
+                <h4>在方案下新建「厂站」类型模型</h4>
+              </div>
+              <div class="tutorial-step-body">
+                <p class="step-action"><strong>操作步骤：</strong>在刚建好的方案名称上点击鼠标右键，选择「新建模型」。在弹出的窗口中填写模型名称（例如『110kV城东变电站』），将模型类型选为「厂站」，点击确定进入空白标尺画布。</p>
+                <p class="step-tip"><strong>经验提示：</strong>新建完成后，左下角会自动分配稳定的『方案ID』与『模型ID』，右侧「基础」面板可同步核对功率单位（MW）与电压单位（kV）。</p>
+                <figure class="manual-figure step-figure">
+                  <div class="manual-img-frame" data-lightbox-src="./screenshots/tut1-step2-create-model.png" data-lightbox-caption="图 13-1-2 填写厂站名称并选择模型类型为「厂站」">
+                    <img src="./screenshots/tut1-step2-create-model.png" alt="图 13-1-2 填写厂站名称并选择模型类型为「厂站」" loading="lazy" />
+                    <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                  </div>
+                  <figcaption>图 13-1-2 填写厂站名称并选择模型类型为「厂站」</figcaption>
+                </figure>
+              </div>
+            </div>
+          
+
+            <div class="tutorial-step-card">
+              <div class="tutorial-step-head">
+                <span class="step-pill">步骤 3 / 7</span>
+                <h4>从图元库拖入并横向拉伸 110kV 与 10kV 母线</h4>
+              </div>
+              <div class="tutorial-step-body">
+                <p class="step-action"><strong>操作步骤：</strong>切换到左侧「图元库」页签，在「交流设备」下点选「交流母线」，在画布上方放置一条作为『110kV I段母线』，在下方左右并排放置两条作为『10kV I段母线』与『10kV II段母线』；选中母线按住两端方形控点横向拉长到合适宽度，并在右侧改好母线名称。</p>
+                <p class="step-tip"><strong>经验提示：</strong>母线拉宽一点，后面往下挂多路主变进线和馈线负荷时，支路间距更舒展，连线不会挤成一团。</p>
+                <figure class="manual-figure step-figure">
+                  <div class="manual-img-frame" data-lightbox-src="./screenshots/tut1-step3-place-buses.png" data-lightbox-caption="图 13-1-3 先定骨架：放置并拉宽 110kV 主母线与 10kV 两段分段母线">
+                    <img src="./screenshots/tut1-step3-place-buses.png" alt="图 13-1-3 先定骨架：放置并拉宽 110kV 主母线与 10kV 两段分段母线" loading="lazy" />
+                    <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                  </div>
+                  <figcaption>图 13-1-3 先定骨架：放置并拉宽 110kV 主母线与 10kV 两段分段母线</figcaption>
+                </figure>
+              </div>
+            </div>
+          
+
+            <div class="tutorial-step-card">
+              <div class="tutorial-step-head">
+                <span class="step-pill">步骤 4 / 7</span>
+                <h4>摆入进线电源、双绕组主变、断路器与 10kV 出线负荷/新能源</h4>
+              </div>
+              <div class="tutorial-step-body">
+                <p class="step-action"><strong>操作步骤：</strong>继续从「图元库」选择「交流厂站电源」、「交流风力发电机」放在 110kV 母线上方；选择「双绕组主变（竖向）」与「交流断路器（竖向）」在两段母线之间摆出 #1、#2 两套主变间隔，在两段 10kV 母线中间放一台横向「900分段开关」；最后在 10kV 母线下方依次放好馈线负荷、屋顶光伏、并联电容器和储能。若负荷箭头方向反了，点底部快捷栏的旋转按钮转正。</p>
+                <p class="step-tip"><strong>经验提示：</strong>先一口气把图元大致摆到位，开启顶栏「对齐标线」时挪动开关会自动对准主变中心线。</p>
+                <figure class="manual-figure step-figure">
+                  <div class="manual-img-frame" data-lightbox-src="./screenshots/tut1-step4-place-devices.png" data-lightbox-caption="图 13-1-4 摆齐进线电源、两台主变高低压开关、母联开关与 10kV 各出线设备">
+                    <img src="./screenshots/tut1-step4-place-devices.png" alt="图 13-1-4 摆齐进线电源、两台主变高低压开关、母联开关与 10kV 各出线设备" loading="lazy" />
+                    <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                  </div>
+                  <figcaption>图 13-1-4 摆齐进线电源、两台主变高低压开关、母联开关与 10kV 各出线设备</figcaption>
+                </figure>
+              </div>
+            </div>
+          
+
+            <div class="tutorial-step-card">
+              <div class="tutorial-step-head">
+                <span class="step-pill">步骤 5 / 7</span>
+                <h4>拖拽端子完成正交吸附连线，并用对齐工具理顺间隔</h4>
+              </div>
+              <div class="tutorial-step-body">
+                <p class="step-action"><strong>操作步骤：</strong>将鼠标移到电源端子圆点上，按住左键拖向断路器上端子，亮起绿色吸附提示时松手；再从断路器下端子拖到母线上松手，依次把高低压间隔全部连好。框选同一主变串上的『高压开关 + 主变 + 低压开关』，点击画布底部工具栏的「对齐 → 水平居中对齐」，整列立刻笔直对齐。</p>
+                <p class="step-tip"><strong>经验提示：</strong>连往母线时不需要找特定圆点，直接拖到母线横杆对应位置松手就能自动创建母线连接点并垂直落线。</p>
+                <figure class="manual-figure step-figure">
+                  <div class="manual-img-frame" data-lightbox-src="./screenshots/tut1-step5-orthogonal-wiring.png" data-lightbox-caption="图 13-1-5 完成全站正交连线并用底部对齐工具整理主变与出线间隔">
+                    <img src="./screenshots/tut1-step5-orthogonal-wiring.png" alt="图 13-1-5 完成全站正交连线并用底部对齐工具整理主变与出线间隔" loading="lazy" />
+                    <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                  </div>
+                  <figcaption>图 13-1-5 完成全站正交连线并用底部对齐工具整理主变与出线间隔</figcaption>
+                </figure>
+              </div>
+            </div>
+          
+
+            <div class="tutorial-step-card">
+              <div class="tutorial-step-head">
+                <span class="step-pill">步骤 6 / 7</span>
+                <h4>设置 110kV / 10kV 电压基值，切换「电压等级」着色核查</h4>
+              </div>
+              <div class="tutorial-step-body">
+                <p class="step-action"><strong>操作步骤：</strong>在右侧属性面板（或画布右键菜单「设置电压基值」）为 110kV 侧母线及主变高压端赋基值 <code>110</code>，为 10kV 侧赋基值 <code>10</code>；随后点击顶栏显示组的画笔按钮切换为「显示方式：电压等级」。</p>
+                <p class="step-tip"><strong>经验提示：</strong>切完颜色后一眼就能验出漏填项：正常情况下上半区全站呈 110kV 粉红色、下半区呈 10kV 橙黄色；如果哪条支路还是灰色，说明它的电压基值还没传过去或没连好。</p>
+                <figure class="manual-figure step-figure">
+                  <div class="manual-img-frame" data-lightbox-src="./screenshots/tut1-step6-voltage-coloring.png" data-lightbox-caption="图 13-1-6 开启电压等级着色后，110kV 高压侧与 10kV 低压侧色彩分明">
+                    <img src="./screenshots/tut1-step6-voltage-coloring.png" alt="图 13-1-6 开启电压等级着色后，110kV 高压侧与 10kV 低压侧色彩分明" loading="lazy" />
+                    <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                  </div>
+                  <figcaption>图 13-1-6 开启电压等级着色后，110kV 高压侧与 10kV 低压侧色彩分明</figcaption>
+                </figure>
+              </div>
+            </div>
+          
+
+            <div class="tutorial-step-card">
+              <div class="tutorial-step-head">
+                <span class="step-pill">步骤 7 / 7</span>
+                <h4>点击「图上拓扑」完成计算校验，按保存落盘</h4>
+              </div>
+              <div class="tutorial-step-body">
+                <p class="step-action"><strong>操作步骤：</strong>点击顶栏网格图标「图上拓扑」，观察底部状态栏变为黄绿色的『拓扑 已拓扑』且『告警 无』；最后点击顶栏软盘图标「保存」（或按 Ctrl + S），左上角模型标题末尾的红色 <code>*</code> 星号消失，建模完成。</p>
+                <p class="step-tip"><strong>经验提示：</strong>养成“先跑一次图上拓扑确认无告警、再点保存”的习惯，能保证存下来的每一份模型随时都能直接拿去导 E 文件算潮流。</p>
+                <figure class="manual-figure step-figure">
+                  <div class="manual-img-frame" data-lightbox-src="./screenshots/tut1-step7-topology-and-save.png" data-lightbox-caption="图 13-1-7 执行图上拓扑校核无告警后点击保存，标题星号清除">
+                    <img src="./screenshots/tut1-step7-topology-and-save.png" alt="图 13-1-7 执行图上拓扑校核无告警后点击保存，标题星号清除" loading="lazy" />
+                    <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                  </div>
+                  <figcaption>图 13-1-7 执行图上拓扑校核无告警后点击保存，标题星号清除</figcaption>
+                </figure>
+              </div>
+            </div>
+          
+          </div>
+        </section>
+      
+
+        <section class="tutorial-block" id="tut-02">
+          <div class="tutorial-banner">
+            <span class="tutorial-badge">示例教学二 · 综合能源进阶（共 5 步）</span>
+            <h3>风光储氢热四网耦合微网建模、模板沉淀与大屏能流动画</h3>
+            <p class="tutorial-goal"><strong>学习目标：</strong>在同一张图纸上把交流电网、直流配网、绿氢制备储输管网与高温供热管网耦合起来，沉淀复用模板并配置监控级动态能流效果。</p>
+          </div>
+          <div class="tutorial-steps-list">
+            
+            <div class="tutorial-step-card">
+              <div class="tutorial-step-head">
+                <span class="step-pill">步骤 1 / 5</span>
+                <h4>搭建 35kV 交流汇集母线与 750V 直流母线交直流骨干</h4>
+              </div>
+              <div class="tutorial-step-body">
+                <p class="step-action"><strong>操作步骤：</strong>新建『风光储氢热综合能源微网』模型，确保顶栏着色处于「能源类型」模式。从图元库拖入竖向「交流母线」（蓝色）连接风电场与光伏阵；右侧放竖向「直流母线」（青色）连接直流锂电储能舱，中间放一台「ACDC变流器」（左端交流接 35kV 母线，右端直流接 750V 母线）。</p>
+                <p class="step-tip"><strong>经验提示：</strong>注意跨能源转换设备的端子方向：ACDC 变流器一端是 AC 端子、另一端是 DC 端子，悬停端子可看类型提示，接反了系统会自动拒绝连线。</p>
+                <figure class="manual-figure step-figure">
+                  <div class="manual-img-frame" data-lightbox-src="./screenshots/tut2-step1-ac-dc-backbone.png" data-lightbox-caption="图 13-2-1 搭建交流（蓝）与直流（青）混合母线及风光储单元">
+                    <img src="./screenshots/tut2-step1-ac-dc-backbone.png" alt="图 13-2-1 搭建交流（蓝）与直流（青）混合母线及风光储单元" loading="lazy" />
+                    <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                  </div>
+                  <figcaption>图 13-2-1 搭建交流（蓝）与直流（青）混合母线及风光储单元</figcaption>
+                </figure>
+              </div>
+            </div>
+          
+
+            <div class="tutorial-step-card">
+              <div class="tutorial-step-head">
+                <span class="step-pill">步骤 2 / 5</span>
+                <h4>接入 PEM 直流电制氢、储输氢母管与氢燃料电池回路</h4>
+              </div>
+              <div class="tutorial-step-body">
+                <p class="step-action"><strong>操作步骤：</strong>从图元库氢能分类拖出「直流电制氢」、「氢能母线（竖向）」、「氢压机」、「氢荷」以及「交流燃料电池」。将直流电制氢的 DC 端接 750V 直流母线、H2 端接紫色的氢能母线，氢能母线经增压机供绿氢化工负荷，同时拉一路氢气进燃料电池发电回馈 35kV 交流母线。</p>
+                <p class="step-tip"><strong>经验提示：</strong>至此『电 → 氢 → 电』双向耦合闭环就成型了，氢能管路会自动以醒目的紫色线条区分。</p>
+                <figure class="manual-figure step-figure">
+                  <div class="manual-img-frame" data-lightbox-src="./screenshots/tut2-step2-hydrogen-loop.png" data-lightbox-caption="图 13-2-2 接入电制氢槽、储输氢母管（紫）与氢燃料电池热电联产支路">
+                    <img src="./screenshots/tut2-step2-hydrogen-loop.png" alt="图 13-2-2 接入电制氢槽、储输氢母管（紫）与氢燃料电池热电联产支路" loading="lazy" />
+                    <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                  </div>
+                  <figcaption>图 13-2-2 接入电制氢槽、储输氢母管（紫）与氢燃料电池热电联产支路</figcaption>
+                </figure>
+              </div>
+            </div>
+          
+
+            <div class="tutorial-step-card">
+              <div class="tutorial-step-head">
+                <span class="step-pill">步骤 3 / 5</span>
+                <h4>接入电极式交流电锅炉与高温供热管网，形成四网耦合</h4>
+              </div>
+              <div class="tutorial-step-body">
+                <p class="step-action"><strong>操作步骤：</strong>从热力分类拖出「交流电制热」、「热力母线（竖向）」、「循环水泵」与「单端热荷」。将电锅炉输入端接 35kV 交流母线，输出端接暖红色的 95℃ 供热母管，经循环水泵送往工业蒸汽与采暖热荷。</p>
+                <p class="step-tip"><strong>经验提示：</strong>在「能源类型」着色模式下，蓝（电）、青（直）、紫（氢）、红（热）四套管网同屏清晰呈现，汇报综合能源方案时一目了然。</p>
+                <figure class="manual-figure step-figure">
+                  <div class="manual-img-frame" data-lightbox-src="./screenshots/tut2-step3-thermal-four-networks.png" data-lightbox-caption="图 13-2-3 补齐电制热与供热管网（红橙），完成电-直-氢-热四网同台建模">
+                    <img src="./screenshots/tut2-step3-thermal-four-networks.png" alt="图 13-2-3 补齐电制热与供热管网（红橙），完成电-直-氢-热四网同台建模" loading="lazy" />
+                    <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                  </div>
+                  <figcaption>图 13-2-3 补齐电制热与供热管网（红橙），完成电-直-氢-热四网同台建模</figcaption>
+                </figure>
+              </div>
+            </div>
+          
+
+            <div class="tutorial-step-card">
+              <div class="tutorial-step-head">
+                <span class="step-pill">步骤 4 / 5</span>
+                <h4>将常用多能转换单元组合并沉淀进「模板库」</h4>
+              </div>
+              <div class="tutorial-step-body">
+                <p class="step-action"><strong>操作步骤：</strong>在画布框选『直流电制氢 + 氢能母管 + 增压机』这套标准绿氢制备单元，通过底部「组合」或右键「保存为模板」命名保存；切换到左侧「模板库」即可看到该组合模板，下次画其他园区微网时直接整套拖出来用。</p>
+                <p class="step-tip"><strong>经验提示：</strong>把成熟的多能转换拓扑存成模板，不仅省掉重画时间，还能保证整个团队用的端口接法和默认参数口径完全统一。</p>
+                <figure class="manual-figure step-figure">
+                  <div class="manual-img-frame" data-lightbox-src="./screenshots/tut2-step4-template-reuse.png" data-lightbox-caption="图 13-2-4 将多能转换单元沉淀至左侧「模板库」供其他项目一键复用">
+                    <img src="./screenshots/tut2-step4-template-reuse.png" alt="图 13-2-4 将多能转换单元沉淀至左侧「模板库」供其他项目一键复用" loading="lazy" />
+                    <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                  </div>
+                  <figcaption>图 13-2-4 将多能转换单元沉淀至左侧「模板库」供其他项目一键复用</figcaption>
+                </figure>
+              </div>
+            </div>
+          
+
+            <div class="tutorial-step-card">
+              <div class="tutorial-step-head">
+                <span class="step-pill">步骤 5 / 5</span>
+                <h4>开启能流动态方向箭头并切换深色/自定义监控画布</h4>
+              </div>
+              <div class="tutorial-step-body">
+                <p class="step-action"><strong>操作步骤：</strong>点击顶栏右向箭头按钮开启「电流流水线」，所有电、直、氢、热管线上立即出现平滑流动的方向箭头；再点顶栏右上角的主题按钮切换到深色模式（或在右侧「基础 → 背景色 → 自定义」调出深海蓝/透明底色），瞬间呈现调度大屏级视觉效果。</p>
+                <p class="step-tip"><strong>经验提示：</strong>悬停「电流流水线」点「设置」，还可以随时把箭头换成燕尾形、调快流速或加大箭头间距。</p>
+                <figure class="manual-figure step-figure">
+                  <div class="manual-img-frame" data-lightbox-src="./screenshots/tut2-step5-dark-flow-monitor.png" data-lightbox-caption="图 13-2-5 开启多能流动态箭头并切换深色画布后的大屏展示效果">
+                    <img src="./screenshots/tut2-step5-dark-flow-monitor.png" alt="图 13-2-5 开启多能流动态箭头并切换深色画布后的大屏展示效果" loading="lazy" />
+                    <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                  </div>
+                  <figcaption>图 13-2-5 开启多能流动态箭头并切换深色画布后的大屏展示效果</figcaption>
+                </figure>
+              </div>
+            </div>
+          
+          </div>
+        </section>
+      
+
+        <section class="tutorial-block" id="tut-03">
+          <div class="tutorial-banner">
+            <span class="tutorial-badge">示例教学三 · 量测与标准导出（共 5 步）</span>
+            <h3>配置设备遥测量测、定制国网 E 接口模板并导出多格式文件</h3>
+            <p class="tutorial-goal"><strong>学习目标：</strong>学会给变电站主变挂接 P/Q/I 量测测点、在画布展示量测框，并按目标调度系统要求核对导出 GBK 编码 <code>.e</code> 文件、<code>CIM/XML</code> 与矢量 <code>SVG</code>。</p>
+          </div>
+          <div class="tutorial-steps-list">
+            
+            <div class="tutorial-step-card">
+              <div class="tutorial-step-head">
+                <span class="step-pill">步骤 1 / 5</span>
+                <h4>选中主变，在右侧「图元 → 量测」面板维护遥测测点</h4>
+              </div>
+              <div class="tutorial-step-body">
+                <p class="step-action"><strong>操作步骤：</strong>打开『110kV城东变电站』，在画布单击选中 <code>#1主变</code>，在右侧检视器切到「图元」下的「量测」子页签。这里可新增或编辑有功 P、无功 Q、电流 I 条目，填写采集测点号（如 <code>CD_TR1_P</code>）与当前运行值。</p>
+                <p class="step-tip"><strong>经验提示：</strong>如果不小心填了别的设备已经用过的测点号，系统会立即弹出重号提醒，帮你拦住串点事故。</p>
+                <figure class="manual-figure step-figure">
+                  <div class="manual-img-frame" data-lightbox-src="./screenshots/tut3-step1-node-measurement-panel.png" data-lightbox-caption="图 13-3-1 在右侧「图元 → 量测」面板编辑主变遥测测点编码与数值">
+                    <img src="./screenshots/tut3-step1-node-measurement-panel.png" alt="图 13-3-1 在右侧「图元 → 量测」面板编辑主变遥测测点编码与数值" loading="lazy" />
+                    <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                  </div>
+                  <figcaption>图 13-3-1 在右侧「图元 → 量测」面板编辑主变遥测测点编码与数值</figcaption>
+                </figure>
+              </div>
+            </div>
+          
+
+            <div class="tutorial-step-card">
+              <div class="tutorial-step-head">
+                <span class="step-pill">步骤 2 / 5</span>
+                <h4>点亮顶栏「M」在画布展示量测框并拖拽摆位</h4>
+              </div>
+              <div class="tutorial-step-body">
+                <p class="step-action"><strong>操作步骤：</strong>点击顶栏显示组的粗体字母「M」（显示设备量测），<code>#1主变</code> 和 <code>#2主变</code> 旁边立刻浮现出整齐的遥测数值框；用鼠标直接按住量测框拖到主变右侧空白处，避免压住断路器连线。</p>
+                <p class="step-tip"><strong>经验提示：</strong>导出 SVG 图纸时，如果顶栏开着「M」，导出来的矢量图里也会原样保留这些量测数值框；不想带量测出图时关掉「M」再导即可。</p>
+                <figure class="manual-figure step-figure">
+                  <div class="manual-img-frame" data-lightbox-src="./screenshots/tut3-step2-canvas-measurement-boxes.png" data-lightbox-caption="图 13-3-2 开启图上量测显示并将主变 P/Q/I 量测框摆放到清晰无遮挡位置">
+                    <img src="./screenshots/tut3-step2-canvas-measurement-boxes.png" alt="图 13-3-2 开启图上量测显示并将主变 P/Q/I 量测框摆放到清晰无遮挡位置" loading="lazy" />
+                    <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                  </div>
+                  <figcaption>图 13-3-2 开启图上量测显示并将主变 P/Q/I 量测框摆放到清晰无遮挡位置</figcaption>
+                </figure>
+              </div>
+            </div>
+          
+
+            <div class="tutorial-step-card">
+              <div class="tutorial-step-head">
+                <span class="step-pill">步骤 3 / 5</span>
+                <h4>打开「E文件接口定义」切换预定义模板并核对导出列</h4>
+              </div>
+              <div class="tutorial-step-body">
+                <p class="step-action"><strong>操作步骤：</strong>点击顶栏保存按钮右侧的「打开 E 文件接口定义」按钮。可在右上角「加载预定义模板」下拉框里选择『国网E格式』（或 DMS / EMS 模板），并在左侧点选设备类核对需要导出的参数列顺序与英文列名，确认无误点保存。</p>
+                <p class="step-tip"><strong>经验提示：</strong>切换模板后，顶栏中间会实时显示当前所用的模板名称（例如从『原始定义』变成『国网E格式』），导出前扫一眼顶栏就不会用错模板。</p>
+                <figure class="manual-figure step-figure">
+                  <div class="manual-img-frame" data-lightbox-src="./screenshots/tut3-step3-e-template-select.png" data-lightbox-caption="图 13-3-3 在「E文件接口定义」中选择预定义规范模板并定制导出列">
+                    <img src="./screenshots/tut3-step3-e-template-select.png" alt="图 13-3-3 在「E文件接口定义」中选择预定义规范模板并定制导出列" loading="lazy" />
+                    <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                  </div>
+                  <figcaption>图 13-3-3 在「E文件接口定义」中选择预定义规范模板并定制导出列</figcaption>
+                </figure>
+              </div>
+            </div>
+          
+
+            <div class="tutorial-step-card">
+              <div class="tutorial-step-head">
+                <span class="step-pill">步骤 4 / 5</span>
+                <h4>点击「查看/编辑E文件」在线分节抽查生成的表数据</h4>
+              </div>
+              <div class="tutorial-step-body">
+                <p class="step-action"><strong>操作步骤：</strong>在接口定义窗口右上角点击「查看/编辑E文件」，在弹出的在线编辑器上方点击各个 <code>&lt;类名&gt;</code> 标签页，直接核对生成的基准电压表、母线表、主变表与量测表字段值是否齐全准确。</p>
+                <p class="step-tip"><strong>经验提示：</strong>在线预览这一步能省去反复“导出到桌面 → 打开记事本检查 → 删掉重导”的折腾。</p>
+                <figure class="manual-figure step-figure">
+                  <div class="manual-img-frame" data-lightbox-src="./screenshots/tut3-step4-online-e-verify.png" data-lightbox-caption="图 13-3-4 使用内置在线编辑器分节抽查即将导出的 E 格式各表内容">
+                    <img src="./screenshots/tut3-step4-online-e-verify.png" alt="图 13-3-4 使用内置在线编辑器分节抽查即将导出的 E 格式各表内容" loading="lazy" />
+                    <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                  </div>
+                  <figcaption>图 13-3-4 使用内置在线编辑器分节抽查即将导出的 E 格式各表内容</figcaption>
+                </figure>
+              </div>
+            </div>
+          
+
+            <div class="tutorial-step-card">
+              <div class="tutorial-step-head">
+                <span class="step-pill">步骤 5 / 5</span>
+                <h4>通过顶栏导出菜单按指定编码导出 E / CIM / SVG 或三件套组合包</h4>
+              </div>
+              <div class="tutorial-step-body">
+                <p class="step-action"><strong>操作步骤：</strong>鼠标移到顶栏下载图标「导出文件」上：对接传统主站选「导出 E 文件 → GBK」；对接调控云图模选「导出 CIM/XML」；需要一次性归档整套成果直接点第一项「导出 E、JSON 和 SVG」，选定目录后三份文件同步落盘。</p>
+                <p class="step-tip"><strong>经验提示：</strong>导出期间顶栏会显示实时阶段进度提示，写盘完成后可直接点击完成提示上的「查看」打开本地文件夹。</p>
+                <figure class="manual-figure step-figure">
+                  <div class="manual-img-frame" data-lightbox-src="./screenshots/tut3-step5-export-encodings.png" data-lightbox-caption="图 13-3-5 展开顶栏导出菜单选择目标格式与 UTF-8 / GBK 字符编码">
+                    <img src="./screenshots/tut3-step5-export-encodings.png" alt="图 13-3-5 展开顶栏导出菜单选择目标格式与 UTF-8 / GBK 字符编码" loading="lazy" />
+                    <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                  </div>
+                  <figcaption>图 13-3-5 展开顶栏导出菜单选择目标格式与 UTF-8 / GBK 字符编码</figcaption>
+                </figure>
+              </div>
+            </div>
+          
+          </div>
+        </section>
+      
+
+        <section class="tutorial-block" id="tut-04">
+          <div class="tutorial-banner">
+            <span class="tutorial-badge">示例教学四 · 故障消缺与全网合并（共 5 步）</span>
+            <h3>利用拓扑告警快速定位接线缺陷，并合并导出多厂站全网拓扑</h3>
+            <p class="tutorial-goal"><strong>学习目标：</strong>模拟真实工程中出现“漏接线悬空开关”的场景，演示如何用拓扑告警一键定位消缺，随后校验跨厂站全局线路并合并导出区域全网 <code>.e</code> 文件。</p>
+          </div>
+          <div class="tutorial-steps-list">
+            
+            <div class="tutorial-step-card">
+              <div class="tutorial-step-head">
+                <span class="step-pill">步骤 1 / 5</span>
+                <h4>打开待校核变电站模型，点击「图上拓扑」触发全面体检</h4>
+              </div>
+              <div class="tutorial-step-body">
+                <p class="step-action"><strong>操作步骤：</strong>打开『110kV城西变电站』模型（图中右下角有一台尚未接线的 <code>908待投运备用开关</code>），点击顶栏网格图标「图上拓扑」。</p>
+                <p class="step-tip"><strong>经验提示：</strong>大图纸人工肉眼很难看出某个端子差了几个像素没接上，交给图上拓扑自动扫一遍只需不到一秒。</p>
+                <figure class="manual-figure step-figure">
+                  <div class="manual-img-frame" data-lightbox-src="./screenshots/tut4-step1-before-topology-check.png" data-lightbox-caption="图 13-4-1 对含有未接线备用开关隐患的模型执行「图上拓扑」校核">
+                    <img src="./screenshots/tut4-step1-before-topology-check.png" alt="图 13-4-1 对含有未接线备用开关隐患的模型执行「图上拓扑」校核" loading="lazy" />
+                    <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                  </div>
+                  <figcaption>图 13-4-1 对含有未接线备用开关隐患的模型执行「图上拓扑」校核</figcaption>
+                </figure>
+              </div>
+            </div>
+          
+
+            <div class="tutorial-step-card">
+              <div class="tutorial-step-head">
+                <span class="step-pill">步骤 2 / 5</span>
+                <h4>在弹出的「拓扑告警」面板点击错误行，自动定位故障设备</h4>
+              </div>
+              <div class="tutorial-step-body">
+                <p class="step-action"><strong>操作步骤：</strong>拓扑计算完成后自动弹出「拓扑告警」面板，清晰列出悬空端子/孤立设备问题；直接用鼠标点击该条告警记录，画布立刻把问题开关居中放大并高亮选中。</p>
+                <p class="step-tip"><strong>经验提示：</strong>即使模型里有上千个图元，点一下告警行也能瞬间跳到病灶位置，不用在画布里大海捞针。</p>
+                <figure class="manual-figure step-figure">
+                  <div class="manual-img-frame" data-lightbox-src="./screenshots/tut4-step2-click-warning-locate.png" data-lightbox-caption="图 13-4-2 点击拓扑告警列表项，画布自动聚焦并选中出问题的开关">
+                    <img src="./screenshots/tut4-step2-click-warning-locate.png" alt="图 13-4-2 点击拓扑告警列表项，画布自动聚焦并选中出问题的开关" loading="lazy" />
+                    <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                  </div>
+                  <figcaption>图 13-4-2 点击拓扑告警列表项，画布自动聚焦并选中出问题的开关</figcaption>
+                </figure>
+              </div>
+            </div>
+          
+
+            <div class="tutorial-step-card">
+              <div class="tutorial-step-head">
+                <span class="step-pill">步骤 3 / 5</span>
+                <h4>补全接线或清理冗余悬空支路，重跑拓扑确认告警清零</h4>
+              </div>
+              <div class="tutorial-step-body">
+                <p class="step-action"><strong>操作步骤：</strong>将悬空的备用开关正确接入 10kV 母线（或删除尚未投运的孤立废图元），再次点击顶栏「图上拓扑」并保存模型。此时底部状态栏恢复为绿色的『拓扑 已拓扑』与『告警 无』。</p>
+                <p class="step-tip"><strong>经验提示：</strong>合并多站全网模型前，先把每个单站自己的内部告警清零，后续全网联调会顺畅得多。</p>
+                <figure class="manual-figure step-figure">
+                  <div class="manual-img-frame" data-lightbox-src="./screenshots/tut4-step3-reverify-clean.png" data-lightbox-caption="图 13-4-3 消缺完成后重跑拓扑计算，底部状态栏确认已拓扑且零告警">
+                    <img src="./screenshots/tut4-step3-reverify-clean.png" alt="图 13-4-3 消缺完成后重跑拓扑计算，底部状态栏确认已拓扑且零告警" loading="lazy" />
+                    <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                  </div>
+                  <figcaption>图 13-4-3 消缺完成后重跑拓扑计算，底部状态栏确认已拓扑且零告警</figcaption>
+                </figure>
+              </div>
+            </div>
+          
+
+            <div class="tutorial-step-card">
+              <div class="tutorial-step-head">
+                <span class="step-pill">步骤 4 / 5</span>
+                <h4>打开「全局线路」窗口核查跨厂站联络线双端绑定状态</h4>
+              </div>
+              <div class="tutorial-step-body">
+                <p class="step-action"><strong>操作步骤：</strong>点击顶栏线缆图标打开「全局线路」浮动窗口，检查连接城东变与城西变的联络线记录，点击窗口右上角的「一致性校验」确认两端模型和端子电压均匹配无误。</p>
+                <p class="step-tip"><strong>经验提示：</strong>一致性校验每次都会重新读取磁盘上已保存的最新模型文件进行比对，因此校验前请确保两端变电站模型都已保存。</p>
+                <figure class="manual-figure step-figure">
+                  <div class="manual-img-frame" data-lightbox-src="./screenshots/tut4-step4-global-line-consistency.png" data-lightbox-caption="图 13-4-4 在「全局线路」窗口检查跨厂站联络线记录并运行一致性校验">
+                    <img src="./screenshots/tut4-step4-global-line-consistency.png" alt="图 13-4-4 在「全局线路」窗口检查跨厂站联络线记录并运行一致性校验" loading="lazy" />
+                    <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                  </div>
+                  <figcaption>图 13-4-4 在「全局线路」窗口检查跨厂站联络线记录并运行一致性校验</figcaption>
+                </figure>
+              </div>
+            </div>
+          
+
+            <div class="tutorial-step-card">
+              <div class="tutorial-step-head">
+                <span class="step-pill">步骤 5 / 5</span>
+                <h4>在「全网拓扑」窗口勾选多座变电站，一键合并导出全网 E 文件</h4>
+              </div>
+              <div class="tutorial-step-body">
+                <p class="step-action"><strong>操作步骤：</strong>点击顶栏网络图标打开「全网拓扑」窗口，在模型树中同时勾选『110kV城东变电站』与『110kV城西变电站』，确认导出模板与编码后点击导出，即可生成一份把两站及联络线打通合并的完整区域电网 <code>.e</code> 文件。</p>
+                <p class="step-tip"><strong>经验提示：</strong>全网拓扑窗口支持按模型类型筛选，大型地区电网几十座厂站合并导出也只需勾选一次。</p>
+                <figure class="manual-figure step-figure">
+                  <div class="manual-img-frame" data-lightbox-src="./screenshots/tut4-step5-all-network-merge.png" data-lightbox-caption="图 13-4-5 在「全网拓扑」窗口勾选多座变电站模型执行全网合并导出">
+                    <img src="./screenshots/tut4-step5-all-network-merge.png" alt="图 13-4-5 在「全网拓扑」窗口勾选多座变电站模型执行全网合并导出" loading="lazy" />
+                    <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                  </div>
+                  <figcaption>图 13-4-5 在「全网拓扑」窗口勾选多座变电站模型执行全网合并导出</figcaption>
+                </figure>
+              </div>
+            </div>
+          
+          </div>
+        </section>
+      
+
+        <section class="tutorial-block" id="tut-05">
+          <div class="tutorial-banner">
+            <span class="tutorial-badge">示例教学五 · 元件扩展与团队迁移（共 4 步）</span>
+            <h3>定制专属设备图元并打包导出工作空间跨机共享</h3>
+            <p class="tutorial-goal"><strong>学习目标：</strong>演示如何扩展平台图元能力、绑定专属参数与默认量测，以及如何把定制成果和全空间数据稳妥地打包分享给同事。</p>
+          </div>
+          <div class="tutorial-steps-list">
+            
+            <div class="tutorial-step-card">
+              <div class="tutorial-step-head">
+                <span class="step-pill">步骤 1 / 4</span>
+                <h4>打开「元件定义」，新建或扩展设备类的图形与端子锚点</h4>
+              </div>
+              <div class="tutorial-step-body">
+                <p class="step-action"><strong>操作步骤：</strong>在左侧「图元库」底部点击「元件定义」，可在左侧分类树新建自定义类与自定义元件（或选中现有设备做覆盖扩展），设置元件宽高、导入/绘制 SVG 图形，并在预览框调整各连接端子的位置与能源类型。</p>
+                <p class="step-tip"><strong>经验提示：</strong>如果是双端口串接设备，把左右两个端子锚点对称设在中心线两端（如 y=0），连出来的横排支路最笔直美观。</p>
+                <figure class="manual-figure step-figure">
+                  <div class="manual-img-frame" data-lightbox-src="./screenshots/tut5-step1-create-custom-class.png" data-lightbox-caption="图 13-5-1 在「元件定义」窗口配置设备图形外观与连接端子锚点">
+                    <img src="./screenshots/tut5-step1-create-custom-class.png" alt="图 13-5-1 在「元件定义」窗口配置设备图形外观与连接端子锚点" loading="lazy" />
+                    <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                  </div>
+                  <figcaption>图 13-5-1 在「元件定义」窗口配置设备图形外观与连接端子锚点</figcaption>
+                </figure>
+              </div>
+            </div>
+          
+
+            <div class="tutorial-step-card">
+              <div class="tutorial-step-head">
+                <span class="step-pill">步骤 2 / 4</span>
+                <h4>配置元件专属业务参数表与默认量测模板并保存</h4>
+              </div>
+              <div class="tutorial-step-body">
+                <p class="step-action"><strong>操作步骤：</strong>在「元件定义」窗口依次切换到「参数定义」与「量测定义」页签，补齐该类设备特有的额定参数、下拉枚举项以及默认遥测/遥信条目，点击右下角保存后立即同步到左侧图元库。</p>
+                <p class="step-tip"><strong>经验提示：</strong>保存后如果画布上已经有该类旧图元，重新加载模型或触发同步时会自动补齐新增的参数定义，不会丢原有已填数值。</p>
+                <figure class="manual-figure step-figure">
+                  <div class="manual-img-frame" data-lightbox-src="./screenshots/tut5-step2-bind-default-measurements.png" data-lightbox-caption="图 13-5-2 为元件绑定默认量测模板与扩展参数字段">
+                    <img src="./screenshots/tut5-step2-bind-default-measurements.png" alt="图 13-5-2 为元件绑定默认量测模板与扩展参数字段" loading="lazy" />
+                    <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                  </div>
+                  <figcaption>图 13-5-2 为元件绑定默认量测模板与扩展参数字段</figcaption>
+                </figure>
+              </div>
+            </div>
+          
+
+            <div class="tutorial-step-card">
+              <div class="tutorial-step-head">
+                <span class="step-pill">步骤 3 / 4</span>
+                <h4>在「用户自定义修改管理」审阅差异并导出轻量定制配置包</h4>
+              </div>
+              <div class="tutorial-step-body">
+                <p class="step-action"><strong>操作步骤：</strong>只想把刚做好的自定义元件、配色表和量测模板发给同事（不带具体业务电站图纸）时，点击顶栏「用户自定义修改管理」，勾选对应定制域一键导出 JSON 定制包。</p>
+                <p class="step-tip"><strong>经验提示：</strong>团队统一制定了一套企业标准图元与国网导出映射后，导出一个定制包发到群里，大家各自导入就能瞬间统一标准。</p>
+                <figure class="manual-figure step-figure">
+                  <div class="manual-img-frame" data-lightbox-src="./screenshots/tut5-step3-export-customization-pkg.png" data-lightbox-caption="图 13-5-3 在「用户自定义修改管理」审阅定制清单并导出配置快照">
+                    <img src="./screenshots/tut5-step3-export-customization-pkg.png" alt="图 13-5-3 在「用户自定义修改管理」审阅定制清单并导出配置快照" loading="lazy" />
+                    <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                  </div>
+                  <figcaption>图 13-5-3 在「用户自定义修改管理」审阅定制清单并导出配置快照</figcaption>
+                </figure>
+              </div>
+            </div>
+          
+
+            <div class="tutorial-step-card">
+              <div class="tutorial-step-head">
+                <span class="step-pill">步骤 4 / 4</span>
+                <h4>通过顶栏空间菜单一键「导出空间」ZIP 完成整库无损备份</h4>
+              </div>
+              <div class="tutorial-step-body">
+                <p class="step-action"><strong>操作步骤：</strong>鼠标移到顶栏右侧空间下拉框旁的菜单按钮上，点击「导出空间」，即可把当前空间下所有方案图纸、自定义图元、图片资源和全局线路完整打成一个 <code>.zip</code> 归档包存盘。</p>
+                <p class="step-tip"><strong>经验提示：</strong>遇到重装系统、更换办公电脑或向内网生产环境交付整套工程模型时，用「导出空间 → 导入空间」是最省心、零遗漏的方式。</p>
+                <figure class="manual-figure step-figure">
+                  <div class="manual-img-frame" data-lightbox-src="./screenshots/tut5-step4-export-space-archive.png" data-lightbox-caption="图 13-5-4 通过顶栏空间操作菜单一键导出完整工作空间 ZIP 压缩包">
+                    <img src="./screenshots/tut5-step4-export-space-archive.png" alt="图 13-5-4 通过顶栏空间操作菜单一键导出完整工作空间 ZIP 压缩包" loading="lazy" />
+                    <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                  </div>
+                  <figcaption>图 13-5-4 通过顶栏空间操作菜单一键导出完整工作空间 ZIP 压缩包</figcaption>
+                </figure>
+              </div>
+            </div>
+          
+          </div>
+        </section>
+      
+    </article>
+  
+
+    <article class="manual-chapter a4-sheet" id="ch14-summary">
+      <span class="a4-sheet-tag" aria-hidden="true">A4 · 第 14 章</span>
+      <header class="chapter-header">
+        <span class="chapter-num">第 14 章</span>
+        <h2 data-zh="项目总结、标准建模工作流与常见问题排查" data-en="14. Summary, Best-Practice Workflow &amp; Troubleshooting" data-ru="14. Итоги, рекомендуемый рабочий процесс и решение проблем">项目总结、标准建模工作流与常见问题排查</h2>
+        <p class="chapter-lead">把前面十三章串起来看，这套平台的核心价值就是八个字：“所画即所算，一次建全”。最后一章帮你把日常最顺手的操作顺序和几个最容易碰到的实际小问题收个尾。</p>
+      </header>
+      
+      <section class="manual-subsection">
+        <h3>14.1 推荐的八步标准建模工作流</h3>
+        <p>无论是画一座常规变电站，还是画一整片多能互补微电网，按下面这个顺序干活最顺畅、返工最少：</p>
+        <ul class="manual-list"><li>第 1 步【分好空间与方案】：新项目先建独立工作空间或多级方案目录，选准模型类型（厂站 / 馈线 / 台区 / 虚拟电厂），在右侧「基础」栏核对好功率/电压单位。</li><li>第 2 步【先定骨架母线，再摆主设备】：先把各电压等级的母线（或氢/热母管）放好拉到合适宽度，再摆主变、变流器、电源和进出线开关，开启顶栏「对齐标线」顺手对齐。</li><li>第 3 步【正交连线与间隔成组】：拖拽端子完成连接（跨站长联络线用路由型线路或注册为全局线路）；利用底部工具栏做等距对齐，把重复用到的标准间隔存进「模板库」。</li><li>第 4 步【批量赋电压基值并分色检查】：按连通岛或选中范围设置电压基值（vbase），切到「电压等级」或「能源类型」着色模式扫一眼颜色对不对——哪根线颜色跟母线不一样，往往就是电压填漏了或没接上。</li><li>第 5 步【跑图上拓扑，把告警清零】：点顶栏「图上拓扑」，一旦弹出告警面板，逐条点击定位修复，直到状态栏显示「拓扑 已拓扑」且「告警 无」。</li><li>第 6 步【挂接量测并检查重号】：需要带遥测/遥信时，按设备模板生成量测项，点亮顶栏「M」把图上量测框摆到清爽位置，利用内置查重确保测点号不冲突。</li><li>第 7 步【预览 E 文件再导出交付】：先保存模型（Ctrl+S），在「E文件接口定义」选好目标系统模板并点「查看/编辑E文件」抽查几行关键表，确认无误后按对方要求的编码（GBK 或 UTF-8）导出 <code>.e</code>、<code>CIM/XML</code> 或自包含 <code>.svg</code>。</li><li>第 8 步【定期导出空间 ZIP 留档】：阶段性成果完成后，在顶栏空间菜单点一下「导出空间」，把包含模型、自定义元件和配色配置的完整 ZIP 包存一份备份。</li></ul>
+        
+      </section>
+    
+
+      <section class="manual-subsection">
+        <h3>14.2 常见实际问题与快速排查窍门（FAQ）</h3>
+        
+        
+        
+        <div class="manual-table-wrap">
+          <table class="manual-table">
+            <thead><tr><th>遇到的现象</th><th>通常是什么原因</th><th>怎么三步解决</th></tr></thead>
+            <tbody><tr><td>导出的 .e 文件在老版计算软件里打开中文全是乱码</td><td>对方软件只认传统中文 Windows 的 GBK 编码，而导出时选了 UTF-8。</td><td>移到顶栏「导出文件 → 导出 E 文件」右侧展开的编码小菜单里，明确点击「GBK」重新导出即可。</td></tr><tr><td>图上看着两根线挨在母线上了，但跑「图上拓扑」提示开关悬空</td><td>画图时只把图元挪到了母线附近，没有从端子圆点真正拖出连接线挂到母线上（或挂在了隐藏图层的对象上）。</td><td>点击拓扑告警面板里那条记录定位过去，稍微挪动一下该开关看连线跟不跟着走；没连上的话从开关端子重新拖到母线亮绿点松手。</td></tr><tr><td>在元件定义里给自定义设备加了新参数，为什么导出的 E 文件里没看到这一列？</td><td>新增自定义参数后，需要检查「E文件接口定义」里对应设备类的该字段是否勾选了「是否导出」。</td><td>打开顶栏「E文件接口定义」，左侧选中该设备类，在右侧字段表里把新参数的「是否导出」勾上并核对导出英文列名后保存。</td></tr><tr><td>想要导出没有白色底板的透明背景 SVG 贴到深色大屏 PPT 上</td><td>默认浅色主题下画布底色是纯白 #ffffff，导出的 SVG 背景矩形也是白色。</td><td>在右侧「基础 → 背景色」点击「自定义」，在弹出面板左下角点一下「透明」按钮（色块变成棋盘格），再导出 SVG 即为全透明底。</td></tr><tr><td>换了一台新电脑部署，之前辛辛苦苦画的自定义元件和配色怎么搬过去？</td><td>自定义元件和配色存在原电脑对应工作空间的数据目录中。</td><td>只搬定制配置可用顶栏「用户自定义修改管理」导出定制快照包；想连所有方案模型一起搬，直接在顶栏空间菜单点「导出空间」生成 ZIP，到新电脑「导入空间」即可原样恢复。</td></tr></tbody>
+          </table>
+        </div>
+      
+      </section>
+    
+
+      <section class="manual-subsection">
+        <h3>14.3 结语</h3>
+        <p>工具好不好用，最终要看它能不能帮一线工程师少加班、少出错。希望这份图文说明书和第 13 章里的五套分步实操案例，能帮你快速上手这套电力能源系统图上建模平台。遇到界面细节记不清的时候，随时点开顶栏右上角的书本图标查阅或下载离线版对照即可。</p>
+        
+        
+      </section>
+    
+    </article>
+  
+    </main>
+  </div>
+
+  <div class="lightbox-backdrop" id="lightbox" role="dialog" aria-modal="true" aria-label="截图放大预览">
+    <button type="button" class="lightbox-close" id="lightbox-close" data-i18n="ui.closeZoom">关闭 (Esc)</button>
+    <img id="lightbox-img" src="" alt="" />
+    <div class="lightbox-caption" id="lightbox-caption"></div>
+  </div>
+
+  <script>
+    (function () {
+      var I18N_DICT = {
+        "zh-CN": {
+          "ui.docTitle": "电力能源系统图上建模平台 · 软件使用说明书",
+          "ui.paperSpec": "A4 打印版 (210×297mm)",
+          "ui.searchPlaceholder": "搜索功能、按钮或示例关键字...",
+          "ui.toggleTheme": "深色阅读",
+          "ui.toggleThemeLight": "浅色阅读",
+          "ui.printA4": "打印 A4",
+          "ui.downloadHtml": "下载 HTML",
+          "ui.downloadPdf": "下载 PDF",
+          "ui.tocHeading": "目录导航（14 章 + 5 套教学）",
+          "ui.heroBadge": "工程实操手册 · A4 标准图文印刷版",
+          "ui.heroTitle": "电力能源系统图上建模平台 软件使用说明书",
+          "ui.heroDesc": "面向电网规划设计、调度自动化与电-直-氢-热综合能源仿真的浏览器端图形化拓扑建模平台使用指南。涵盖工作空间隔离、图元与自定义元件库、正交智能布线、电压继承与能流着色、图上拓扑告警消缺、量测配置、E 格式与 CIM/XML 标准导出及开放 API 集成。",
+          "ui.clickZoom": "点击放大",
+          "ui.closeZoom": "关闭 (Esc)"
+        },
+        "en-US": {
+          "ui.docTitle": "Power & Multi-Energy Graph Modeling Platform · User Manual",
+          "ui.paperSpec": "A4 Print Edition",
+          "ui.searchPlaceholder": "Search features, buttons or tutorials...",
+          "ui.toggleTheme": "Dark Mode",
+          "ui.toggleThemeLight": "Light Mode",
+          "ui.printA4": "Print A4",
+          "ui.downloadHtml": "Download HTML",
+          "ui.downloadPdf": "Download PDF",
+          "ui.tocHeading": "Contents (14 Chapters + 5 Tutorials)",
+          "ui.heroBadge": "Engineering Manual · ISO A4 Print Edition",
+          "ui.heroTitle": "Power & Multi-Energy Graph Modeling Platform Manual",
+          "ui.heroDesc": "A4 print-ready user manual for the browser-based power and AC/DC/Hydrogen/Thermal topology modeling platform, featuring 14 chapters, 52 real screenshots, and 5 step-by-step tutorials.",
+          "ui.clickZoom": "Click to Zoom",
+          "ui.closeZoom": "Close (Esc)"
+        },
+        "ru-RU": {
+          "ui.docTitle": "Платформа графического моделирования энергосистем · Руководство",
+          "ui.paperSpec": "Формат A4",
+          "ui.searchPlaceholder": "Поиск функций, кнопок или примеров...",
+          "ui.toggleTheme": "Тёмная тема",
+          "ui.toggleThemeLight": "Светлая тема",
+          "ui.printA4": "Печать A4",
+          "ui.downloadHtml": "Скачать HTML",
+          "ui.downloadPdf": "Скачать PDF",
+          "ui.tocHeading": "Содержание (14 глав + 5 практикумов)",
+          "ui.heroBadge": "Инженерное руководство · Формат печати A4",
+          "ui.heroTitle": "Руководство пользователя платформы моделирования энергосистем",
+          "ui.heroDesc": "Готовое к печати на листах A4 руководство по браузерной платформе моделирования электрических, водородных и тепловых сетей: 14 глав, 52 скриншота и 5 пошаговых практикумов.",
+          "ui.clickZoom": "Увеличить",
+          "ui.closeZoom": "Закрыть (Esc)"
+        }
+      };
+
+      var root = document.documentElement;
+      var isStandalone = root.getAttribute("data-standalone") === "true" || window.location.protocol === "file:";
+      var langSelect = document.getElementById("lang-switcher");
+      var themeBtn = document.getElementById("theme-switcher");
+      var printBtn = document.getElementById("btn-print-a4");
+      var currentLang = "zh-CN";
+
+      function t(key) {
+        return (I18N_DICT[currentLang] && I18N_DICT[currentLang][key]) || I18N_DICT["zh-CN"][key] || key;
+      }
+
+      function applyLanguage(lang) {
+        currentLang = I18N_DICT[lang] ? lang : "zh-CN";
+        root.lang = currentLang;
+        if (langSelect) langSelect.value = currentLang;
+        document.querySelectorAll("[data-i18n]").forEach(function (el) {
+          var key = el.getAttribute("data-i18n");
+          if (key === "ui.toggleTheme") {
+            var isDark = root.getAttribute("data-theme") === "precision-dark";
+            el.textContent = t(isDark ? "ui.toggleThemeLight" : "ui.toggleTheme");
+          } else {
+            el.textContent = t(key);
+          }
+        });
+        document.querySelectorAll("[data-i18n-placeholder]").forEach(function (el) {
+          el.setAttribute("placeholder", t(el.getAttribute("data-i18n-placeholder")));
+        });
+        var attrName = currentLang === "en-US" ? "data-en" : currentLang === "ru-RU" ? "data-ru" : "data-zh";
+        document.querySelectorAll("[data-zh]").forEach(function (el) {
+          var text = el.getAttribute(attrName) || el.getAttribute("data-zh");
+          if (text) el.textContent = text;
+        });
+        try { localStorage.setItem("gmp_manual_lang", currentLang); } catch (e) {}
+      }
+
+      function applyTheme(theme) {
+        var next = theme === "precision-dark" ? "precision-dark" : "minimalist-light";
+        root.setAttribute("data-theme", next);
+        if (themeBtn) {
+          themeBtn.textContent = t(next === "precision-dark" ? "ui.toggleThemeLight" : "ui.toggleTheme");
+        }
+        try { localStorage.setItem("gmp_manual_theme", next); } catch (e) {}
+      }
+
+      try {
+        var savedTheme = localStorage.getItem("gmp_manual_theme");
+        if (savedTheme) applyTheme(savedTheme);
+        var savedLang = localStorage.getItem("gmp_manual_lang");
+        if (savedLang) applyLanguage(savedLang);
+      } catch (e) {}
+
+      if (langSelect) {
+        langSelect.addEventListener("change", function (e) {
+          applyLanguage(e.target.value);
+        });
+      }
+      if (themeBtn) {
+        themeBtn.addEventListener("click", function () {
+          var cur = root.getAttribute("data-theme");
+          applyTheme(cur === "precision-dark" ? "minimalist-light" : "precision-dark");
+        });
+      }
+      if (printBtn) {
+        printBtn.addEventListener("click", function () {
+          window.print();
+        });
+      }
+
+      // 离线单文件模式下同样支持一键另存 HTML 或调用浏览器 A4 打印导出 PDF
+      if (isStandalone) {
+        var btnHtml = document.getElementById("btn-download-html");
+        var btnPdf = document.getElementById("btn-download-pdf");
+        if (btnHtml) {
+          btnHtml.addEventListener("click", function (e) {
+            e.preventDefault();
+            var blob = new Blob(["<!DOCTYPE html>\n" + document.documentElement.outerHTML], { type: "text/html;charset=utf-8" });
+            var url = URL.createObjectURL(blob);
+            var a = document.createElement("a");
+            a.href = url;
+            a.download = "电力能源系统图上建模平台-软件说明书.html";
+            a.click();
+            setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+          });
+        }
+        if (btnPdf) {
+          btnPdf.removeAttribute("download");
+          btnPdf.addEventListener("click", function (e) {
+            e.preventDefault();
+            window.print();
+          });
+        }
+      }
+
+      // 全文即时搜索过滤（搜索非空时隐藏封面与纸质目录，直接展示命中章节页）
+      var searchInput = document.getElementById("manual-search");
+      var coverSheet = document.getElementById("manual-cover");
+      var printTocSheet = document.getElementById("manual-print-toc");
+      if (searchInput) {
+        searchInput.addEventListener("input", function () {
+          var q = searchInput.value.trim().toLowerCase();
+          if (coverSheet) coverSheet.classList.toggle("search-hidden", Boolean(q));
+          if (printTocSheet) printTocSheet.classList.toggle("search-hidden", Boolean(q));
+          document.querySelectorAll(".manual-chapter").forEach(function (chap) {
+            if (!q) {
+              chap.classList.remove("search-hidden");
+              return;
+            }
+            var match = chap.textContent.toLowerCase().indexOf(q) !== -1;
+            chap.classList.toggle("search-hidden", !match);
+          });
+        });
+      }
+
+      // 目录滑动指示器与滚动高亮追踪
+      var indicator = document.getElementById("toc-indicator");
+      var tocLinks = Array.prototype.slice.call(document.querySelectorAll(".toc-link, .toc-sublink"));
+      function setActiveTocLink(link) {
+        if (!link) return;
+        tocLinks.forEach(function (item) { item.classList.toggle("active", item === link); });
+        if (indicator) {
+          var navRect = document.getElementById("toc-nav").getBoundingClientRect();
+          var linkRect = link.getBoundingClientRect();
+          indicator.style.transform = "translateY(" + (linkRect.top - navRect.top) + "px)";
+          indicator.style.height = linkRect.height + "px";
+        }
+      }
+      if (tocLinks.length > 0) {
+        setActiveTocLink(tocLinks[0]);
+      }
+      if ("IntersectionObserver" in window) {
+        var linkById = {};
+        tocLinks.forEach(function (l) {
+          var hash = l.getAttribute("href") || "";
+          if (hash.charAt(0) === "#") linkById[hash.slice(1)] = l;
+        });
+        var observer = new IntersectionObserver(function (entries) {
+          entries.forEach(function (entry) {
+            if (entry.isIntersecting && linkById[entry.target.id]) {
+              setActiveTocLink(linkById[entry.target.id]);
+            }
+          });
+        }, { rootMargin: "-70px 0px -70% 0px", threshold: 0 });
+        Object.keys(linkById).forEach(function (id) {
+          var el = document.getElementById(id);
+          if (el) observer.observe(el);
+        });
+      }
+
+      // 图片放大灯箱
+      var lightbox = document.getElementById("lightbox");
+      var lightboxImg = document.getElementById("lightbox-img");
+      var lightboxCaption = document.getElementById("lightbox-caption");
+      var lightboxClose = document.getElementById("lightbox-close");
+      function closeLightbox() {
+        lightbox.classList.remove("open");
+      }
+      document.querySelectorAll("[data-lightbox-src]").forEach(function (frame) {
+        frame.addEventListener("click", function () {
+          lightboxImg.src = frame.getAttribute("data-lightbox-src");
+          lightboxCaption.textContent = frame.getAttribute("data-lightbox-caption") || "";
+          lightbox.classList.add("open");
+        });
+      });
+      if (lightboxClose) lightboxClose.addEventListener("click", closeLightbox);
+      if (lightbox) {
+        lightbox.addEventListener("click", function (e) {
+          if (e.target === lightbox) closeLightbox();
+        });
+      }
+      window.addEventListener("keydown", function (e) {
+        if (e.key === "Escape" && lightbox && lightbox.classList.contains("open")) {
+          closeLightbox();
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
