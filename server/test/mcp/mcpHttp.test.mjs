@@ -24,8 +24,10 @@ installDomShim();
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { WebSocket } from "ws";
+import { forwardJsonRpcLine, parseStdioOptions } from "../../mcp/stdio.mjs";
 
-const EXPECTED_TOOL_COUNT = 31;
+const EXPECTED_TOOL_COUNT = 59;
+const EXPECTED_RESOURCE_COUNT = 8;
 
 let dataDir;
 let server;
@@ -284,4 +286,74 @@ test("别空间的 token 用不了：按空间筛选，回 not-found 而不是�
   } finally {
     other.close();
   }
+});
+
+test("标准 Streamable HTTP 路径别名 /mcp 与 /api/mcp 均等价可用（含空间隔离、Resources 与空间管理）", async () => {
+  for (const endpointPath of ["/mcp", "/api/mcp"]) {
+    const transport = new StreamableHTTPClientTransport(
+      new URL(`${baseUrl}${endpointPath}?space=zhangsan`)
+    );
+    const client = new Client({ name: "alias-client", version: "0.0.0" }, { capabilities: {} });
+    await client.connect(transport);
+    try {
+      const { tools } = await client.listTools();
+      expect(tools).toHaveLength(EXPECTED_TOOL_COUNT);
+      const { resources } = await client.listResources();
+      expect(resources).toHaveLength(EXPECTED_RESOURCE_COUNT);
+      const spacesRes = await client.readResource({ uri: "gmp://spaces" });
+      expect(spacesRes.contents[0].text).toContain("zhangsan");
+    } finally {
+      await client.close();
+    }
+    const getRes = await fetch(`${baseUrl}${endpointPath}`, { method: "GET" });
+    expect(getRes.status).toBe(405);
+    expect(getRes.headers.get("allow")).toBe("POST");
+  }
+
+  // 真实空间管理闭环（create → list → rename → delete）
+  await withMcpClient("zhangsan", async (client) => {
+    const created = await client.callTool({
+      name: "gmp_space_create",
+      arguments: { name: "MCP测试空间" }
+    });
+    expect(created.isError, JSON.stringify(created.structuredContent)).toBeFalsy();
+    const newId = created.structuredContent.data.space.id;
+    expect(newId).toBeTruthy();
+
+    const listed = await client.callTool({ name: "gmp_space_list", arguments: {} });
+    expect(listed.structuredContent.data.spaces.some((s) => s.id === newId)).toBe(true);
+
+    const renamed = await client.callTool({
+      name: "gmp_space_rename",
+      arguments: { id: newId, name: "MCP测试空间-已改名" }
+    });
+    expect(renamed.isError).toBeFalsy();
+
+    const deleted = await client.callTool({
+      name: "gmp_space_delete",
+      arguments: { id: newId }
+    });
+    expect(deleted.isError).toBeFalsy();
+    expect(deleted.structuredContent.data.deleted).toBe(true);
+  });
+});
+
+test("stdio 桥接脚本能把 JSON-RPC 无损转发到 /mcp 并携带 X-Space", async () => {
+  const opts = parseStdioOptions(["--url", `${baseUrl}/mcp`, "--space", "zhangsan"], {});
+  expect(opts).toEqual({ url: `${baseUrl}/mcp`, space: "zhangsan" });
+
+  const replyText = await forwardJsonRpcLine(
+    JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/list", params: {} }),
+    opts
+  );
+  const parsed = JSON.parse(replyText);
+  expect(parsed.id).toBe(7);
+  expect(parsed.result.tools).toHaveLength(EXPECTED_TOOL_COUNT);
+
+  // 无 id 的通知消息不回写 stdout
+  const notifyReply = await forwardJsonRpcLine(
+    JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+    opts
+  );
+  expect(notifyReply).toBeNull();
 });

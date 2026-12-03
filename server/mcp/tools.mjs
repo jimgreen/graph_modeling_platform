@@ -59,11 +59,18 @@ import {
   handleControlExportEDeviceDefinition,
   handleControlImportEDeviceDefinition,
   handleControlSpaceSwitch,
-  handleControlModelSwitch
+  handleControlModelSwitch,
+  handleControlEdgeConnect,
+  handleControlEdgeDisconnect,
+  handleControlDevicesUngroup,
+  handleControlHistoryUndo,
+  handleControlHistoryRedo,
+  handleControlCanvasArrange
 } from "../apiV1Control.mjs";
 
 import { invokeV1Handler, parseV1Envelope, errorHint } from "./v1Bridge.mjs";
 import { resolveClientToken } from "./clientToken.mjs";
+import { createBackendExtensionTools } from "./backendTools.mjs";
 import iconv from "iconv-lite";
 
 // ───────────────────────────── 输出信封 ─────────────────────────────
@@ -309,9 +316,10 @@ const TOPOLOGY_TARGET_INPUT = {
  * @param {string} options.spaceId 当前空间（派发层解析后注入）
  * @param {object} options.paths 当前空间的路径集合
  * @param {object} options.runtimeWs 运行时态 WS 桥（fetchFromClient / sendCommandToClient / listClients）
+ * @param {object} [options.services] 后端管理面服务原语（空间管理、界面定制、模型变更通知等）
  * @returns {Array<object>} 工具定义数组
  */
-export function createMcpToolRegistry({ spaceId, paths, runtimeWs } = {}) {
+export function createMcpToolRegistry({ spaceId, paths, runtimeWs, services } = {}) {
   // 会话类 ctx：把空间**焊死**在闭包里。
   // v1 的 createV1RuntimeRoutes / createV1ControlRoutes 也是这么做的（缺空间即抛错），
   // 理由相同：漏传空间会让 runtimeRegistry 的空间校验整段短路（fail-open），
@@ -1202,6 +1210,94 @@ export function createMcpToolRegistry({ spaceId, paths, runtimeWs } = {}) {
     }
   });
 
+  // ───────────────── 画布连线 / 删线 / 解组 / 撤销重做 / 自动整理域（canvas） ─────────────────
+
+  tools.push(
+    controlTool(
+      "gmp_canvas_connect_devices",
+      "[控机/在线画布] 连接画布上两个图元的端子",
+      "[控机/在线画布] 在前端当前画布上创建一条连接两个图元指定端子的联络线（含端子相容性校验、电压继承与正交路由校验）。单端子图元可省略端子 ID。需前端页面在线，改完须调 gmp_save_model 落盘。",
+      "/v1/control/edge/connect",
+      handleControlEdgeConnect,
+      {
+        sourceId: z.string().min(1).describe("源图元 ID。"),
+        targetId: z.string().min(1).describe("目标图元 ID。"),
+        sourceTerminalId: z.string().min(1).optional().describe("源端子 ID（单端子图元可省略）。"),
+        targetTerminalId: z.string().min(1).optional().describe("目标端子 ID（单端子图元可省略）。")
+      },
+      WRITE
+    ),
+    controlTool(
+      "gmp_canvas_disconnect_edges",
+      "[高危/控机] 删除画布连接线",
+      "[高危/控机] 删除前端画布上指定 ID（省略则删当前选中）的连接线。需前端页面在线，删除后需调 gmp_save_model 落盘。",
+      "/v1/control/edge/disconnect",
+      handleControlEdgeDisconnect,
+      {
+        ids: z.array(z.string().min(1)).optional().describe("要删除的连接线 ID 列表；省略则删除当前选中的连接线。")
+      },
+      DESTRUCTIVE
+    ),
+    controlTool(
+      "gmp_canvas_ungroup_devices",
+      "[控机/在线画布] 解散当前选中图元组合",
+      "[控机/在线画布] 解散前端画布上当前选中图元/连接线所属的组合（不删除内部图元）。需前端页面在线。",
+      "/v1/control/devices/ungroup",
+      handleControlDevicesUngroup,
+      {},
+      WRITE
+    ),
+    controlTool(
+      "gmp_canvas_undo",
+      "[控机/在线画布] 撤销画布上一步操作",
+      "[控机/在线画布] 撤销前端画布上的最近一次编辑操作，并返回剩余可撤销/重做步数。需前端页面在线。",
+      "/v1/control/history/undo",
+      handleControlHistoryUndo,
+      {},
+      WRITE
+    ),
+    controlTool(
+      "gmp_canvas_redo",
+      "[控机/在线画布] 重做画布上一步操作",
+      "[控机/在线画布] 重做前端画布上刚撤销的操作，并返回剩余可撤销/重做步数。需前端页面在线。",
+      "/v1/control/history/redo",
+      handleControlHistoryRedo,
+      {},
+      WRITE
+    ),
+    controlTool(
+      "gmp_canvas_arrange",
+      "[控机/在线画布] 整理画布图形与连接线",
+      "[控机/在线画布] 对当前在线画布执行一键整理：autoAlign（自动对齐）、autoSpread（自动散开）或 redrawRoutes（重绘连接线，可指定 scope=selected/viewport/all）。需前端页面在线。",
+      "/v1/control/canvas/arrange",
+      handleControlCanvasArrange,
+      {
+        action: z.enum(["autoAlign", "autoSpread", "redrawRoutes"]).describe("整理动作。"),
+        scope: z.enum(["selected", "viewport", "all"]).optional().describe("仅 redrawRoutes 有效：重绘范围，默认 all。")
+      },
+      WRITE
+    )
+  );
+
+  // ───────────────── 后端存量能力扩展域（无需前端在线，22 个工具） ─────────────────
+
+  tools.push(
+    ...createBackendExtensionTools({
+      spaceId,
+      paths,
+      services,
+      requireSpace,
+      runV1,
+      successResult,
+      errorResult,
+      badRequest,
+      ENVELOPE_OUTPUT_SHAPE,
+      READ_ONLY,
+      WRITE,
+      DESTRUCTIVE
+    })
+  );
+
   // ───────────────── token → clientId 的统一改造 ─────────────────
   //
   // 所有「要指定操作哪个前端页面」的工具内部写的都是 `clientId`（v1 那边的参数名），
@@ -1210,7 +1306,7 @@ export function createMcpToolRegistry({ spaceId, paths, runtimeWs } = {}) {
   //   2. 调 resolveClientToken 把 token 解析成确定的 clientId，解析不出就**拒绝**
   //      （本空间多个页面且没传 token 时回 token-required，而不是静默挑最近活跃的）。
   //
-  // 放在注册表末尾而不是每个 handler 里：26 个会话类工具逐个改必然漏，
+  // 放在注册表末尾而不是每个 handler 里：会话类工具逐个改必然漏，
   // 而漏掉的那个会退回 v1 的「取最近活跃」——正是要消灭的静默行为。
   const withTokenArgument = (tool) => {
     const schema = tool.inputSchema ?? {};
@@ -1240,5 +1336,29 @@ export function createMcpToolRegistry({ spaceId, paths, runtimeWs } = {}) {
     };
   };
 
-  return tools.map(withTokenArgument);
+  // ───────────────── 统一安全分级与控机标注适配层 ─────────────────
+  //
+  // 确保全部工具的 title 与 description 明确标示只读 / 写操作 / 控机 / 高危破坏性风险，
+  // 供 AI 客户端在自动调用前清晰识别风险边界。
+  const withSecurityLabels = (tool) => {
+    const isReadOnly = tool.annotations?.readOnlyHint === true;
+    const isDestructive = tool.annotations?.destructiveHint === true;
+    const isSessionControl = Object.hasOwn(tool.inputSchema ?? {}, "token") && !isReadOnly;
+    const tag = isReadOnly
+      ? "[只读]"
+      : isDestructive && isSessionControl
+        ? "[高危/控机]"
+        : isDestructive
+          ? "[高危/破坏性]"
+          : isSessionControl
+            ? "[控机/在线画布]"
+            : "[写操作]";
+    const rawTitle = String(tool.title ?? tool.name);
+    const title = rawTitle.startsWith("[") ? rawTitle : `${tag} ${rawTitle}`;
+    const rawDesc = String(tool.description ?? "");
+    const description = rawDesc.startsWith("[") ? rawDesc : `${tag} ${rawDesc}`;
+    return { ...tool, title, description };
+  };
+
+  return tools.map(withTokenArgument).map(withSecurityLabels);
 }

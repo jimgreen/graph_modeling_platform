@@ -39,9 +39,13 @@ describe("软件说明书静态访问与 HTML/PDF 附件下载接口", () => {
       expect(html).toContain("a4-cover-sheet");
       expect(html).toContain("a4-toc-sheet");
       expect(html).toContain("btn-print-a4");
-      expect(html).toContain("项目背景、设计目的与产品特征");
-      expect(html).toContain("五大实战示例教学");
-      expect(html).toContain("项目总结、标准建模工作流与常见问题排查");
+      expect(html).toContain("handson-box");
+      expect(html).toContain("项目背景、设计目的与核心产品特征");
+      expect(html).toContain("七大手把手实战示例教学");
+      expect(html).toContain("十步标准工程建模清单与 12 大常见疑难排错");
+      expect(html).toContain("gmp_canvas_connect_devices");
+      expect(html).toContain("gmp://spaces");
+      expect(html).toContain("stdio.mjs");
       expect(html).toContain("download?format=html");
       expect(html).toContain("download?format=pdf");
     }

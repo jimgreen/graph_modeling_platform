@@ -64,8 +64,9 @@ export function handleMcpMethodNotAllowed({ response }) {
  * @param {string} params.spaceId 当前空间（派发层注入）
  * @param {object} params.paths 当前空间的路径集合（派发层注入）
  * @param {object} params.runtimeWs 运行时态 WS 桥（派发层注入）
+ * @param {object} [params.services] 后端管理面服务原语（空间管理、界面定制、模型变更通知等）
  */
-export async function handleMcpPost({ request, response, spaceId, paths, runtimeWs }) {
+export async function handleMcpPost({ request, response, spaceId, paths, runtimeWs, services }) {
   // Origin 校验：放行无 Origin 的客户端（CLI / Agent），拦下网页发起的跨源请求。
   if (!isAllowedNativeExportOrigin(request)) {
     sendJsonRpcError(response, 403, -32000, "Forbidden: 不接受非本机来源的 MCP 请求。");
@@ -85,7 +86,7 @@ export async function handleMcpPost({ request, response, spaceId, paths, runtime
     // 直接回 JSON，不走 SSE 流
     enableJsonResponse: true
   });
-  const server = createMcpServer({ spaceId, paths, runtimeWs });
+  const server = createMcpServer({ spaceId, paths, runtimeWs, services });
 
   try {
     await server.connect(transport);

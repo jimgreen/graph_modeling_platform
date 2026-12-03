@@ -9,7 +9,8 @@ import { join, resolve } from "node:path";
 import { chromium } from "@playwright/test";
 import { apiPrefix, repositoryRoot } from "../server/config.mjs";
 import { CHAPTERS_PART_1 } from "./manual/chaptersPart1.mjs";
-import { CHAPTERS_PART_2, CHAPTER_CONCLUSION } from "./manual/chaptersPart2.mjs";
+import { CHAPTERS_PART_2 } from "./manual/chaptersPart2.mjs";
+import { CHAPTERS_PART_3, CHAPTER_CONCLUSION } from "./manual/chaptersPart3.mjs";
 import { TUTORIALS_CHAPTER } from "./manual/tutorialsData.mjs";
 import { renderManualHtmlDocument } from "./manual/renderManualHtml.mjs";
 
@@ -92,9 +93,10 @@ async function buildCompressedImageMap(page, relPaths) {
 
 async function main() {
   mkdirSync(MANUAL_DIR, { recursive: true });
-  const chaptersBeforeTutorials = [...CHAPTERS_PART_1, ...CHAPTERS_PART_2];
+  const chaptersBeforeTutorials = [...CHAPTERS_PART_1, ...CHAPTERS_PART_2, ...CHAPTERS_PART_3];
   const downloadPrefix = `${apiPrefix}/user-manual/download`;
   const today = new Date().toISOString().slice(0, 10);
+  const allRelPaths = collectReferencedImages(chaptersBeforeTutorials, TUTORIALS_CHAPTER, CHAPTER_CONCLUSION);
 
   // 1. 生成在线高速 A4 版 index.html（直连高清原图 PNG）
   const onlineHtml = renderManualHtmlDocument({
@@ -104,7 +106,8 @@ async function main() {
     resolveImgSrc: (relPath) => `./${relPath.replace(/^\.?\//, "")}`,
     standalone: false,
     apiDownloadPrefix: downloadPrefix,
-    generatedDate: today
+    generatedDate: today,
+    totalScreenshots: allRelPaths.length
   });
   writeFileSync(ONLINE_HTML_PATH, onlineHtml, "utf8");
   console.log(`[manual] 已生成在线 A4 版网页: ${ONLINE_HTML_PATH} (${(statSync(ONLINE_HTML_PATH).size / 1024).toFixed(1)} KB)`);
@@ -117,7 +120,6 @@ async function main() {
 
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-    const allRelPaths = collectReferencedImages(chaptersBeforeTutorials, TUTORIALS_CHAPTER, CHAPTER_CONCLUSION);
     const compressedMap = await buildCompressedImageMap(page, allRelPaths);
 
     // 2. 生成全图片内嵌单文件离线 A4 版 HTML
@@ -131,7 +133,8 @@ async function main() {
       },
       standalone: true,
       apiDownloadPrefix: downloadPrefix,
-      generatedDate: today
+      generatedDate: today,
+      totalScreenshots: allRelPaths.length
     });
     writeFileSync(STANDALONE_HTML_PATH, standaloneHtml, "utf8");
     console.log(

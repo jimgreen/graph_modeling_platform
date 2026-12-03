@@ -610,11 +610,11 @@ describe("handleCommandError：三种错误类的映射", () => {
 // ─── createV1ControlRoutes ────────────────────────────────
 
 describe("createV1ControlRoutes", () => {
-  test("路由表覆盖 13 个端点，路径互不重复", () => {
+  test("路由表覆盖 19 个端点，路径互不重复", () => {
     const routes = createV1ControlRoutes(fakeCtx());
-    expect(routes).toHaveLength(13);
+    expect(routes).toHaveLength(19);
     const sources = routes.map((route) => route.pattern.source);
-    expect(new Set(sources).size).toBe(13);
+    expect(new Set(sources).size).toBe(19);
     for (const route of routes) {
       expect(route.method, route.pattern.source).toBe("POST");
     }
@@ -661,7 +661,13 @@ describe("createV1ControlRoutes", () => {
       "/webgrp/v1/control/e-device-definition/export",
       "/webgrp/v1/control/e-device-definition/import",
       "/webgrp/v1/control/space/switch",
-      "/webgrp/v1/control/model/switch"
+      "/webgrp/v1/control/model/switch",
+      "/webgrp/v1/control/edge/connect",
+      "/webgrp/v1/control/edge/disconnect",
+      "/webgrp/v1/control/devices/ungroup",
+      "/webgrp/v1/control/history/undo",
+      "/webgrp/v1/control/history/redo",
+      "/webgrp/v1/control/canvas/arrange"
     ];
     for (const route of routes) {
       const matched = paths.filter((path) => route.pattern.test(path));

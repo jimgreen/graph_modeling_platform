@@ -11,6 +11,7 @@ import { chromium } from "@playwright/test";
 import "../server/domShim.mjs";
 import { apiPath, repositoryRoot } from "../server/config.mjs";
 import { createDefaultNode, lockProjectEdgeTerminals } from "../src/model.ts";
+import { captureExtendedBatch } from "./manual/captureExtendedBatch.mjs";
 
 const CAPTURE_HOST = "127.0.0.1";
 const CAPTURE_BACKEND_PORT = "5188";
@@ -748,6 +749,13 @@ async function dismissTourIfPresent(page) {
 async function closeAnyModalOrBackdrop(page) {
   await page.keyboard.press("Escape").catch(() => {});
   const dismissSelectors = [
+    '.node-double-click-dialog [aria-label*="关闭"]',
+    '.send-model-dialog [aria-label*="关闭"]',
+    '.voltage-base-set-dialog button:has-text("退出")',
+    '.connection-redraw-dialog button:has-text("取消")',
+    '.group-device-dialog button:has-text("取消")',
+    '.template-dialog button:has-text("取消")',
+    '.layer-assignment-dialog button:has-text("取消")',
     '.custom-library-create-backdrop button:has-text("取消")',
     '.custom-library-create-backdrop [aria-label*="关闭"]',
     '.unsaved-change-backdrop button:has-text("取消")',
@@ -844,6 +852,19 @@ async function main() {
     await page.locator(".diagram-canvas").first().waitFor({ state: "visible", timeout: 25000 });
     await page.waitForTimeout(1400);
     await dismissTourIfPresent(page);
+
+    if (process.argv.includes("--extended-only")) {
+      await captureExtendedBatch({
+        page,
+        frontendUrl,
+        backendUrl,
+        snap,
+        closeAnyModalOrBackdrop,
+        dismissTourIfPresent,
+        makeNode
+      });
+      return;
+    }
 
     // 切换至电压等级着色 + 显示设备量测，使主接线色彩层次更丰富
     const colorModeBtn = page.locator("#topbar-color-mode");
@@ -1511,7 +1532,17 @@ async function main() {
       { selector: "#topbar-space-switcher", badge: "步骤 4：通过顶栏空间工具条一键「导出空间」ZIP 归档，完成整库备份与跨机迁移", pad: 6, badgePos: "bottom-left" }
     ]);
 
-    console.log("[done] 全部 52 张（26 张功能详解图 + 26 张分步示例教学图）真实高清截图采集完成！");
+    await captureExtendedBatch({
+      page,
+      frontendUrl,
+      backendUrl,
+      snap,
+      closeAnyModalOrBackdrop,
+      dismissTourIfPresent,
+      makeNode
+    });
+
+    console.log("[done] 全部 76 张真实高清操作与分步教学截图采集完成！");
   } finally {
     if (browser) {
       await browser.close().catch(() => {});

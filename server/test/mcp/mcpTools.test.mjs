@@ -28,7 +28,8 @@ import { createMcpToolRegistry } from "../../mcp/tools.mjs";
 import { spacePathsFor } from "../../spaceStore.mjs";
 import { NoOnlineClientError } from "../../runtimeRegistry.mjs";
 
-const EXPECTED_TOOL_COUNT = 31;
+const EXPECTED_TOOL_COUNT = 59;
+const EXPECTED_RESOURCE_COUNT = 8;
 
 let dataDir;
 let paths;
@@ -620,15 +621,154 @@ test("写操作同样按 token 选目标：多页面不传 token 被拒，传了
   });
 });
 
-test("工具注册表本身返回 31 个定义，且每个都有 handler", () => {
+test("工具注册表本身返回 59 个定义，均带安全分级标签且每个都有 handler", () => {
   const registry = createMcpToolRegistry({
     spaceId: "zhangsan",
     paths,
     runtimeWs: createFakeRuntimeWs()
   });
   expect(registry).toHaveLength(EXPECTED_TOOL_COUNT);
+  const tagPattern = /^\[(只读|写操作|控机\/在线画布|高危\/破坏性|高危\/控机)\]/u;
   for (const tool of registry) {
     expect(typeof tool.handler).toBe("function");
-    expect(tool.title).toBeTruthy();
+    expect(tool.title).toMatch(tagPattern);
+    expect(tool.description).toMatch(tagPattern);
   }
+});
+
+test("MCP Resources 支持 resources/list 与 resources/read（8 个标准只读资源）", async () => {
+  const { resources } = await client.listResources();
+  expect(resources).toHaveLength(EXPECTED_RESOURCE_COUNT);
+  const uris = resources.map((r) => r.uri);
+  expect(uris).toEqual(expect.arrayContaining([
+    "gmp://spaces",
+    "gmp://schemes",
+    "gmp://library",
+    "gmp://global-lines",
+    "gmp://config/color",
+    "gmp://config/measurement",
+    "gmp://config/interface",
+    "gmp://runtime/clients"
+  ]));
+  const schemesRes = await client.readResource({ uri: "gmp://schemes" });
+  expect(schemesRes.contents[0].mimeType).toBe("application/json");
+  expect(schemesRes.contents[0].text).toContain("方案A");
+
+  const clientsRes = await client.readResource({ uri: "gmp://runtime/clients" });
+  expect(clientsRes.contents[0].text).toContain("client-1");
+});
+
+test("后端存量扩展工具：批量导出、离线 CRUD、全局线路、配置读写、图元 Symbol SVG 与联调接收", async () => {
+  // 批量导出
+  const batch = await client.callTool({
+    name: "gmp_batch_export_models",
+    arguments: { scope: "scheme", schemeId: 41, formats: ["json", "svg"] }
+  });
+  expect(batch.isError, JSON.stringify(batch.structuredContent)).toBeFalsy();
+  expect(batch.structuredContent.data.modelCount).toBe(1);
+
+  // 空间派生导出 ZIP
+  const artifacts = await client.callTool({
+    name: "gmp_space_export_artifacts",
+    arguments: { eMode: "per-model" }
+  });
+  expect(artifacts.isError, JSON.stringify(artifacts.structuredContent)).toBeFalsy();
+  expect(artifacts.content.some((item) => item.type === "resource")).toBe(true);
+
+  // 离线方案与模型 CRUD（无需前端在线）
+  const upsertedScheme = await client.callTool({
+    name: "gmp_offline_upsert_scheme",
+    arguments: { schemePath: ["离线方案"] }
+  });
+  expect(upsertedScheme.isError, JSON.stringify(upsertedScheme.structuredContent)).toBeFalsy();
+  expect(upsertedScheme.structuredContent.data.schemeId).toBeGreaterThan(0);
+
+  const savedModel = await client.callTool({
+    name: "gmp_offline_save_model",
+    arguments: {
+      schemePath: ["离线方案"],
+      name: "离线模型1",
+      project: { name: "离线模型1", modelType: "厂站", nodes: [], edges: [] }
+    }
+  });
+  expect(savedModel.isError, JSON.stringify(savedModel.structuredContent)).toBeFalsy();
+  expect(savedModel.structuredContent.data.name).toBe("离线模型1");
+
+  const deletedModel = await client.callTool({
+    name: "gmp_offline_delete_model",
+    arguments: { schemePath: ["离线方案"], name: "离线模型1" }
+  });
+  expect(deletedModel.isError, JSON.stringify(deletedModel.structuredContent)).toBeFalsy();
+  expect(deletedModel.structuredContent.data.deleted).toBe(true);
+
+  const deletedScheme = await client.callTool({
+    name: "gmp_offline_delete_scheme",
+    arguments: { schemePath: ["离线方案"] }
+  });
+  expect(deletedScheme.isError, JSON.stringify(deletedScheme.structuredContent)).toBeFalsy();
+
+  // 全局线路与配置读写
+  const globalLines = await client.callTool({ name: "gmp_global_line_list", arguments: {} });
+  expect(globalLines.isError).toBeFalsy();
+  expect(Array.isArray(globalLines.structuredContent.data.records)).toBe(true);
+
+  const colorGet = await client.callTool({ name: "gmp_config_get_color", arguments: {} });
+  expect(colorGet.isError).toBeFalsy();
+  const colorUpdate = await client.callTool({
+    name: "gmp_config_update_color",
+    arguments: { config: colorGet.structuredContent.data }
+  });
+  expect(colorUpdate.isError).toBeFalsy();
+
+  const measGet = await client.callTool({ name: "gmp_config_get_measurement", arguments: {} });
+  expect(measGet.isError).toBeFalsy();
+
+  // 图元 Symbol SVG 导出
+  const sym = await client.callTool({
+    name: "gmp_symbol_export_svg",
+    arguments: { kinds: ["ac-bus"] }
+  });
+  expect(sym.isError, JSON.stringify(sym.structuredContent)).toBeFalsy();
+  expect(sym.structuredContent.data.svg).toContain("<svg");
+
+  // 联调接收记录查看与清空
+  const recvGet = await client.callTool({ name: "gmp_receive_get_records", arguments: {} });
+  expect(recvGet.isError).toBeFalsy();
+  const recvClear = await client.callTool({ name: "gmp_receive_clear_records", arguments: {} });
+  expect(recvClear.isError).toBeFalsy();
+});
+
+test("前端画布新增控机工具（连线/删线/解组/撤销/重做/整理）均走 WS control 指令通道", async () => {
+  const connect = await client.callTool({
+    name: "gmp_canvas_connect_devices",
+    arguments: { sourceId: "n1", targetId: "n2", sourceTerminalId: "t1", targetTerminalId: "t1" }
+  });
+  expect(connect.isError, JSON.stringify(connect.structuredContent)).toBeFalsy();
+  expect(connect.structuredContent.data.command).toBe("control.edge.connect");
+
+  const disconnect = await client.callTool({
+    name: "gmp_canvas_disconnect_edges",
+    arguments: { ids: ["e1"] }
+  });
+  expect(disconnect.isError).toBeFalsy();
+  expect(disconnect.structuredContent.data.command).toBe("control.edge.disconnect");
+
+  const ungroup = await client.callTool({ name: "gmp_canvas_ungroup_devices", arguments: {} });
+  expect(ungroup.isError).toBeFalsy();
+  expect(ungroup.structuredContent.data.command).toBe("control.devices.ungroup");
+
+  const undo = await client.callTool({ name: "gmp_canvas_undo", arguments: {} });
+  expect(undo.isError).toBeFalsy();
+  expect(undo.structuredContent.data.command).toBe("control.history.undo");
+
+  const redo = await client.callTool({ name: "gmp_canvas_redo", arguments: {} });
+  expect(redo.isError).toBeFalsy();
+  expect(redo.structuredContent.data.command).toBe("control.history.redo");
+
+  const arrange = await client.callTool({
+    name: "gmp_canvas_arrange",
+    arguments: { action: "redrawRoutes", scope: "all" }
+  });
+  expect(arrange.isError).toBeFalsy();
+  expect(arrange.structuredContent.data.command).toBe("control.canvas.arrange");
 });

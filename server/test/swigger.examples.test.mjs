@@ -157,6 +157,18 @@ function commandResponder(name, params) {
       return { ok: true, data: { scheduled: true, alreadyCurrent: false, spaceId: params.spaceId, spaceName: params.spaceId } };
     case "control.model.switch":
       return { ok: true, data: { alreadyOpen: false, modelId: 1, name: params.name || "模型1", schemeId: 1, schemePath: params.schemePath || [] } };
+    case "control.edge.connect":
+      return { ok: true, data: { edgeId: "e-test", sourceId: params.sourceId, sourceTerminalId: params.sourceTerminalId || "t1", targetId: params.targetId, targetTerminalId: params.targetTerminalId || "t1" } };
+    case "control.edge.disconnect":
+      return { ok: true, data: { deletedEdgeIds: params.ids || ["e1"] } };
+    case "control.devices.ungroup":
+      return { ok: true, data: { removedGroupIds: ["g-test"] } };
+    case "control.history.undo":
+      return { ok: true, data: { performed: true, remainingUndoCount: 0, remainingRedoCount: 1 } };
+    case "control.history.redo":
+      return { ok: true, data: { performed: true, remainingUndoCount: 1, remainingRedoCount: 0 } };
+    case "control.canvas.arrange":
+      return { ok: true, data: { action: params.action, scope: params.scope, performed: true } };
     case "topology.check":
       return { ok: true, data: { target: "current", status: "success", errors: [], warnings: [], corrections: [], topologyIslandCount: 1, modified: false, saved: false } };
     default:
@@ -536,6 +548,12 @@ function expectFor(ep, ex) {
     expect(r.json.ok).toBe(true);
     expect(r.json.data.modelId).toBe(1);
   } };
+  if (p === apiPath("/v1/control/edge/connect")) return { status: 200, check: (r) => { expect(r.json.ok).toBe(true); expect(r.json.data.edgeId).toBeTruthy(); } };
+  if (p === apiPath("/v1/control/edge/disconnect")) return { status: 200, check: (r) => { expect(r.json.ok).toBe(true); expect(r.json.data.deletedEdgeIds).toBeInstanceOf(Array); } };
+  if (p === apiPath("/v1/control/devices/ungroup")) return { status: 200, check: (r) => { expect(r.json.ok).toBe(true); expect(r.json.data.removedGroupIds).toBeInstanceOf(Array); } };
+  if (p === apiPath("/v1/control/history/undo")) return { status: 200, check: (r) => { expect(r.json.ok).toBe(true); expect(typeof r.json.data.performed).toBe("boolean"); } };
+  if (p === apiPath("/v1/control/history/redo")) return { status: 200, check: (r) => { expect(r.json.ok).toBe(true); expect(typeof r.json.data.performed).toBe("boolean"); } };
+  if (p === apiPath("/v1/control/canvas/arrange")) return { status: 200, check: (r) => { expect(r.json.ok).toBe(true); expect(r.json.data.performed).toBe(true); } };
 
   throw new Error(`未定义期望: ${ep.method} ${p} (示例: ${label})`);
 }

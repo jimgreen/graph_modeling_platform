@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { createProgrammaticAddDevice, createProgrammaticCreateScheme, createProgrammaticCreateBlankProject, createProgrammaticSelectDevices, createProgrammaticGroupSelected, createProgrammaticDeleteDevices, createProgrammaticUpdateDeviceProperty, createProgrammaticSave, createProgrammaticSaveSelectionAsTemplate, createProgrammaticSwitchModel } from "./appControlFactories";
+import { createProgrammaticAddDevice, createProgrammaticCreateScheme, createProgrammaticCreateBlankProject, createProgrammaticSelectDevices, createProgrammaticGroupSelected, createProgrammaticDeleteDevices, createProgrammaticUpdateDeviceProperty, createProgrammaticSave, createProgrammaticSaveSelectionAsTemplate, createProgrammaticSwitchModel, createProgrammaticConnectDevices, createProgrammaticDisconnectEdges, createProgrammaticUngroupSelected, createProgrammaticUndo, createProgrammaticRedo, createProgrammaticArrangeCanvas } from "./appControlFactories";
 import { DEVICE_LIBRARY_BY_KIND, createDefaultNode, createSavedScheme, createSavedProject } from "../model";
 import { normalizeProjectMeasurements } from "../measurements";
 
@@ -1229,5 +1229,107 @@ describe("programmaticGroupSelected 在无 activeSelected* 时的取值兜底", 
     expect(seen).toHaveLength(1);
     expect(seen[0].nodeIds).toEqual(["n1", "n2"]);
     expect(seen[0].edgeIds).toEqual([]);
+  });
+});
+
+describe("新增画布程序化控制工厂（连线/删线/解组/撤销重做/整理）", () => {
+  test("createProgrammaticConnectDevices 单端子与母线省略端子ID时自动匹配并提交连线", () => {
+    const n1 = createDefaultNode("ac-load", { x: 100, y: 100 });
+    const n2 = createDefaultNode("ac-bus", { x: 260, y: 100 });
+    const commitNewConnectionEdge = vi.fn(() => true);
+    const connect = createProgrammaticConnectDevices({
+      nodes: [n1, n2],
+      isBusNode: (node: { kind?: string }) => node.kind === "ac-bus",
+      canConnectTerminals: () => true,
+      commitNewConnectionEdge,
+      randomSource: () => 0.123456
+    });
+    const res = connect({ sourceId: n1.id, targetId: n2.id });
+    expect(res.sourceId).toBe(n1.id);
+    expect(res.targetId).toBe(n2.id);
+    expect(res.targetTerminalId).toBeTruthy();
+    expect(res.edgeId).toMatch(/^edge-/);
+    expect(commitNewConnectionEdge).toHaveBeenCalledTimes(1);
+  });
+
+  test("createProgrammaticDisconnectEdges 删除指定连接线并清理选中与组", () => {
+    const setGraphArrays = vi.fn();
+    const pushUndoSnapshot = vi.fn();
+    const disconnect = createProgrammaticDisconnectEdges({
+      nodes: [],
+      edges: [{ id: "e1", sourceId: "n1", targetId: "n2" }, { id: "e2", sourceId: "n2", targetId: "n3" }],
+      groups: [],
+      activeSelectedEdgeIds: [],
+      pushUndoSnapshot,
+      setGraphArrays,
+      markRouteEdgesDirty: vi.fn(),
+      markStoredRouteEdgesDirty: vi.fn(),
+      markBusTerminalSyncDirtyForEdges: vi.fn(),
+      setSelectedEdgeId: vi.fn(),
+      setSelectedEdgeIds: vi.fn()
+    });
+    const res = disconnect(["e1"]);
+    expect(res.deletedEdgeIds).toEqual(["e1"]);
+    expect(pushUndoSnapshot).toHaveBeenCalledTimes(1);
+    expect(setGraphArrays).toHaveBeenCalledWith([], [{ id: "e2", sourceId: "n2", targetId: "n3" }]);
+  });
+
+  test("createProgrammaticUngroupSelected 解散当前选中组合", () => {
+    const setGroups = vi.fn();
+    const ungroup = createProgrammaticUngroupSelected({
+      activeSelectedNodeIds: ["n1"],
+      activeSelectedEdgeIds: [],
+      groups: [{ id: "g1", name: "组合1", nodeIds: ["n1", "n2"], edgeIds: [] }],
+      nodes: [],
+      edges: [],
+      dissolveSelectedCanvasGroups: () => ({ groups: [], removedGroupIds: ["g1"] }),
+      normalizeModelGroups: (g: unknown[]) => g,
+      pushUndoSnapshot: vi.fn(),
+      setGroups
+    });
+    const res = ungroup();
+    expect(res.removedGroupIds).toEqual(["g1"]);
+    expect(setGroups).toHaveBeenCalledWith([]);
+  });
+
+  test("createProgrammaticUndo 与 createProgrammaticRedo 正确返回栈状态与执行标志", () => {
+    const undoStackRef = { current: [{ label: "a" }] };
+    const redoStackRef = { current: [] as Array<{ label: string }> };
+    const undo = createProgrammaticUndo({
+      undoStackRef,
+      redoStackRef,
+      undoLastOperation: () => {
+        const item = undoStackRef.current.pop();
+        if (item) redoStackRef.current.push(item);
+      }
+    });
+    const redo = createProgrammaticRedo({
+      undoStackRef,
+      redoStackRef,
+      redoLastOperation: () => {
+        const item = redoStackRef.current.pop();
+        if (item) undoStackRef.current.push(item);
+      }
+    });
+    expect(undo()).toEqual({ performed: true, remainingUndoCount: 0, remainingRedoCount: 1 });
+    expect(undo().performed).toBe(false);
+    expect(redo()).toEqual({ performed: true, remainingUndoCount: 1, remainingRedoCount: 0 });
+  });
+
+  test("createProgrammaticArrangeCanvas 分别路由 autoAlign / autoSpread / redrawRoutes", async () => {
+    const autoAlignCanvasGraphics = vi.fn();
+    const autoSpreadCanvasGraphics = vi.fn();
+    const redrawConnectionRoutes = vi.fn();
+    const arrange = createProgrammaticArrangeCanvas({
+      autoAlignCanvasGraphics,
+      autoSpreadCanvasGraphics,
+      redrawConnectionRoutes
+    });
+    expect(await arrange({ action: "autoAlign" })).toEqual({ action: "autoAlign", performed: true });
+    expect(await arrange({ action: "autoSpread" })).toEqual({ action: "autoSpread", performed: true });
+    expect(await arrange({ action: "redrawRoutes", scope: "viewport" })).toEqual({ action: "redrawRoutes", scope: "viewport", performed: true });
+    expect(autoAlignCanvasGraphics).toHaveBeenCalledTimes(1);
+    expect(autoSpreadCanvasGraphics).toHaveBeenCalledTimes(1);
+    expect(redrawConnectionRoutes).toHaveBeenCalledWith("viewport");
   });
 });

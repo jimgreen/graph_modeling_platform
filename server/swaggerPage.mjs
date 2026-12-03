@@ -336,6 +336,27 @@ const ENDPOINTS = [
     { label: "按方案路径 + 模型名切换", params: { __body__: { schemePath: ["默认方案"], name: "未命名模型" } } },
     { label: "按 schemeId + 模型名切换", params: { __body__: { schemeId: DEMO_SCHEME_ID, name: "线路" } } }
   ]},
+  { scope: "session", group: "控制台", method: "POST", path: "/webgrp/v1/control/edge/connect", desc: "在画布上连接两个图元的指定端子（含电压继承与正交路由校验，压 undo 栈）", query: [{ name: "clientId", desc: "可选" }], body: { sourceId: "n1", targetId: "n2", sourceTerminalId: "t1", targetTerminalId: "t1" }, response: "{ok:true,data:{edgeId,sourceId,sourceTerminalId,targetId,targetTerminalId}}", examples: [
+    { label: "连接两台图元", params: { __body__: { sourceId: "n1", targetId: "n2", sourceTerminalId: "t1", targetTerminalId: "t1" } } }
+  ]},
+  { scope: "session", group: "控制台", method: "POST", path: "/webgrp/v1/control/edge/disconnect", desc: "删除画布上指定（或当前选中）的连接线（压 undo 栈）", query: [{ name: "clientId", desc: "可选" }], body: { ids: ["e1"] }, response: "{ok:true,data:{deletedEdgeIds}}", examples: [
+    { label: "删除指定连接线", params: { __body__: { ids: ["e1"] } } },
+    { label: "删除当前选中连接线", params: { __body__: {} } }
+  ]},
+  { scope: "session", group: "控制台", method: "POST", path: "/webgrp/v1/control/devices/ungroup", desc: "解散当前选中图元/连线所属的组合（压 undo 栈）", query: [{ name: "clientId", desc: "可选" }], body: {}, response: "{ok:true,data:{removedGroupIds}}", examples: [
+    { label: "解散当前选中组合", params: { __body__: {} } }
+  ]},
+  { scope: "session", group: "控制台", method: "POST", path: "/webgrp/v1/control/history/undo", desc: "撤销画布上一步操作", query: [{ name: "clientId", desc: "可选" }], body: {}, response: "{ok:true,data:{performed,remainingUndoCount,remainingRedoCount}}", examples: [
+    { label: "撤销一步", params: { __body__: {} } }
+  ]},
+  { scope: "session", group: "控制台", method: "POST", path: "/webgrp/v1/control/history/redo", desc: "重做画布上一步已撤销操作", query: [{ name: "clientId", desc: "可选" }], body: {}, response: "{ok:true,data:{performed,remainingUndoCount,remainingRedoCount}}", examples: [
+    { label: "重做一步", params: { __body__: {} } }
+  ]},
+  { scope: "session", group: "控制台", method: "POST", path: "/webgrp/v1/control/canvas/arrange", desc: "整理画布图形与连线（autoAlign 自动对齐 / autoSpread 自动散开 / redrawRoutes 重绘连接线）", query: [{ name: "clientId", desc: "可选" }], body: { action: "redrawRoutes", scope: "all" }, response: "{ok:true,data:{action,scope,performed}}", examples: [
+    { label: "自动对齐", params: { __body__: { action: "autoAlign" } } },
+    { label: "自动散开", params: { __body__: { action: "autoSpread" } } },
+    { label: "重绘全部连接线", params: { __body__: { action: "redrawRoutes", scope: "all" } } }
+  ]},
 
   // ---- 平台管理（本机数据根迁移）----
   { scope: "host", group: "平台管理", method: "POST", path: "/webgrp/platform/data-dir", desc: "把当前数据根迁移到已存在且为空的新目录；复制校验、旧目录归档、配置更新和运行时切换全部成功后才返回 200，失败会回滚", body: { path: "D:/graph-modeling-data" }, response: "{ok:true,dataRoot,archivePath,savedAt}", examples: [

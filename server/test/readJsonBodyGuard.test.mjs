@@ -135,9 +135,9 @@ describe("readJsonBody 调用点的畸形 JSON 保护", () => {
     expect(offenders, `这些文件又自己写了一遍 413 应答（应改调 sendV1PayloadTooLarge）:\n${offenders.join("\n")}`).toEqual([]);
   });
 
-  test("★ 16 个调用点都改用了 sendV1PayloadTooLarge（新增端点时须一并跟进）", () => {
+  test("★ 19 个调用点都改用了 sendV1PayloadTooLarge（新增端点时须一并跟进）", () => {
     const EXPECTED_CALL_SITES = {
-      "apiV1Control.mjs": 11,
+      "apiV1Control.mjs": 14,
       "apiV1Receive.mjs": 1,
       "apiV1Runtime.mjs": 1,
       "apiV1Topology.mjs": 1,
@@ -153,10 +153,10 @@ describe("readJsonBody 调用点的畸形 JSON 保护", () => {
       if (count > 0) actual[file] = count;
     }
     expect(actual, "调用点分布（改动后须同步核对这张表）").toEqual(EXPECTED_CALL_SITES);
-    // 且这 15 处必须仍然在 try 块里 —— 否则上面的「每个调用点都被 catch 保护」会红，
+    // 且这 19 处必须仍然在 try 块里 —— 否则上面的「每个调用点都被 catch 保护」会红，
     // 这里显式说明两者是配套的，不是两件独立的事。
     // （键名带点，必须用括号访问：`obj.apiV1Control.mjs` 不是合法标识符）
     const total = Object.values(EXPECTED_CALL_SITES).reduce((sum, n) => sum + n, 0);
-    expect(total, "合计 16 处").toBe(16);
+    expect(total, "合计 19 处").toBe(19);
   });
 });

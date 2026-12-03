@@ -54,13 +54,13 @@ test("页面是完整 HTML 文档且自带 highlight.js", () => {
 // 端点/示例数会随功能增长；这里钉住的是「文档与实际同步」这一事实，具体数字见
 // swaggerPage.mjs 的 ENDPOINTS。真正的漂移防护在 routeCoverage.test.mjs
 // （已注册路由 vs 已文档化端点），本条只防手滑漏改。
-test("端点数与示例总数符合文档记载（81 端点 / 137 示例）", () => {
-  expect(SWIGGER_ENDPOINTS).toHaveLength(81);
+test("端点数与示例总数符合文档记载（87 端点 / 146 示例）", () => {
+  expect(SWIGGER_ENDPOINTS).toHaveLength(87);
   const exampleTotal = SWIGGER_ENDPOINTS.reduce(
     (sum, endpoint) => sum + (endpoint.examples?.length ?? 0),
     0
   );
-  expect(exampleTotal).toBe(137);
+  expect(exampleTotal).toBe(146);
   // 每个端点都必须有示例：swigger.examples.test.mjs 靠它逐条真实调用
   for (const endpoint of SWIGGER_ENDPOINTS) {
     expect(endpoint.examples?.length ?? 0, `${endpoint.method} ${endpoint.path} 没有示例`).toBeGreaterThan(0);
@@ -204,7 +204,7 @@ test.fails("内联 JSON 不含裸 </script>：端点字段里的该序列已被�
     const at = SWIGGER_ENDPOINTS.lastIndexOf(probe);
     if (at !== -1) SWIGGER_ENDPOINTS.splice(at, 1);
   }
-    expect(SWIGGER_ENDPOINTS.length, "探针端点未被清理").toBe(81);
+    expect(SWIGGER_ENDPOINTS.length, "探针端点未被清理").toBe(87);
 
   // ① 核心断言：注入 </script> 不应让闭合标签数超过基线。
   //    对「转义成 <\/script>」与「转义成 <」两种实现都成立，不锁死修法。
@@ -261,7 +261,7 @@ const renderCardsOf = (probes) => {
       if (at !== -1) SWIGGER_ENDPOINTS.splice(at, 1);
     }
   }
-  expect(SWIGGER_ENDPOINTS.length, "探针端点未被清理").toBe(81);
+  expect(SWIGGER_ENDPOINTS.length, "探针端点未被清理").toBe(87);
   return new Map(probes.map((probe) => [probe.path, cardByPath(html, probe.path)]));
 };
 

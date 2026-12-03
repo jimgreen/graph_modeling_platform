@@ -85,6 +85,14 @@ const backendProxy = {
     changeOrigin: true,
     ws: true
   },
+  "/mcp": {
+    target: backendProxyTarget,
+    changeOrigin: true
+  },
+  "/api/mcp": {
+    target: backendProxyTarget,
+    changeOrigin: true
+  },
   [`${frontendBaseForProxy}/icon-library`]: {
     target: backendProxyTarget,
     changeOrigin: true

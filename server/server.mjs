@@ -197,6 +197,12 @@ export async function readGlobalLineRecords(options = {}) {
   return registryFor(paths).list();
 }
 
+// 供 MCP 工具复用当前空间的全局线路注册表（仍经 registryFor 退休守护）。
+export function getGlobalLineRegistry(options = {}) {
+  const paths = options.paths ?? defaultPaths;
+  return registryFor(paths);
+}
+
 // 删除空间前必须：排空在飞写队列 → 驱逐缓存 → 才允许调用方把目录改名/删除。
 // 少了排空这一步，队列里的原子写会按旧绝对路径把已删空间在
 // workspaces/<id>/schemes/ 下重新建出骨架。
@@ -784,7 +790,7 @@ export async function readColorConfig(options = {}) {
   };
 }
 
-async function writeColorConfig(config, options = {}) {
+export async function writeColorConfig(config, options = {}) {
   const paths = options.paths ?? defaultPaths;
   const normalized = {
     ...normalizeColorConfig(config),
@@ -813,7 +819,7 @@ export async function readMeasurementConfig(options = {}) {
   };
 }
 
-async function writeMeasurementConfig(config, options = {}) {
+export async function writeMeasurementConfig(config, options = {}) {
   const paths = options.paths ?? defaultPaths;
   const normalized = {
     ...normalizeMeasurementConfig(config),
@@ -2556,6 +2562,80 @@ export async function createImageServer({
     await instanceRegistry?.updateDataRoot(resolvedRoot);
     return nextStore;
   };
+  // 为 MCP 提供的管理面服务原语（与 /spaces、/interface-customization、模型变更通知共用同一份实现，不绕过退休空间守护）
+  const mcpServices = {
+    listSpaces: async (currentSpaceId) => {
+      if (spaceStore.requiresInitialSpaceSetup()) {
+        return { spaces: [], current: "", setupRequired: true };
+      }
+      const spaces = await spaceStore.list();
+      return { spaces, current: currentSpaceId || spaces[0]?.id || "" };
+    },
+    createSpace: async ({ name: rawName, owner: rawOwner }) => {
+      const name = normalizeSpaceName(rawName);
+      const reject = spaceNameRejectMessage(name);
+      if (reject) {
+        const error = new Error(reject);
+        error.code = "SPACE_NAME_INVALID";
+        throw error;
+      }
+      const owner = normalizeSpaceOwner(rawOwner);
+      const space = await spaceStore.create(name, { onDuplicate: "reject", owner });
+      retiredSpaceRoots.delete(spaceStore.resolvePaths(space.id).root);
+      return space;
+    },
+    renameSpace: async ({ id, name: rawName }) => {
+      const name = normalizeSpaceName(rawName);
+      const reject = spaceNameRejectMessage(name);
+      if (reject) {
+        const error = new Error(reject);
+        error.code = "SPACE_RENAME_FAILED";
+        throw error;
+      }
+      await spaceStore.rename(String(id ?? ""), name);
+    },
+    deleteSpace: async ({ id: rawId }) => {
+      const id = String(rawId ?? "");
+      if (id === "default") {
+        const error = new Error("default 空间不可删除。");
+        error.code = "SPACE_PINNED";
+        throw error;
+      }
+      let root;
+      try {
+        root = spaceStore.resolvePaths(id).root;
+        retiredSpaceRoots.add(root);
+        await evictRegistry(root);
+        await spaceStore.remove(id);
+        modelUpdateWebSocket?.closeSpace(id);
+      } catch (error) {
+        if (root && spaceStore.has(id)) retiredSpaceRoots.delete(root);
+        throw error;
+      }
+    },
+    readInterfaceCustomization: () =>
+      readInterfaceCustomizationConfig({
+        exampleFilePath: effectiveInterfaceCustomizationExamplePath,
+        filePath: effectiveInterfaceCustomizationPath
+      }),
+    writeInterfaceCustomization: (payload) =>
+      writeInterfaceCustomizationConfig(payload, { filePath: effectiveInterfaceCustomizationPath }),
+    snapshotSavedModels: (targetPaths) => trySnapshotSavedModels(targetPaths),
+    notifySchemesChanged: (targetSpaceId, targetPaths, before) =>
+      publishModelChangesSince(modelUpdateService, targetSpaceId, targetPaths, before),
+    notifySavedModelChange: (event) => publishSavedModelChange(modelUpdateService, event),
+    notifyModelRemoved: (targetSpaceId, modelIdx) => modelUpdateService.removeModel(targetSpaceId, modelIdx)
+  };
+  const handleMcpNotAllowedRoute = async ({ response }) => {
+    const { handleMcpMethodNotAllowed } = await import("./mcp/httpHandler.mjs");
+    handleMcpMethodNotAllowed({ response });
+  };
+  const handleMcpPostRoute = async ({ request, response, paths, spaceId }) => {
+    // 动态 import 避开循环依赖：mcp/httpHandler → mcp/mcpServer → mcp/tools
+    // → apiV1*.mjs → server.mjs（静态 import 会成环）。
+    const { handleMcpPost } = await import("./mcp/httpHandler.mjs");
+    await handleMcpPost({ request, response, paths, spaceId, runtimeWs, services: mcpServices });
+  };
   const exactRouteHandlers = new Map([
     ["GET /swigger", async ({ response }) => {
       const { renderSwaggerHtml } = await import("./swaggerPage.mjs");
@@ -2946,23 +3026,18 @@ export async function createImageServer({
     [routeKey("POST", "/symbol-export-standalone"), async ({ request, response, paths }) => {
       await handleStandaloneSymbolExport(request, response, paths);
     }],
-    // ── MCP（/webgrp/mcp）：streamable HTTP 无状态端点 ──
+    // ── MCP（/webgrp/mcp + 标准别名 /mcp、/api/mcp）：streamable HTTP 无状态端点 ──
     // GET / DELETE 回 405（带 Allow: POST）：无状态模式下没有会话可关，
     // 挂 SSE 长连接只会占住端口、让进程退不出来。POST 才是真正的 JSON-RPC 往返。
-    [routeKey("GET", "/mcp"), async ({ response }) => {
-      const { handleMcpMethodNotAllowed } = await import("./mcp/httpHandler.mjs");
-      handleMcpMethodNotAllowed({ response });
-    }],
-    [routeKey("DELETE", "/mcp"), async ({ response }) => {
-      const { handleMcpMethodNotAllowed } = await import("./mcp/httpHandler.mjs");
-      handleMcpMethodNotAllowed({ response });
-    }],
-    [routeKey("POST", "/mcp"), async ({ request, response, paths, spaceId }) => {
-      // 动态 import 避开循环依赖：mcp/httpHandler → mcp/mcpServer → mcp/tools
-      // → apiV1*.mjs → server.mjs（静态 import 会成环）。
-      const { handleMcpPost } = await import("./mcp/httpHandler.mjs");
-      await handleMcpPost({ request, response, paths, spaceId, runtimeWs });
-    }]
+    [routeKey("GET", "/mcp"), handleMcpNotAllowedRoute],
+    [routeKey("DELETE", "/mcp"), handleMcpNotAllowedRoute],
+    [routeKey("POST", "/mcp"), handleMcpPostRoute],
+    ["GET /mcp", handleMcpNotAllowedRoute],
+    ["DELETE /mcp", handleMcpNotAllowedRoute],
+    ["POST /mcp", handleMcpPostRoute],
+    ["GET /api/mcp", handleMcpNotAllowedRoute],
+    ["DELETE /api/mcp", handleMcpNotAllowedRoute],
+    ["POST /api/mcp", handleMcpPostRoute]
   ]);
   const dynAssetPattern = (sub) => new RegExp(`^${escapeRegExp(apiPath(sub))}/([^/]+)$`, "u");
   // 路径段来自 URL，畸形百分号转义（如 /image-folders/100%）会让 decodeURIComponent 抛 URIError，
@@ -3046,7 +3121,8 @@ export async function createImageServer({
         || url.pathname === apiPath("/v1/receive")
         || url.pathname === apiPath("/user-manual/download");
       let spaceCtx = {};
-      const isApiRequest = url.pathname === apiPrefix || url.pathname.startsWith(`${apiPrefix}/`);
+      const isStandardMcpAlias = url.pathname === "/mcp" || url.pathname === "/api/mcp";
+      const isApiRequest = url.pathname === apiPrefix || url.pathname.startsWith(`${apiPrefix}/`) || isStandardMcpAlias;
       if (!isSpaceAgnostic && isApiRequest) {
         const resolution = resolveSpaceFromRequest(request, url, spaceStore);
         if (resolution.unknown) {

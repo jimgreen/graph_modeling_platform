@@ -1,7 +1,8 @@
 /**
- * 软件说明书 A4 标准打印版 HTML 渲染器
- * - 屏幕端：采用所见即所得的 210mm 标准 A4 纸页流布局（含独立封面页、纸质目录页、章节书页、左侧悬浮导航、搜索、放大灯箱、多语言与深浅阅读主题）
- * - 打印与 PDF 端：严格遵循 @page { size: A4 portrait }，自动隐藏交互顶栏/侧栏，强制白底黑字高对比印刷色，章节分页规整、图表防跨页截断
+ * 软件说明书 A4 标准打印版 HTML 渲染器（手把手详尽版）
+ * - 支持正文小节内嵌：手把手分步操作列表（steps）、字段参数对照表（table）、实战避坑提示框（note）、接口命令代码块（codeBlock）与高清灯箱配图（figure）
+ * - 屏幕端：210mm 标准 A4 纸页流仿真布局 + 左侧悬浮章节导航 + 全文即时搜索 + 多语言与深浅阅读主题
+ * - 打印与 PDF 端：严格遵循 @page { size: A4 portrait }，独立封面页、自动跨页纸质目录、各章与各套教学新起一页、图表与步骤块防截断
  */
 
 function escapeHtml(text) {
@@ -12,10 +13,12 @@ function escapeHtml(text) {
     .replace(/"/g, "&quot;");
 }
 
-/** 支持行内反引号 `code` 转换为 <code> 标签 */
+/** 支持行内反引号 `code` 与 **加粗** 转换 */
 function formatInlineRichText(text) {
   const escaped = escapeHtml(text);
-  return escaped.replace(/`([^`]+)`/g, "<code>$1</code>");
+  return escaped
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/`([^`]+)`/g, "<code>$1</code>");
 }
 
 function renderBlock(block, resolveImgSrc) {
@@ -37,6 +40,26 @@ function renderBlock(block, resolveImgSrc) {
       .map((p) => `<p>${formatInlineRichText(p)}</p>`)
       .join("\n");
 
+    const stepsHtml =
+      Array.isArray(block.steps) && block.steps.length > 0
+        ? `
+          <div class="handson-box">
+            <div class="handson-title">${escapeHtml(block.stepsTitle || "手把手操作步骤")}</div>
+            <ol class="handson-list">
+              ${block.steps
+                .map(
+                  (st, i) => `
+                  <li>
+                    <span class="handson-idx">${i + 1}</span>
+                    <div class="handson-text">${formatInlineRichText(st)}</div>
+                  </li>`
+                )
+                .join("")}
+            </ol>
+          </div>
+        `
+        : "";
+
     const listHtml = block.list
       ? `<ul class="manual-list">${block.list.map((item) => `<li>${formatInlineRichText(item)}</li>`).join("")}</ul>`
       : "";
@@ -57,12 +80,23 @@ function renderBlock(block, resolveImgSrc) {
       `;
     }
 
+    const codeHtml = block.codeBlock
+      ? `<pre class="manual-codeblock"><code>${escapeHtml(block.codeBlock)}</code></pre>`
+      : "";
+
+    const noteHtml = block.note
+      ? `<div class="manual-note"><strong>注意与窍门：</strong>${formatInlineRichText(block.note)}</div>`
+      : "";
+
     return `
       <section class="manual-subsection">
         <h3>${formatInlineRichText(block.title)}</h3>
         ${paragraphsHtml}
+        ${stepsHtml}
         ${listHtml}
         ${tableHtml}
+        ${codeHtml}
+        ${noteHtml}
       </section>
     `;
   }
@@ -91,6 +125,9 @@ function renderTutorialsChapter(tutChapter, resolveImgSrc) {
       const stepsHtml = tut.steps
         .map((step) => {
           const src = resolveImgSrc(step.img);
+          const verifyHtml = step.expect
+            ? `<p class="step-expect"><strong>预期画面结果：</strong>${formatInlineRichText(step.expect)}</p>`
+            : "";
           return `
             <div class="tutorial-step-card">
               <div class="tutorial-step-head">
@@ -98,8 +135,9 @@ function renderTutorialsChapter(tutChapter, resolveImgSrc) {
                 <h4>${formatInlineRichText(step.title)}</h4>
               </div>
               <div class="tutorial-step-body">
-                <p class="step-action"><strong>操作步骤：</strong>${formatInlineRichText(step.action)}</p>
-                <p class="step-tip"><strong>经验提示：</strong>${formatInlineRichText(step.tip)}</p>
+                <p class="step-action"><strong>具体怎么点：</strong>${formatInlineRichText(step.action)}</p>
+                ${verifyHtml}
+                <p class="step-tip"><strong>避坑与窍门：</strong>${formatInlineRichText(step.tip)}</p>
                 <figure class="manual-figure step-figure">
                   <div class="manual-img-frame" data-lightbox-src="${escapeHtml(src)}" data-lightbox-caption="${escapeHtml(step.caption)}">
                     <img src="${escapeHtml(src)}" alt="${escapeHtml(step.caption)}" loading="lazy" />
@@ -118,7 +156,7 @@ function renderTutorialsChapter(tutChapter, resolveImgSrc) {
           <div class="tutorial-banner">
             <span class="tutorial-badge">${escapeHtml(tut.badge)}</span>
             <h3>${formatInlineRichText(tut.title)}</h3>
-            <p class="tutorial-goal"><strong>学习目标：</strong>${formatInlineRichText(tut.goal)}</p>
+            <p class="tutorial-goal"><strong>本节目标：</strong>${formatInlineRichText(tut.goal)}</p>
           </div>
           <div class="tutorial-steps-list">
             ${stepsHtml}
@@ -148,8 +186,13 @@ export function renderManualHtmlDocument({
   resolveImgSrc,
   standalone = false,
   apiDownloadPrefix = "/webgrp/user-manual/download",
-  generatedDate = "2026-12"
+  generatedDate = "2026-12",
+  totalScreenshots = 78
 }) {
+  const totalChaptersCount = chaptersBeforeTutorials.length + 2;
+  const totalTutorialsCount = (tutorialsChapter.tutorials || []).length;
+  const totalTutStepsCount = (tutorialsChapter.tutorials || []).reduce((acc, t) => acc + (t.steps?.length || 0), 0);
+
   const allTocEntries = [
     ...chaptersBeforeTutorials.map((c) => ({
       id: c.id,
@@ -158,7 +201,15 @@ export function renderManualHtmlDocument({
       zh: `${c.num} · ${c.title}`,
       en: c.enTitle,
       ru: c.ruTitle,
-      children: []
+      children: (c.blocks || [])
+        .filter((b) => b.type === "section" && b.title)
+        .map((b) => ({
+          id: c.id,
+          zh: b.title,
+          en: b.title,
+          ru: b.title,
+          isSection: true
+        }))
     })),
     {
       id: tutorialsChapter.id,
@@ -171,7 +222,8 @@ export function renderManualHtmlDocument({
         id: t.id,
         zh: `实战教学 ${idx + 1}：${t.title}`,
         en: `Tutorial ${idx + 1}`,
-        ru: `Практикум ${idx + 1}`
+        ru: `Практикум ${idx + 1}`,
+        isSection: false
       }))
     },
     {
@@ -181,14 +233,23 @@ export function renderManualHtmlDocument({
       zh: `${conclusionChapter.num} · ${conclusionChapter.title}`,
       en: conclusionChapter.enTitle,
       ru: conclusionChapter.ruTitle,
-      children: []
+      children: (conclusionChapter.blocks || [])
+        .filter((b) => b.type === "section" && b.title)
+        .map((b) => ({
+          id: conclusionChapter.id,
+          zh: b.title,
+          en: b.title,
+          ru: b.title,
+          isSection: true
+        }))
     }
   ];
 
   const tocHtml = allTocEntries
     .map((entry) => {
-      const subHtml = entry.children.length
-        ? `<div class="toc-sublist">${entry.children
+      const navSubs = entry.children.filter((c) => !c.isSection);
+      const subHtml = navSubs.length
+        ? `<div class="toc-sublist">${navSubs
             .map(
               (sub) =>
                 `<a class="toc-sublink" href="#${escapeHtml(sub.id)}" data-zh="${escapeHtml(sub.zh)}" data-en="${escapeHtml(sub.en)}" data-ru="${escapeHtml(sub.ru)}" title="${escapeHtml(sub.zh)}">${escapeHtml(sub.zh)}</a>`
@@ -246,7 +307,7 @@ export function renderManualHtmlDocument({
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>电力能源系统图上建模平台 — 软件使用说明书（A4版）</title>
+  <title>电力能源系统图上建模平台 — 软件使用说明书（A4手把手详尽版）</title>
   <style>
     :root,
     [data-theme="minimalist-light"] {
@@ -264,13 +325,15 @@ export function renderManualHtmlDocument({
       --accent-hover: #1E40AF;
       --ok: #0D9488;
       --ok-soft: rgba(13, 148, 136, 0.10);
+      --warn: #B45309;
+      --warn-soft: rgba(245, 158, 11, 0.12);
       --border-color: #CBD5E1;
       --border: 1px solid #CBD5E1;
       --radius-btn: 6px;
       --shadow-sheet: 0 6px 24px rgba(15, 23, 42, 0.10), 0 1px 3px rgba(15, 23, 42, 0.06);
       --a4-width: 210mm;
       --a4-min-height: 297mm;
-      --a4-pad-y: 16mm;
+      --a4-pad-y: 15mm;
       --a4-pad-x: 14mm;
     }
 
@@ -290,6 +353,8 @@ export function renderManualHtmlDocument({
       --accent-hover: #0EA5E9;
       --ok: #34D399;
       --ok-soft: rgba(52, 211, 153, 0.14);
+      --warn: #FBBF24;
+      --warn-soft: rgba(251, 191, 36, 0.14);
       --border-color: rgba(255, 255, 255, 0.12);
       --border: 1px solid rgba(255, 255, 255, 0.12);
       --radius-btn: 6px;
@@ -309,8 +374,8 @@ export function renderManualHtmlDocument({
     body {
       margin: 0;
       font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Inter", "Segoe UI", Arial, sans-serif;
-      font-size: 10.5pt;
-      line-height: 1.68;
+      font-size: 10.2pt;
+      line-height: 1.66;
       background: var(--bg-canvas);
       color: var(--text-primary);
       -webkit-print-color-adjust: exact;
@@ -319,14 +384,13 @@ export function renderManualHtmlDocument({
 
     code {
       font-family: "JetBrains Mono", "Fira Code", Consolas, ui-monospace, monospace;
-      font-size: 9pt;
+      font-size: 8.8pt;
       padding: 1px 5px;
       border-radius: 4px;
       background: var(--bg-subtle);
       border: var(--border);
     }
 
-    /* 顶部操作导航栏（屏幕预览显示，打印时自动隐藏） */
     .manual-topbar {
       position: sticky;
       top: 0;
@@ -455,10 +519,9 @@ export function renderManualHtmlDocument({
       color: #ffffff;
     }
 
-    /* 主体：左侧悬浮章节导航 + 右侧标准 A4 纸页预览台 */
     .manual-layout {
       display: grid;
-      grid-template-columns: 272px minmax(0, 1fr);
+      grid-template-columns: 280px minmax(0, 1fr);
       align-items: start;
     }
 
@@ -505,8 +568,8 @@ export function renderManualHtmlDocument({
       border-radius: 5px;
       color: var(--text-secondary);
       text-decoration: none;
-      font-size: 12.5px;
-      line-height: 1.4;
+      font-size: 12.2px;
+      line-height: 1.38;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -539,7 +602,6 @@ export function renderManualHtmlDocument({
       font-weight: 600;
     }
 
-    /* A4 纸张预览容器：居中展示 210mm 宽标准竖版书页 */
     .manual-main {
       padding: 24px 20px 64px;
       display: flex;
@@ -593,7 +655,7 @@ export function renderManualHtmlDocument({
 
     .cover-center {
       margin: auto 0;
-      padding: 18mm 0;
+      padding: 16mm 0;
     }
 
     .cover-eyebrow {
@@ -609,7 +671,7 @@ export function renderManualHtmlDocument({
 
     .cover-title {
       margin: 0 0 12px;
-      font-size: 26pt;
+      font-size: 25pt;
       line-height: 1.28;
       font-weight: 800;
       letter-spacing: -0.01em;
@@ -617,16 +679,16 @@ export function renderManualHtmlDocument({
     }
 
     .cover-subtitle {
-      margin: 0 0 22px;
-      font-size: 14pt;
+      margin: 0 0 20px;
+      font-size: 13.5pt;
       font-weight: 600;
       color: var(--accent);
     }
 
     .cover-desc {
       margin: 0;
-      font-size: 10.5pt;
-      line-height: 1.8;
+      font-size: 10.2pt;
+      line-height: 1.78;
       color: var(--text-secondary);
       max-width: 168mm;
     }
@@ -641,7 +703,7 @@ export function renderManualHtmlDocument({
 
     .cover-specs-table th,
     .cover-specs-table td {
-      padding: 8px 10px;
+      padding: 7px 10px;
       border-bottom: var(--border);
       text-align: left;
       vertical-align: middle;
@@ -659,12 +721,12 @@ export function renderManualHtmlDocument({
       border-bottom: 0;
     }
 
-    /* 第 2 页：A4 纸质装订目录页 */
+    /* 第 2 页起：A4 纸质装订详细目录页（含全部章与小节） */
     .a4-toc-sheet h2 {
-      margin: 0 0 14px;
-      padding-bottom: 10px;
+      margin: 0 0 12px;
+      padding-bottom: 8px;
       border-bottom: 2px solid var(--text-primary);
-      font-size: 18pt;
+      font-size: 17pt;
     }
 
     .print-toc-list {
@@ -674,7 +736,7 @@ export function renderManualHtmlDocument({
     }
 
     .print-toc-item {
-      margin-bottom: 7px;
+      margin-bottom: 6px;
     }
 
     .print-toc-item > a,
@@ -684,8 +746,8 @@ export function renderManualHtmlDocument({
       gap: 8px;
       color: var(--text-primary);
       text-decoration: none;
-      font-size: 10pt;
-      line-height: 1.55;
+      font-size: 9.8pt;
+      line-height: 1.5;
     }
 
     .print-toc-item > a:hover,
@@ -696,37 +758,37 @@ export function renderManualHtmlDocument({
     .print-toc-num {
       font-weight: 700;
       color: var(--accent);
-      min-width: 48px;
+      min-width: 52px;
       flex-shrink: 0;
     }
 
     .print-toc-title {
-      font-weight: 600;
+      font-weight: 700;
     }
 
     .print-toc-dots {
       flex: 1;
       border-bottom: 1px dotted var(--border-color);
       margin: 0 4px;
-      min-width: 20px;
+      min-width: 16px;
     }
 
     .print-toc-sublist {
       list-style: none;
-      margin: 3px 0 6px;
-      padding-left: 56px;
+      margin: 2px 0 6px;
+      padding-left: 60px;
     }
 
     .print-toc-sublist li {
-      margin-bottom: 3px;
+      margin-bottom: 2px;
     }
 
     .print-toc-sublist li > a {
-      font-size: 9.2pt;
+      font-size: 8.8pt;
       color: var(--text-secondary);
     }
 
-    /* 章节正文排版（标准 A4 五号字 10.5pt 体系） */
+    /* 章节正文排版 */
     .chapter-header {
       border-bottom: 1.5px solid var(--border-color);
       padding-bottom: 10px;
@@ -743,24 +805,24 @@ export function renderManualHtmlDocument({
 
     .chapter-header h2 {
       margin: 0 0 6px;
-      font-size: 17pt;
+      font-size: 16.5pt;
       line-height: 1.32;
     }
 
     .chapter-lead {
       margin: 0;
       color: var(--text-secondary);
-      font-size: 10pt;
+      font-size: 9.8pt;
       line-height: 1.6;
     }
 
     .manual-subsection {
-      margin-top: 14px;
+      margin-top: 15px;
     }
 
     .manual-subsection h3 {
-      margin: 0 0 6px;
-      font-size: 12.5pt;
+      margin: 0 0 7px;
+      font-size: 12.2pt;
       line-height: 1.4;
       color: var(--text-primary);
     }
@@ -780,7 +842,101 @@ export function renderManualHtmlDocument({
       text-align: justify;
     }
 
-    /* 截图框：适配 A4 版心宽度（182mm）与防跨页高度上限 */
+    /* 手把手分步操作框 */
+    .handson-box {
+      margin: 9px 0 12px;
+      padding: 9px 12px;
+      border-radius: 6px;
+      border: var(--border);
+      border-left: 3.5px solid var(--accent);
+      background: var(--bg-subtle);
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    .handson-title {
+      font-size: 9.5pt;
+      font-weight: 700;
+      color: var(--accent);
+      margin-bottom: 6px;
+    }
+
+    .handson-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .handson-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      font-size: 9.6pt;
+      line-height: 1.56;
+    }
+
+    .handson-idx {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 19px;
+      height: 19px;
+      margin-top: 2px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #ffffff;
+      font-size: 8pt;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .handson-text {
+      flex: 1;
+      min-width: 0;
+      text-align: justify;
+    }
+
+    /* 实战避坑提示框 */
+    .manual-note {
+      margin: 8px 0 12px;
+      padding: 7px 11px;
+      border-radius: 5px;
+      background: var(--warn-soft);
+      border-left: 3px solid var(--warn);
+      font-size: 9.2pt;
+      line-height: 1.55;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    /* 接口与配置代码块 */
+    .manual-codeblock {
+      margin: 8px 0 12px;
+      padding: 9px 12px;
+      border-radius: 6px;
+      border: var(--border);
+      background: var(--bg-subtle);
+      overflow-x: auto;
+      font-family: "JetBrains Mono", "Fira Code", Consolas, monospace;
+      font-size: 8.4pt;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-all;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    .manual-codeblock code {
+      border: 0;
+      padding: 0;
+      background: transparent;
+      font-size: inherit;
+    }
+
+    /* 截图框：适配 A4 版心宽度与防跨页高度上限 */
     .manual-figure {
       margin: 10px 0 14px;
       border: var(--border);
@@ -806,12 +962,12 @@ export function renderManualHtmlDocument({
       max-width: 100%;
       width: auto;
       height: auto;
-      max-height: 88mm;
+      max-height: 86mm;
       object-fit: contain;
     }
 
     .step-figure .manual-img-frame img {
-      max-height: 75mm;
+      max-height: 72mm;
     }
 
     .zoom-badge {
@@ -834,8 +990,8 @@ export function renderManualHtmlDocument({
     }
 
     .manual-figure figcaption {
-      padding: 6px 10px;
-      font-size: 9pt;
+      padding: 5px 10px;
+      font-size: 8.8pt;
       line-height: 1.45;
       color: var(--text-secondary);
       background: var(--bg-surface);
@@ -846,7 +1002,7 @@ export function renderManualHtmlDocument({
     /* 参数与说明表格（单元格垂直居中 + A4 紧凑字号） */
     .manual-table-wrap {
       overflow-x: auto;
-      margin: 10px 0 14px;
+      margin: 9px 0 13px;
       border: var(--border);
       border-radius: 6px;
     }
@@ -854,8 +1010,8 @@ export function renderManualHtmlDocument({
     .manual-table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 9.2pt;
-      line-height: 1.48;
+      font-size: 9pt;
+      line-height: 1.46;
       font-variant-numeric: tabular-nums;
     }
 
@@ -870,7 +1026,7 @@ export function renderManualHtmlDocument({
 
     .manual-table th,
     .manual-table td {
-      padding: 6px 9px;
+      padding: 6px 8px;
       border-bottom: var(--border);
       text-align: left;
       vertical-align: middle;
@@ -879,7 +1035,7 @@ export function renderManualHtmlDocument({
     .manual-table th {
       background: var(--bg-subtle);
       font-weight: 700;
-      font-size: 9pt;
+      font-size: 8.8pt;
     }
 
     .manual-table tbody tr:nth-child(even) {
@@ -918,12 +1074,12 @@ export function renderManualHtmlDocument({
 
     .tutorial-banner h3 {
       margin: 0 0 4px;
-      font-size: 13pt;
+      font-size: 12.8pt;
     }
 
     .tutorial-goal {
       margin: 0;
-      font-size: 9.5pt;
+      font-size: 9.4pt;
       color: var(--text-secondary);
     }
 
@@ -958,12 +1114,14 @@ export function renderManualHtmlDocument({
 
     .tutorial-step-head h4 {
       margin: 0;
-      font-size: 10.8pt;
+      font-size: 10.6pt;
     }
 
-    .step-action {
+    .step-action,
+    .step-expect {
       margin: 0 0 5px;
-      font-size: 9.8pt;
+      font-size: 9.5pt;
+      text-align: justify;
     }
 
     .step-tip {
@@ -971,10 +1129,9 @@ export function renderManualHtmlDocument({
       padding: 5px 9px;
       border-radius: 4px;
       background: var(--ok-soft);
-      font-size: 9.2pt;
+      font-size: 9pt;
     }
 
-    /* 图片放大灯箱 */
     .lightbox-backdrop {
       position: fixed;
       inset: 0;
@@ -1044,7 +1201,6 @@ export function renderManualHtmlDocument({
 
     /* =====================================================================
      * 标准 A4 纵向纸张打印规格（@page size: A4 portrait）
-     * 支持浏览器 Ctrl+P 直接打印、顶栏「打印 A4」按钮及无头浏览器矢量 PDF 导出
      * ===================================================================== */
     @page {
       size: A4 portrait;
@@ -1066,6 +1222,8 @@ export function renderManualHtmlDocument({
         --text-tertiary: #64748B !important;
         --accent: #1D4ED8 !important;
         --ok-soft: #F0FDFA !important;
+        --warn: #B45309 !important;
+        --warn-soft: #FFFBEB !important;
         --border-color: #CBD5E1 !important;
         --border: 1px solid #CBD5E1 !important;
       }
@@ -1077,8 +1235,8 @@ export function renderManualHtmlDocument({
         padding: 0 !important;
         background: #FFFFFF !important;
         color: #0F172A !important;
-        font-size: 10pt !important;
-        line-height: 1.6 !important;
+        font-size: 9.8pt !important;
+        line-height: 1.58 !important;
       }
 
       .manual-topbar,
@@ -1135,27 +1293,31 @@ export function renderManualHtmlDocument({
       h3,
       h4,
       .chapter-header,
-      .tutorial-banner {
+      .tutorial-banner,
+      .handson-title {
         break-after: avoid !important;
         page-break-after: avoid !important;
       }
 
       .manual-figure,
       .tutorial-step-card,
+      .handson-box,
+      .manual-note,
+      .manual-codeblock,
       .manual-table tr {
         break-inside: avoid !important;
         page-break-inside: avoid !important;
       }
 
       .manual-img-frame img {
-        max-height: 86mm !important;
+        max-height: 82mm !important;
         max-width: 100% !important;
         width: auto !important;
         margin: 0 auto !important;
       }
 
       .step-figure .manual-img-frame img {
-        max-height: 74mm !important;
+        max-height: 68mm !important;
       }
     }
   </style>
@@ -1165,10 +1327,10 @@ export function renderManualHtmlDocument({
     <div class="brand-group">
       <span class="brand-badge">GRP</span>
       <h1 class="brand-title" data-i18n="ui.docTitle">电力能源系统图上建模平台 · 软件使用说明书</h1>
-      <span class="paper-spec-pill" data-i18n="ui.paperSpec">A4 打印版 (210×297mm)</span>
+      <span class="paper-spec-pill" data-i18n="ui.paperSpec">A4 详尽打印版 (210×297mm)</span>
     </div>
     <div class="search-box">
-      <input id="manual-search" type="search" placeholder="搜索功能、按钮或示例关键字..." data-i18n-placeholder="ui.searchPlaceholder" aria-label="搜索说明书" />
+      <input id="manual-search" type="search" placeholder="搜索功能、按钮、弹窗或教程关键字..." data-i18n-placeholder="ui.searchPlaceholder" aria-label="搜索说明书" />
     </div>
     <div class="topbar-actions">
       <select id="lang-switcher" class="lang-select" aria-label="语言切换">
@@ -1185,7 +1347,7 @@ export function renderManualHtmlDocument({
 
   <div class="manual-layout">
     <aside class="manual-sidebar" aria-label="章节目录">
-      <div class="sidebar-heading" data-i18n="ui.tocHeading">目录导航（14 章 + 5 套教学）</div>
+      <div class="sidebar-heading" data-i18n="ui.tocHeading">目录导航（${totalChaptersCount} 章 + ${totalTutorialsCount} 套教学）</div>
       <nav class="toc-nav" id="toc-nav">
         <span class="toc-indicator" id="toc-indicator"></span>
         ${tocHtml}
@@ -1197,28 +1359,28 @@ export function renderManualHtmlDocument({
       <section class="a4-sheet a4-cover-sheet" id="manual-cover">
         <span class="a4-sheet-tag" aria-hidden="true">A4 · 封面</span>
         <div class="cover-top-meta">
-          <span>GRP · 电力与综合能源图形化建模技术文档</span>
-          <span>版式规格：ISO A4 (210 × 297 mm)</span>
+          <span>GRP · 电力与综合能源图形化建模技术手册</span>
+          <span>版式规格：ISO A4 (210 × 297 mm) · 手把手详尽版</span>
         </div>
         <div class="cover-center">
-          <span class="cover-eyebrow" data-i18n="ui.heroBadge">工程实操手册 · A4 标准图文印刷版</span>
+          <span class="cover-eyebrow" data-i18n="ui.heroBadge">零基础手把手实操手册 · A4 标准图文印刷版</span>
           <h1 class="cover-title" data-i18n="ui.heroTitle">电力能源系统图上建模平台<br/>软件使用说明书</h1>
-          <p class="cover-subtitle">全功能操作详解 · 52 幅真实界面截图 · 5 套从零分步实战教学</p>
-          <p class="cover-desc" data-i18n="ui.heroDesc">面向电网规划设计、调度自动化与电-直-氢-热综合能源仿真的浏览器端图形化拓扑建模平台使用指南。涵盖工作空间隔离、图元与自定义元件库、正交智能布线、电压继承与能流着色、图上拓扑告警消缺、量测配置、E 格式与 CIM/XML 标准导出及开放 API 集成。</p>
+          <p class="cover-subtitle">全平台 ${totalChaptersCount} 章逐按钮拆解 · ${totalScreenshots} 幅真实界面截图 · ${totalTutorialsCount} 套共 ${totalTutStepsCount} 步实战教学</p>
+          <p class="cover-desc" data-i18n="ui.heroDesc">面向电网规划设计、调度自动化与电-直-氢-热综合能源仿真的浏览器端图形化拓扑建模平台手把手指南。对顶栏 22 个按钮、全部右键菜单、弹窗每个字段、多空间隔离、分类图标库、自定义元件多状态绘制、正交布线、背景页叠加、静态跳转按钮、电压基值批量设置、交流容器、跨站全局线路、量测查重、E 格式/CIM 导出发送及 REST/WS/MCP 开放接口均给出分步操作细则。</p>
         </div>
         <table class="cover-specs-table" aria-label="手册基本信息">
           <tbody>
             <tr>
               <th>适用系统</th>
-              <td>电力能源系统图上建模平台（Web 浏览器端 &amp; 开放接口服务）</td>
+              <td>电力能源系统图上建模平台（Web 建模工作台 &amp; <code>/webgrp/v1</code> / <code>/mcp</code> 全量 MCP 开放服务）</td>
             </tr>
             <tr>
-              <th>内容结构</th>
-              <td>共 14 章（含项目背景与产品特征、全模块详解、26 步实战教学及标准工作流总结）</td>
+              <th>手册规模</th>
+              <td>共 ${totalChaptersCount} 章详细功能教程 + ${totalTutorialsCount} 套实战案例（合计 ${totalTutStepsCount} 步手把手教学，配 ${totalScreenshots} 幅实操截图）</td>
             </tr>
             <tr>
               <th>排版与打印规格</th>
-              <td>标准 A4 竖向排版（支持浏览器一键 <code>Ctrl + P</code> 打印及离线 HTML / 矢量 PDF 下载）</td>
+              <td>标准 ISO A4 竖向版心（支持浏览器一键 <code>Ctrl + P</code> 打印及离线单文件 HTML / 矢量 PDF 下载）</td>
             </tr>
             <tr>
               <th>编制更新日期</th>
@@ -1228,7 +1390,7 @@ export function renderManualHtmlDocument({
         </table>
       </section>
 
-      <!-- 第 2 页：A4 纸质装订目录页 -->
+      <!-- 第 2 页起：A4 纸质装订详细目录页 -->
       <section class="a4-sheet a4-toc-sheet" id="manual-print-toc" aria-label="纸质目录">
         <span class="a4-sheet-tag" aria-hidden="true">A4 · 目录</span>
         <h2>目 录</h2>
@@ -1237,7 +1399,7 @@ export function renderManualHtmlDocument({
         </ol>
       </section>
 
-      <!-- 正文第 1 章 ～ 第 14 章（A4 分页书页） -->
+      <!-- 正文各章（A4 分页书页） -->
       ${bodyChaptersHtml}
     </main>
   </div>
@@ -1253,49 +1415,49 @@ export function renderManualHtmlDocument({
       var I18N_DICT = {
         "zh-CN": {
           "ui.docTitle": "电力能源系统图上建模平台 · 软件使用说明书",
-          "ui.paperSpec": "A4 打印版 (210×297mm)",
-          "ui.searchPlaceholder": "搜索功能、按钮或示例关键字...",
+          "ui.paperSpec": "A4 详尽打印版 (210×297mm)",
+          "ui.searchPlaceholder": "搜索功能、按钮、弹窗或教程关键字...",
           "ui.toggleTheme": "深色阅读",
           "ui.toggleThemeLight": "浅色阅读",
           "ui.printA4": "打印 A4",
           "ui.downloadHtml": "下载 HTML",
           "ui.downloadPdf": "下载 PDF",
-          "ui.tocHeading": "目录导航（14 章 + 5 套教学）",
-          "ui.heroBadge": "工程实操手册 · A4 标准图文印刷版",
+          "ui.tocHeading": "目录导航（${totalChaptersCount} 章 + ${totalTutorialsCount} 套教学）",
+          "ui.heroBadge": "零基础手把手实操手册 · A4 标准图文印刷版",
           "ui.heroTitle": "电力能源系统图上建模平台 软件使用说明书",
-          "ui.heroDesc": "面向电网规划设计、调度自动化与电-直-氢-热综合能源仿真的浏览器端图形化拓扑建模平台使用指南。涵盖工作空间隔离、图元与自定义元件库、正交智能布线、电压继承与能流着色、图上拓扑告警消缺、量测配置、E 格式与 CIM/XML 标准导出及开放 API 集成。",
+          "ui.heroDesc": "面向电网规划设计、调度自动化与电-直-氢-热综合能源仿真的浏览器端图形化拓扑建模平台手把手指南。对顶栏全部按钮、右键菜单、弹窗每个字段、多空间隔离、分类图标库、自定义元件多状态绘制、正交布线、静态跳转按钮、电压基值批量设置、交流容器、跨站全局线路、量测查重、E格式/CIM导出发送及开放接口均给出分步操作细则。",
           "ui.clickZoom": "点击放大",
           "ui.closeZoom": "关闭 (Esc)"
         },
         "en-US": {
           "ui.docTitle": "Power & Multi-Energy Graph Modeling Platform · User Manual",
-          "ui.paperSpec": "A4 Print Edition",
-          "ui.searchPlaceholder": "Search features, buttons or tutorials...",
+          "ui.paperSpec": "A4 Detailed Edition",
+          "ui.searchPlaceholder": "Search features, dialogs or tutorials...",
           "ui.toggleTheme": "Dark Mode",
           "ui.toggleThemeLight": "Light Mode",
           "ui.printA4": "Print A4",
           "ui.downloadHtml": "Download HTML",
           "ui.downloadPdf": "Download PDF",
-          "ui.tocHeading": "Contents (14 Chapters + 5 Tutorials)",
-          "ui.heroBadge": "Engineering Manual · ISO A4 Print Edition",
+          "ui.tocHeading": "Contents (${totalChaptersCount} Chapters + ${totalTutorialsCount} Tutorials)",
+          "ui.heroBadge": "Step-by-Step Engineering Manual · ISO A4 Print Edition",
           "ui.heroTitle": "Power & Multi-Energy Graph Modeling Platform Manual",
-          "ui.heroDesc": "A4 print-ready user manual for the browser-based power and AC/DC/Hydrogen/Thermal topology modeling platform, featuring 14 chapters, 52 real screenshots, and 5 step-by-step tutorials.",
+          "ui.heroDesc": "Comprehensive A4 print-ready step-by-step manual covering every toolbar action, context menu, dialog field, custom multi-state symbol drawing, orthogonal routing, topology diagnostics, E-file/CIM export, and REST/WS/MCP APIs.",
           "ui.clickZoom": "Click to Zoom",
           "ui.closeZoom": "Close (Esc)"
         },
         "ru-RU": {
           "ui.docTitle": "Платформа графического моделирования энергосистем · Руководство",
-          "ui.paperSpec": "Формат A4",
-          "ui.searchPlaceholder": "Поиск функций, кнопок или примеров...",
+          "ui.paperSpec": "Подробный формат A4",
+          "ui.searchPlaceholder": "Поиск функций, окон или уроков...",
           "ui.toggleTheme": "Тёмная тема",
           "ui.toggleThemeLight": "Светлая тема",
           "ui.printA4": "Печать A4",
           "ui.downloadHtml": "Скачать HTML",
           "ui.downloadPdf": "Скачать PDF",
-          "ui.tocHeading": "Содержание (14 глав + 5 практикумов)",
-          "ui.heroBadge": "Инженерное руководство · Формат печати A4",
+          "ui.tocHeading": "Содержание (${totalChaptersCount} глав + ${totalTutorialsCount} практикумов)",
+          "ui.heroBadge": "Подробное пошаговое руководство · Формат печати A4",
           "ui.heroTitle": "Руководство пользователя платформы моделирования энергосистем",
-          "ui.heroDesc": "Готовое к печати на листах A4 руководство по браузерной платформе моделирования электрических, водородных и тепловых сетей: 14 глав, 52 скриншота и 5 пошаговых практикумов.",
+          "ui.heroDesc": "Полное готовое к печати на A4 пошаговое руководство по всем кнопкам, контекстным меню, диалоговым окнам, редактору символов, топологии, экспорту E/CIM и открытым API.",
           "ui.clickZoom": "Увеличить",
           "ui.closeZoom": "Закрыть (Esc)"
         }
@@ -1369,7 +1531,6 @@ export function renderManualHtmlDocument({
         });
       }
 
-      // 离线单文件模式下同样支持一键另存 HTML 或调用浏览器 A4 打印导出 PDF
       if (isStandalone) {
         var btnHtml = document.getElementById("btn-download-html");
         var btnPdf = document.getElementById("btn-download-pdf");
@@ -1394,7 +1555,6 @@ export function renderManualHtmlDocument({
         }
       }
 
-      // 全文即时搜索过滤（搜索非空时隐藏封面与纸质目录，直接展示命中章节页）
       var searchInput = document.getElementById("manual-search");
       var coverSheet = document.getElementById("manual-cover");
       var printTocSheet = document.getElementById("manual-print-toc");
@@ -1414,7 +1574,6 @@ export function renderManualHtmlDocument({
         });
       }
 
-      // 目录滑动指示器与滚动高亮追踪
       var indicator = document.getElementById("toc-indicator");
       var tocLinks = Array.prototype.slice.call(document.querySelectorAll(".toc-link, .toc-sublink"));
       function setActiveTocLink(link) {
@@ -1449,7 +1608,6 @@ export function renderManualHtmlDocument({
         });
       }
 
-      // 图片放大灯箱
       var lightbox = document.getElementById("lightbox");
       var lightboxImg = document.getElementById("lightbox-img");
       var lightboxCaption = document.getElementById("lightbox-caption");

@@ -11,6 +11,7 @@
     "dev:frontend": "vite --host 127.0.0.1 --config vite.config.ts",
     "server": "node server/server.mjs",
     "backend": "node server/server.mjs",
+    "mcp:stdio": "node server/mcp/stdio.mjs",
     "build": "tsc -b && vite build --config vite.config.ts",
     "purge:derived": "node scripts/purge-derived-scheme-files.mjs",
     "build:manual": "node scripts/generate-user-manual.mjs",

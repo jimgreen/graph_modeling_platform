@@ -831,3 +831,369 @@ export function createProgrammaticSwitchModel(__appScope: Record<string, any>) {
     };
   };
 }
+
+// ───────────────────── 画布连线 / 删线 / 解组 / 撤销重做 / 自动整理（MCP / 控制台） ─────────────────────
+
+interface CodedError extends Error {
+  code?: string;
+}
+
+function createCodedError(code: string, message: string): CodedError {
+  const err: CodedError = new Error(message);
+  err.code = code;
+  return err;
+}
+
+interface TerminalLike {
+  id: string;
+}
+
+interface NodeLike {
+  id: string;
+  name?: string;
+  kind?: string;
+  terminals?: TerminalLike[];
+}
+
+interface EdgeLike {
+  id: string;
+  sourceId: string;
+  targetId: string;
+  sourceTerminalId?: string;
+  targetTerminalId?: string;
+}
+
+/**
+ * 解析节点端子 ID：省略时若节点恰有 1 个端子则自动选中；母线节点支持动态挂接端子（缺省取首个或 "t1"）；
+ * 多端子普通设备未指定时明确列出可用端子 ID 供调用方修正。
+ */
+function resolveProgrammaticTerminalId(
+  node: NodeLike,
+  requestedTerminalId: string | undefined,
+  roleLabel: string,
+  isBus = false
+): string {
+  const terminals = Array.isArray(node.terminals) ? node.terminals : [];
+  const trimmed = typeof requestedTerminalId === "string" ? requestedTerminalId.trim() : "";
+  if (isBus) {
+    if (trimmed) return trimmed;
+    return terminals[0]?.id || "t1";
+  }
+  if (terminals.length === 0) {
+    throw createCodedError("bad-request", `${roleLabel}图元 ${node.id} 没有可连接的端子。`);
+  }
+  if (trimmed) {
+    const matched = terminals.find((item) => item?.id === trimmed);
+    if (!matched) {
+      const available = terminals.map((item) => item?.id).filter(Boolean).join("、");
+      throw createCodedError(
+        "bad-request",
+        `${roleLabel}图元 ${node.id} 不存在端子 ${trimmed}。可用端子：${available}`
+      );
+    }
+    return matched.id;
+  }
+  if (terminals.length === 1) {
+    return terminals[0].id;
+  }
+  const available = terminals.map((item) => item?.id).filter(Boolean).join("、");
+  throw createCodedError(
+    "bad-request",
+    `${roleLabel}图元 ${node.id} 有多个端子，请显式指定端子 ID（可用：${available}）。`
+  );
+}
+
+/**
+ * 在画布上连接两个图元的指定端子：复用 canConnectTerminals + commitNewConnectionEdge（含电压继承与正交路由校验）。
+ */
+export function createProgrammaticConnectDevices(__appScope: Record<string, unknown>) {
+  return (params: {
+    sourceId: string;
+    targetId: string;
+    sourceTerminalId?: string;
+    targetTerminalId?: string;
+  }) => {
+    const nodes = (Array.isArray(__appScope.nodes) ? __appScope.nodes : []) as NodeLike[];
+    const canConnectTerminals = __appScope.canConnectTerminals as
+      | ((s: NodeLike, st: string, t: NodeLike, tt: string) => boolean)
+      | undefined;
+    const commitNewConnectionEdge = __appScope.commitNewConnectionEdge as
+      | ((edge: Record<string, unknown>, sourceName: string, targetName: string) => boolean)
+      | undefined;
+    const isBusNode = __appScope.isBusNode as ((node: NodeLike) => boolean) | undefined;
+    const getTerminalPoint = __appScope.getTerminalPoint as
+      | ((node: NodeLike, terminalId: string) => { x: number; y: number } | undefined)
+      | undefined;
+    const busAnchorFromPoint = __appScope.busAnchorFromPoint as
+      | ((node: NodeLike, point: { x: number; y: number } | undefined) => { x: number; y: number } | undefined)
+      | undefined;
+
+    const sourceId = typeof params?.sourceId === "string" ? params.sourceId.trim() : "";
+    const targetId = typeof params?.targetId === "string" ? params.targetId.trim() : "";
+    if (!sourceId || !targetId) {
+      throw createCodedError("bad-request", "sourceId 与 targetId 均为必填项。");
+    }
+    if (sourceId === targetId) {
+      throw createCodedError("bad-request", "不能将图元连接到自身。");
+    }
+    const sourceNode = nodes.find((item) => item.id === sourceId);
+    if (!sourceNode) {
+      throw createCodedError("not-found", `源图元 ${sourceId} 不存在。`);
+    }
+    const targetNode = nodes.find((item) => item.id === targetId);
+    if (!targetNode) {
+      throw createCodedError("not-found", `目标图元 ${targetId} 不存在。`);
+    }
+    const sourceIsBus = typeof isBusNode === "function" && isBusNode(sourceNode);
+    const targetIsBus = typeof isBusNode === "function" && isBusNode(targetNode);
+    const sourceTerminalId = resolveProgrammaticTerminalId(sourceNode, params.sourceTerminalId, "源", sourceIsBus);
+    const targetTerminalId = resolveProgrammaticTerminalId(targetNode, params.targetTerminalId, "目标", targetIsBus);
+
+    if (typeof canConnectTerminals === "function" && !canConnectTerminals(sourceNode, sourceTerminalId, targetNode, targetTerminalId)) {
+      throw createCodedError(
+        "control-failed",
+        `图元 ${sourceId}(${sourceTerminalId}) 与 ${targetId}(${targetTerminalId}) 的端子类型或连接规则不兼容。`
+      );
+    }
+    if (typeof commitNewConnectionEdge !== "function") {
+      throw createCodedError("internal", "前端画布连线提交器未初始化。");
+    }
+
+    const randomSource = typeof __appScope.randomSource === "function"
+      ? (__appScope.randomSource as () => number)
+      : Math.random;
+    const edgeId = `edge-${Date.now()}-${randomSource().toString(36).slice(2, 6)}`;
+    const sourcePoint = typeof isBusNode === "function" && isBusNode(sourceNode)
+      ? busAnchorFromPoint?.(sourceNode, getTerminalPoint?.(sourceNode, sourceTerminalId))
+      : undefined;
+    const targetPoint = typeof isBusNode === "function" && isBusNode(targetNode)
+      ? busAnchorFromPoint?.(targetNode, getTerminalPoint?.(targetNode, targetTerminalId))
+      : undefined;
+
+    const newEdge = {
+      id: edgeId,
+      sourceId,
+      targetId,
+      sourceTerminalId,
+      targetTerminalId,
+      ...(sourcePoint ? { sourcePoint } : {}),
+      ...(targetPoint ? { targetPoint } : {})
+    };
+    const committed = commitNewConnectionEdge(
+      newEdge,
+      String(sourceNode.name ?? sourceId),
+      String(targetNode.name ?? targetId)
+    );
+    if (!committed) {
+      throw createCodedError("control-failed", "连线提交被画布连接规则或正交路由校验拒绝。");
+    }
+    return {
+      edgeId,
+      sourceId,
+      sourceTerminalId,
+      targetId,
+      targetTerminalId
+    };
+  };
+}
+
+/**
+ * 删除画布上指定 ID（或当前选中）的连接线：压 undo 栈、清脏路由与组引用。
+ */
+export function createProgrammaticDisconnectEdges(__appScope: Record<string, unknown>) {
+  return (ids?: string[]) => {
+    const nodes = (Array.isArray(__appScope.nodes) ? __appScope.nodes : []) as NodeLike[];
+    const edges = (Array.isArray(__appScope.edges) ? __appScope.edges : []) as EdgeLike[];
+    const groups = (Array.isArray(__appScope.groups) ? __appScope.groups : []) as unknown[];
+    const activeSelectedEdgeIds = (Array.isArray(__appScope.activeSelectedEdgeIds)
+      ? __appScope.activeSelectedEdgeIds
+      : []) as string[];
+
+    if (ids !== undefined && !Array.isArray(ids)) {
+      throw createCodedError("bad-request", "ids 须为边 ID 字符串数组。");
+    }
+    const requestedIds = ids ?? activeSelectedEdgeIds;
+    const existingSet = new Set(edges.map((edge) => edge.id));
+    const targetIds = [...new Set(requestedIds.filter((id) => existingSet.has(id)))];
+    if (targetIds.length === 0) {
+      throw createCodedError("control-failed", "未找到可删除的连接线（请传入有效边 ID 或先选中连接线）。");
+    }
+    const deleteSet = new Set(targetIds);
+    const deletedEdges = edges.filter((edge) => deleteSet.has(edge.id));
+    const nextEdges = edges.filter((edge) => !deleteSet.has(edge.id));
+
+    const pushUndoSnapshot = __appScope.pushUndoSnapshot as
+      | ((a?: boolean, b?: boolean, c?: unknown, label?: string) => void)
+      | undefined;
+    const markRouteEdgesDirty = __appScope.markRouteEdgesDirty as ((edgeIds: string[]) => void) | undefined;
+    const markStoredRouteEdgesDirty = __appScope.markStoredRouteEdgesDirty as ((edgeIds: string[]) => void) | undefined;
+    const markBusTerminalSyncDirtyForEdges = __appScope.markBusTerminalSyncDirtyForEdges as
+      | ((edgeList: EdgeLike[]) => void)
+      | undefined;
+    const setEdges = __appScope.setEdges as ((next: EdgeLike[]) => void) | undefined;
+    const setGraphArrays = __appScope.setGraphArrays as ((nextNodes: NodeLike[], nextEdgeList: EdgeLike[]) => void) | undefined;
+    const setGroups = __appScope.setGroups as ((nextGroups: unknown[]) => void) | undefined;
+    const normalizeModelGroups = __appScope.normalizeModelGroups as
+      | ((g: unknown[], n: NodeLike[], e: EdgeLike[]) => unknown[])
+      | undefined;
+    const setSelectedEdgeId = __appScope.setSelectedEdgeId as ((id: string) => void) | undefined;
+    const setSelectedEdgeIds = __appScope.setSelectedEdgeIds as ((edgeIds: string[]) => void) | undefined;
+
+    pushUndoSnapshot?.(true, false, undefined, "删除联络线");
+    markRouteEdgesDirty?.(targetIds);
+    markStoredRouteEdgesDirty?.(targetIds);
+    markBusTerminalSyncDirtyForEdges?.(deletedEdges);
+    if (typeof setGraphArrays === "function") {
+      setGraphArrays(nodes, nextEdges);
+    } else {
+      setEdges?.(nextEdges);
+    }
+    if (typeof setGroups === "function" && typeof normalizeModelGroups === "function") {
+      setGroups(normalizeModelGroups(removeGraphicsFromGroups(groups as never, [], deleteSet), nodes, nextEdges));
+    }
+    setSelectedEdgeId?.("");
+    setSelectedEdgeIds?.([]);
+    return { deletedEdgeIds: targetIds };
+  };
+}
+
+/**
+ * 解散当前选中图元/连线所属的组合（复用 dissolveSelectedCanvasGroups，压 undo 栈）。
+ */
+export function createProgrammaticUngroupSelected(__appScope: Record<string, unknown>) {
+  return () => {
+    const activeSelectedNodeIds = (Array.isArray(__appScope.activeSelectedNodeIds)
+      ? __appScope.activeSelectedNodeIds
+      : []) as string[];
+    const activeSelectedEdgeIds = (Array.isArray(__appScope.activeSelectedEdgeIds)
+      ? __appScope.activeSelectedEdgeIds
+      : []) as string[];
+    const groups = (Array.isArray(__appScope.groups) ? __appScope.groups : []) as unknown[];
+    const nodes = (Array.isArray(__appScope.nodes) ? __appScope.nodes : []) as NodeLike[];
+    const edges = (Array.isArray(__appScope.edges) ? __appScope.edges : []) as EdgeLike[];
+    const dissolveSelectedCanvasGroups = __appScope.dissolveSelectedCanvasGroups as
+      | ((g: unknown[], nodeIds: string[], edgeIds: string[]) => { groups: unknown[]; removedGroupIds: string[] })
+      | undefined;
+    const normalizeModelGroups = __appScope.normalizeModelGroups as
+      | ((g: unknown[], n: NodeLike[], e: EdgeLike[]) => unknown[])
+      | undefined;
+    const pushUndoSnapshot = __appScope.pushUndoSnapshot as
+      | ((a?: boolean, b?: boolean, c?: unknown, label?: string) => void)
+      | undefined;
+    const setGroups = __appScope.setGroups as ((nextGroups: unknown[]) => void) | undefined;
+
+    if (typeof dissolveSelectedCanvasGroups !== "function") {
+      throw createCodedError("internal", "前端解组处理器未初始化。");
+    }
+    const result = dissolveSelectedCanvasGroups(groups, activeSelectedNodeIds, activeSelectedEdgeIds);
+    if (!Array.isArray(result.removedGroupIds) || result.removedGroupIds.length === 0) {
+      throw createCodedError("control-failed", "当前选中对象不属于任何可解散的组合。");
+    }
+    pushUndoSnapshot?.(true, false, undefined, "取消组合");
+    const nextGroups = typeof normalizeModelGroups === "function"
+      ? normalizeModelGroups(result.groups, nodes, edges)
+      : result.groups;
+    setGroups?.(nextGroups);
+    return { removedGroupIds: result.removedGroupIds };
+  };
+}
+
+/**
+ * 撤销画布上一步操作（复用 undoLastOperation）。
+ */
+export function createProgrammaticUndo(__appScope: Record<string, unknown>) {
+  return () => {
+    const undoStackRef = __appScope.undoStackRef as { current?: unknown[] } | undefined;
+    const redoStackRef = __appScope.redoStackRef as { current?: unknown[] } | undefined;
+    const undoStack = Array.isArray(undoStackRef?.current)
+      ? undoStackRef.current
+      : Array.isArray(__appScope.undoStack)
+        ? (__appScope.undoStack as unknown[])
+        : [];
+    const undoLastOperation = __appScope.undoLastOperation as (() => void) | undefined;
+    if (undoStack.length === 0 || typeof undoLastOperation !== "function") {
+      return {
+        performed: false,
+        remainingUndoCount: undoStack.length,
+        remainingRedoCount: Array.isArray(redoStackRef?.current) ? redoStackRef.current.length : 0
+      };
+    }
+    undoLastOperation();
+    return {
+      performed: true,
+      remainingUndoCount: Array.isArray(undoStackRef?.current)
+        ? undoStackRef.current.length
+        : Math.max(0, undoStack.length - 1),
+      remainingRedoCount: Array.isArray(redoStackRef?.current) ? redoStackRef.current.length : 1
+    };
+  };
+}
+
+/**
+ * 重做画布上一步已撤销操作（复用 redoLastOperation）。
+ */
+export function createProgrammaticRedo(__appScope: Record<string, unknown>) {
+  return () => {
+    const undoStackRef = __appScope.undoStackRef as { current?: unknown[] } | undefined;
+    const redoStackRef = __appScope.redoStackRef as { current?: unknown[] } | undefined;
+    const redoStack = Array.isArray(redoStackRef?.current)
+      ? redoStackRef.current
+      : Array.isArray(__appScope.redoStack)
+        ? (__appScope.redoStack as unknown[])
+        : [];
+    const redoLastOperation = __appScope.redoLastOperation as (() => void) | undefined;
+    if (redoStack.length === 0 || typeof redoLastOperation !== "function") {
+      return {
+        performed: false,
+        remainingUndoCount: Array.isArray(undoStackRef?.current) ? undoStackRef.current.length : 0,
+        remainingRedoCount: redoStack.length
+      };
+    }
+    redoLastOperation();
+    return {
+      performed: true,
+      remainingUndoCount: Array.isArray(undoStackRef?.current) ? undoStackRef.current.length : 1,
+      remainingRedoCount: Array.isArray(redoStackRef?.current)
+        ? redoStackRef.current.length
+        : Math.max(0, redoStack.length - 1)
+    };
+  };
+}
+
+/**
+ * 整理画布图形或连接线：autoAlign（自动对齐）、autoSpread（自动散开）、redrawRoutes（重绘连接线）。
+ */
+export function createProgrammaticArrangeCanvas(__appScope: Record<string, unknown>) {
+  return async (params: { action: string; scope?: string }) => {
+    const action = typeof params?.action === "string" ? params.action.trim() : "";
+    if (!["autoAlign", "autoSpread", "redrawRoutes"].includes(action)) {
+      throw createCodedError("bad-request", "action 须为 autoAlign、autoSpread 或 redrawRoutes。");
+    }
+    if (action === "autoAlign") {
+      const fn = __appScope.autoAlignCanvasGraphics as (() => unknown) | undefined;
+      if (typeof fn !== "function") {
+        throw createCodedError("internal", "前端自动对齐处理器未初始化。");
+      }
+      await fn();
+      return { action, performed: true };
+    }
+    if (action === "autoSpread") {
+      const fn = __appScope.autoSpreadCanvasGraphics as (() => unknown) | undefined;
+      if (typeof fn !== "function") {
+        throw createCodedError("internal", "前端自动散开处理器未初始化。");
+      }
+      await fn();
+      return { action, performed: true };
+    }
+    const scope = typeof params?.scope === "string" && params.scope.trim() ? params.scope.trim() : "all";
+    if (!["selected", "viewport", "all"].includes(scope)) {
+      throw createCodedError("bad-request", "redrawRoutes 的 scope 须为 selected、viewport 或 all。");
+    }
+    const fn = __appScope.redrawConnectionRoutes as ((redrawScope: string) => unknown) | undefined;
+    if (typeof fn !== "function") {
+      throw createCodedError("internal", "前端连接线重绘处理器未初始化。");
+    }
+    await fn(scope);
+    return { action, scope, performed: true };
+  };
+}

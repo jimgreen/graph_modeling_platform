@@ -401,6 +401,105 @@ export async function handleControlModelSwitch({ request, url, response }, ctx) 
   await relayCommand(response, ctx.sendCommandToClient(readClientId(url), "control.model.switch", params));
 }
 
+// /webgrp/v1/control/edge/connect —— 在画布上连接两个图元的端子
+// body: { sourceId, targetId, sourceTerminalId?, targetTerminalId? } → 回执 { edgeId, sourceId, sourceTerminalId, targetId, targetTerminalId }
+export async function handleControlEdgeConnect({ request, url, response }, ctx) {
+  let payload;
+  try {
+    payload = await readJsonBody(request);
+  } catch (error) {
+    if (sendV1PayloadTooLarge(response, error)) return;
+    sendV1Error(response, "bad-request", "请求体须为合法 JSON。");
+    return;
+  }
+  const sourceId = typeof payload?.sourceId === "string" ? payload.sourceId.trim() : "";
+  const targetId = typeof payload?.targetId === "string" ? payload.targetId.trim() : "";
+  if (!sourceId || !targetId) {
+    sendV1Error(response, "bad-request", "sourceId 与 targetId 均为必填项。");
+    return;
+  }
+  if (sourceId === targetId) {
+    sendV1Error(response, "bad-request", "不能将图元连接到自身。");
+    return;
+  }
+  const params = { sourceId, targetId };
+  if (typeof payload?.sourceTerminalId === "string" && payload.sourceTerminalId.trim()) {
+    params.sourceTerminalId = payload.sourceTerminalId.trim();
+  }
+  if (typeof payload?.targetTerminalId === "string" && payload.targetTerminalId.trim()) {
+    params.targetTerminalId = payload.targetTerminalId.trim();
+  }
+  await relayCommand(response, ctx.sendCommandToClient(readClientId(url), "control.edge.connect", params));
+}
+
+// /webgrp/v1/control/edge/disconnect —— 删除画布上指定（或当前选中）的连接线
+// body: { ids?: string[] } → 回执 { deletedEdgeIds }
+export async function handleControlEdgeDisconnect({ request, url, response }, ctx) {
+  let payload;
+  try {
+    payload = await readJsonBody(request);
+  } catch (error) {
+    if (sendV1PayloadTooLarge(response, error)) return;
+    sendV1Error(response, "bad-request", "请求体须为合法 JSON。");
+    return;
+  }
+  const params = {};
+  if (payload?.ids !== undefined) {
+    if (!Array.isArray(payload.ids)) {
+      sendV1Error(response, "bad-request", "ids 须为字符串数组。");
+      return;
+    }
+    params.ids = payload.ids;
+  }
+  await relayCommand(response, ctx.sendCommandToClient(readClientId(url), "control.edge.disconnect", params));
+}
+
+// /webgrp/v1/control/devices/ungroup —— 解散当前选中图元/连线所属的组合
+// 无 body → 回执 { removedGroupIds }
+export async function handleControlDevicesUngroup({ url, response }, ctx) {
+  await relayCommand(response, ctx.sendCommandToClient(readClientId(url), "control.devices.ungroup", {}));
+}
+
+// /webgrp/v1/control/history/undo —— 撤销画布上一步操作
+// 无 body → 回执 { performed, remainingUndoCount, remainingRedoCount }
+export async function handleControlHistoryUndo({ url, response }, ctx) {
+  await relayCommand(response, ctx.sendCommandToClient(readClientId(url), "control.history.undo", {}));
+}
+
+// /webgrp/v1/control/history/redo —— 重做画布上一步操作
+// 无 body → 回执 { performed, remainingUndoCount, remainingRedoCount }
+export async function handleControlHistoryRedo({ url, response }, ctx) {
+  await relayCommand(response, ctx.sendCommandToClient(readClientId(url), "control.history.redo", {}));
+}
+
+// /webgrp/v1/control/canvas/arrange —— 整理画布图形与连线（autoAlign / autoSpread / redrawRoutes）
+// body: { action, scope? } → 回执 { action, scope?, performed }
+export async function handleControlCanvasArrange({ request, url, response }, ctx) {
+  let payload;
+  try {
+    payload = await readJsonBody(request);
+  } catch (error) {
+    if (sendV1PayloadTooLarge(response, error)) return;
+    sendV1Error(response, "bad-request", "请求体须为合法 JSON。");
+    return;
+  }
+  const action = typeof payload?.action === "string" ? payload.action.trim() : "";
+  if (!["autoAlign", "autoSpread", "redrawRoutes"].includes(action)) {
+    sendV1Error(response, "bad-request", "action 须为 autoAlign、autoSpread 或 redrawRoutes。");
+    return;
+  }
+  const params = { action };
+  if (payload?.scope !== undefined) {
+    const scope = typeof payload.scope === "string" ? payload.scope.trim() : "";
+    if (!["selected", "viewport", "all"].includes(scope)) {
+      sendV1Error(response, "bad-request", "scope 须为 selected、viewport 或 all。");
+      return;
+    }
+    params.scope = scope;
+  }
+  await relayCommand(response, ctx.sendCommandToClient(readClientId(url), "control.canvas.arrange", params));
+}
+
 import { apiPattern } from "./config.mjs";
 // 构造 v1 控制台路由表。ctx = { sendCommandToClient }
 // handle 签名：({ request, response, url, match, spaceId }, ctx) => Promise<void>
@@ -435,6 +534,12 @@ export function createV1ControlRoutes(ctx) {
     { method: "POST", pattern: apiPattern("/v1/control/e-device-definition/export", "/?$"), handle: wrap(handleControlExportEDeviceDefinition) },
     { method: "POST", pattern: apiPattern("/v1/control/e-device-definition/import", "/?$"), handle: wrap(handleControlImportEDeviceDefinition) },
     { method: "POST", pattern: apiPattern("/v1/control/space/switch", "/?$"), handle: wrap(handleControlSpaceSwitch) },
-    { method: "POST", pattern: apiPattern("/v1/control/model/switch", "/?$"), handle: wrap(handleControlModelSwitch) }
+    { method: "POST", pattern: apiPattern("/v1/control/model/switch", "/?$"), handle: wrap(handleControlModelSwitch) },
+    { method: "POST", pattern: apiPattern("/v1/control/edge/connect", "/?$"), handle: wrap(handleControlEdgeConnect) },
+    { method: "POST", pattern: apiPattern("/v1/control/edge/disconnect", "/?$"), handle: wrap(handleControlEdgeDisconnect) },
+    { method: "POST", pattern: apiPattern("/v1/control/devices/ungroup", "/?$"), handle: wrap(handleControlDevicesUngroup) },
+    { method: "POST", pattern: apiPattern("/v1/control/history/undo", "/?$"), handle: wrap(handleControlHistoryUndo) },
+    { method: "POST", pattern: apiPattern("/v1/control/history/redo", "/?$"), handle: wrap(handleControlHistoryRedo) },
+    { method: "POST", pattern: apiPattern("/v1/control/canvas/arrange", "/?$"), handle: wrap(handleControlCanvasArrange) }
   ];
 }

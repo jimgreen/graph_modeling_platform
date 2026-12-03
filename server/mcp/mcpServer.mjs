@@ -19,45 +19,47 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
 import { createMcpToolRegistry } from "./tools.mjs";
+import { registerMcpResources } from "./resources.mjs";
 
 const SERVER_INFO = {
   name: "graph-modeling-platform",
-  version: "0.1.0"
+  version: "0.2.0"
 };
 
 const SERVER_INSTRUCTIONS = [
-  "电力能源系统图上建模平台的 MCP 服务。",
+  "电力能源系统图上建模平台的统一 MCP 服务（支持 Streamable HTTP：POST /mcp、/api/mcp、/webgrp/mcp；支持 Tools 与只读 Resources）。",
   "",
-  "读操作：列方案、读模型 JSON、导出 SVG/E 文件/CIM XML、取图元库、取前端运行时态、读页面 DOM 结构。",
-  "写操作：改前端当前打开的模型（新增/删除图元、改属性、组合、保存、存模板）；切换工作空间；切换当前打开的模型。",
+  "能力分区与安全标识：",
+  "- [只读]：工作空间/方案/模型/图元库/全局线路/配色与量测与界面配置查询，单模型与批量全网导出（JSON/SVG/CIM/E/ZIP），前端在线态与 DOM 抓取。",
+  "- [写操作]：离线新建或保存方案/模型（无需前端在线）、新建/重命名工作空间、更新配置与全局线路参数。",
+  "- [控机/在线画布]：操控在线浏览器画布（新增图元、连线、改属性、选中、组合/解组、撤销/重做、自动对齐/散开/重绘连线、保存、切空间/模型）。",
+  "- [高危/破坏性] / [高危/控机]：永久删除空间/方案/模型/图元/连线、修复拓扑写盘或清空联调记录，调用前请确认目标。",
   "",
-  "三条硬约束：",
-  "1. 写操作与运行时态读取**需要前端页面在线**（浏览器打开本平台并保持页面不关）。",
-  "   没有在线会话时先调 gmp_list_runtime_clients 确认。",
-  "2. 写操作只改**前端内存中的当前状态**，不自动落盘 —— 改完要另调 gmp_save_model 才写盘。",
-  "3. gmp_switch_space 是**异步生效**的：它让前端重载页面以切换空间，重载期间 WS 断开数秒，",
-  "   回执 scheduled=true 只表示已排期。等 gmp_list_runtime_clients 重新看到会话后再继续调用其它工具。",
-  "   gmp_switch_space / gmp_switch_model 都要求当前无未保存修改，否则先调 gmp_save_model。",
+  "四条关键约束：",
+  "1. gmp_space_* / gmp_batch_* / gmp_offline_* / gmp_global_line_* / gmp_config_* / gmp_symbol_* / gmp_receive_* 均直接操作后端，**无需前端页面在线**。",
+  "2. gmp_canvas_* 与运行时态工具（gmp_get_runtime_*、gmp_add_device 等）**需要前端页面在线**；多页面在线时须传地址栏 ?token= 作为 token 参数（先调 gmp_list_runtime_clients 查看）。",
+  "3. 在线画布写操作默认只改前端内存，改完须另调 gmp_save_model 落盘；若只需离线改磁盘模型，可直接使用 gmp_offline_save_model。",
+  "4. gmp_switch_space 是异步重载生效，且 gmp_switch_space / gmp_switch_model 均要求当前画布无未保存修改。",
   "",
-  "方案路径 schemePath 是**字符串数组**（如 [\"方案A\",\"子方案\"]），不是 URL 编码串。",
-  "先用 gmp_list_schemes 看层级，再用 gmp_list_scheme_models 看某方案下的模型名（gmp_switch_model 可直接用这两个值）。"
+  "方案路径 schemePath 为字符串数组（如 [\"方案A\",\"子方案\"]），禁止手工 URL 编码。常用只读视图也可直接经 resources/read 读取（如 gmp://spaces、gmp://schemes、gmp://library）。"
 ].join("\n");
 
 /**
- * 构造一个已注册全部工具的 McpServer。
+ * 构造一个已注册全部工具与资源的 McpServer。
  *
  * @param {object} options
  * @param {string} options.spaceId 当前空间 ID（派发层注入）
  * @param {object} options.paths 当前空间的路径集合（派发层注入）
  * @param {object} options.runtimeWs 运行时态 WS 桥（fetchFromClient / sendCommandToClient / listClients）
+ * @param {object} [options.services] 后端管理面服务原语（工作空间、界面定制、模型变更通知等）
  * @returns {McpServer}
  */
-export function createMcpServer({ spaceId, paths, runtimeWs } = {}) {
+export function createMcpServer({ spaceId, paths, runtimeWs, services } = {}) {
   const server = new McpServer(SERVER_INFO, {
     instructions: SERVER_INSTRUCTIONS
   });
 
-  const tools = createMcpToolRegistry({ spaceId, paths, runtimeWs });
+  const tools = createMcpToolRegistry({ spaceId, paths, runtimeWs, services });
   for (const tool of tools) {
     server.registerTool(
       tool.name,
@@ -72,6 +74,8 @@ export function createMcpServer({ spaceId, paths, runtimeWs } = {}) {
       async (args) => tool.handler(args ?? {})
     );
   }
+
+  registerMcpResources(server, { spaceId, paths, runtimeWs, services });
 
   return server;
 }

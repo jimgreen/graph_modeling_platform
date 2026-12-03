@@ -2122,6 +2122,12 @@ useEffect(() => {
       // 切空间最后会 location.reload()，工厂内部用 setTimeout 推迟，好让本函数的回执先发出去。
       "control.space.switch": (p) => scope.programmaticSwitchSpace?.(p.spaceId),
       "control.model.switch": (p) => scope.programmaticSwitchModel?.(p),
+      "control.edge.connect": (p) => scope.programmaticConnectDevices?.(p),
+      "control.edge.disconnect": (p) => scope.programmaticDisconnectEdges?.(p.ids),
+      "control.devices.ungroup": () => scope.programmaticUngroupSelected?.(),
+      "control.history.undo": () => scope.programmaticUndo?.(),
+      "control.history.redo": () => scope.programmaticRedo?.(),
+      "control.canvas.arrange": (p) => scope.programmaticArrangeCanvas?.(p),
       "topology.check": () => scope.programmaticTopologyOperation?.("check"),
       "topology.repair": () => scope.programmaticTopologyOperation?.("repair")
     };
