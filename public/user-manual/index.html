@@ -589,10 +589,56 @@
       flex-shrink: 0;
     }
 
+    .handson-body {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
     .handson-text {
       flex: 1;
       min-width: 0;
       text-align: justify;
+    }
+
+    .handson-step-with-img {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    .handson-step-figure {
+      width: 100%;
+      max-width: 100%;
+      box-sizing: border-box;
+      margin: 2px 0 4px;
+      padding: 6px;
+      border-radius: 6px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color, #e2e8f0);
+      overflow: hidden;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    .handson-step-figure img {
+      display: block;
+      max-width: 100%;
+      width: auto;
+      height: auto;
+      max-height: 68mm;
+      object-fit: contain;
+      margin: 0 auto;
+      background: #ffffff;
+    }
+
+    .handson-step-figure figcaption {
+      margin-top: 4px;
+      font-size: 8.4pt;
+      color: var(--text-muted);
+      line-height: 1.4;
+      text-align: center;
     }
 
     /* 实战避坑提示框 */
@@ -632,8 +678,11 @@
       font-size: inherit;
     }
 
-    /* 截图框：适配 A4 版心宽度与防跨页高度上限 */
+    /* 截图框：严格防超宽，适配 A4 版心宽度与防跨页高度上限 */
     .manual-figure {
+      width: 100%;
+      max-width: 100%;
+      box-sizing: border-box;
       margin: 10px 0 14px;
       border: var(--border);
       border-radius: 6px;
@@ -645,6 +694,10 @@
 
     .manual-img-frame {
       position: relative;
+      width: 100%;
+      max-width: 100%;
+      box-sizing: border-box;
+      overflow: hidden;
       cursor: zoom-in;
       display: flex;
       justify-content: center;
@@ -996,8 +1049,9 @@
       }
 
       .manual-figure,
+      .handson-step-figure,
+      .handson-step-with-img,
       .tutorial-step-card,
-      .handson-box,
       .manual-note,
       .manual-codeblock,
       .manual-table tr {
@@ -1005,15 +1059,36 @@
         page-break-inside: avoid !important;
       }
 
+      .manual-subsection,
+      .handson-box,
+      .handson-list li,
+      .handson-body,
+      .manual-figure,
+      .handson-step-figure,
+      .manual-img-frame {
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+        min-width: 0 !important;
+        overflow: hidden !important;
+      }
+
       .manual-img-frame img {
-        max-height: 82mm !important;
+        max-height: 78mm !important;
         max-width: 100% !important;
         width: auto !important;
+        height: auto !important;
+        object-fit: contain !important;
         margin: 0 auto !important;
+      }
+
+      .handson-step-figure .manual-img-frame img {
+        max-height: 62mm !important;
+        max-width: 100% !important;
       }
 
       .step-figure .manual-img-frame img {
         max-height: 68mm !important;
+        max-width: 100% !important;
       }
     }
   </style>
@@ -1168,7 +1243,7 @@
         <div class="cover-center">
           <span class="cover-eyebrow" data-i18n="ui.heroBadge">零基础手把手实操手册 · A4 标准图文印刷版</span>
           <h1 class="cover-title" data-i18n="ui.heroTitle">电力能源系统图上建模平台<br/>软件使用说明书</h1>
-          <p class="cover-subtitle">全平台 18 章逐按钮拆解 · 78 幅真实界面截图 · 7 套共 38 步实战教学</p>
+          <p class="cover-subtitle">全平台 18 章逐按钮拆解 · 100 幅真实界面截图 · 7 套共 38 步实战教学</p>
           <p class="cover-desc" data-i18n="ui.heroDesc">面向电网规划设计、调度自动化与电-直-氢-热综合能源仿真的浏览器端图形化拓扑建模平台手把手指南。对顶栏全部按钮、全部右键菜单、弹窗每个字段、多空间隔离、分类图标库、自定义元件多状态绘制、正交布线、背景页叠加、静态跳转按钮、电压基值批量设置、交流容器、跨站全局线路、量测查重、E 格式/CIM 导出发送、REST/WS/全量 MCP 服务及内置 DeepSeek + Agent Harness AI 建模助手均给出分步操作细则。</p>
         </div>
         <table class="cover-specs-table" aria-label="手册基本信息">
@@ -1179,7 +1254,7 @@
             </tr>
             <tr>
               <th>手册规模</th>
-              <td>共 18 章详细功能教程 + 7 套实战案例（合计 38 步手把手教学，配 78 幅实操截图）</td>
+              <td>共 18 章详细功能教程 + 7 套实战案例（合计 38 步手把手教学，配 100 幅实操截图）</td>
             </tr>
             <tr>
               <th>排版与打印规格</th>
@@ -1784,6 +1859,15 @@
       </section>
     
 
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/63-ch1-painpoint-topology-binding.png" data-lightbox-caption="图 1-1 图模一体实景：在画布选中「#1主变 50MVA」后，右侧即刻联动展示电气参数与实时量测，彻底告别“先画图、再填表”两张皮">
+          <img src="./screenshots/63-ch1-painpoint-topology-binding.png" alt="图 1-1 图模一体实景：在画布选中「#1主变 50MVA」后，右侧即刻联动展示电气参数与实时量测，彻底告别“先画图、再填表”两张皮" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 1-1 图模一体实景：在画布选中「#1主变 50MVA」后，右侧即刻联动展示电气参数与实时量测，彻底告别“先画图、再填表”两张皮</figcaption>
+      </figure>
+    
+
       <section class="manual-subsection">
         <h3>1.2 设计目的：让“画出来的接线图”本身就是可直接计算的数据模型</h3>
         <p>「电力能源系统图上建模平台」的核心设计目标只有一句话：<strong>把绘图过程和建库过程彻底合二为一，做到所画即所算、一次建全</strong>。</p>
@@ -1823,6 +1907,15 @@
         
       </section>
     
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/52-ch1-multi-energy-overview.png" data-lightbox-caption="图 1-3 电-直-氢-热四网耦合综合能源微网实景：交流风光、750V 直流储能、电解制氢母管与园区供热同屏协同建模">
+          <img src="./screenshots/52-ch1-multi-energy-overview.png" alt="图 1-3 电-直-氢-热四网耦合综合能源微网实景：交流风光、750V 直流储能、电解制氢母管与园区供热同屏协同建模" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 1-3 电-直-氢-热四网耦合综合能源微网实景：交流风光、750V 直流储能、电解制氢母管与园区供热同屏协同建模</figcaption>
+      </figure>
+    
     </article>
   
 
@@ -1847,25 +1940,40 @@
             <div class="handson-title">手把手调节左右侧边栏（固定 / 自动隐藏 / 拖拽宽度）</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text"><strong>固定常驻（默认）</strong>：观察左侧栏或右侧栏最顶部的 <strong>图钉图标</strong>，处于高亮按下状态时，面板固定停靠在两侧，适合宽屏台式机对照参数画图。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>固定常驻（默认）</strong>：观察左侧栏或右侧栏最顶部的 <strong>图钉图标</strong>，处于高亮按下状态时，面板固定停靠在两侧，适合宽屏台式机对照参数画图。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>鼠标移开自动收起</strong>：点击图钉旁边的 <strong>斜向指针图标</strong> 切为自动隐藏模式。当鼠标回到中间画布画图时，侧边栏会自动滑出视野腾出画布面积；需要选图元或改属性时，把鼠标移到屏幕最左/最右边缘，面板立即平滑滑出。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>鼠标移开自动收起</strong>：点击图钉旁边的 <strong>斜向指针图标</strong> 切为自动隐藏模式。当鼠标回到中间画布画图时，侧边栏会自动滑出视野腾出画布面积；需要选图元或改属性时，把鼠标移到屏幕最左/最右边缘，面板立即平滑滑出。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text"><strong>彻底隐藏与重开</strong>：点击第三个 <strong>斜杠眼睛图标</strong> 可暂时关闭侧栏；关闭后屏幕左右边缘会留出贴边展开小耳朵，点一下即可恢复。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>彻底隐藏与重开</strong>：点击第三个 <strong>斜杠眼睛图标</strong> 可暂时关闭侧栏；关闭后屏幕左右边缘会留出贴边展开小耳朵，点一下即可恢复。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">4</span>
-                    <div class="handson-text"><strong>自由拉宽面板</strong>：把鼠标移到左侧栏右边缘（或右侧栏左边缘）的分界线上，光标变成左右双向箭头 <code>↔</code> 时按住左键左右拖动，即可调宽面板，看长字段名更舒服（宽度会自动记忆在本机浏览器中）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>自由拉宽面板</strong>：把鼠标移到左侧栏右边缘（或右侧栏左边缘）的分界线上，光标变成左右双向箭头 <code>↔</code> 时按住左键左右拖动，即可调宽面板，看长字段名更舒服（宽度会自动记忆在本机浏览器中）。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">5</span>
-                    <div class="handson-text"><strong>调整底部状态栏高度</strong>：把鼠标移到底部状态栏上沿分界线，按住上下拖动即可拉高日志阅读区。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>调整底部状态栏高度</strong>：把鼠标移到底部状态栏上沿分界线，按住上下拖动即可拉高日志阅读区。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -1875,6 +1983,15 @@
         
         <div class="manual-note"><strong>注意与窍门：</strong>当浏览器窗口宽度缩窄到 <strong>1560px 以下</strong> 时，顶栏中间的功能按钮组会自动收纳进一个 <strong>「工具 ▾」</strong> 下拉菜单，空间四个图标按钮也会收纳进 <strong>「空间操作 ▾」</strong> 菜单；当窗口宽度小于 <strong>1280px</strong> 时，右侧属性面板会自动嵌入到左侧栏页签中，小笔记本分屏也能正常操作全部功能。</div>
       </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/53-ch2-five-zones-sidepanel.png" data-lightbox-caption="图 2-1 工作台五大分区与左右侧边栏「固定 / 自动隐藏 / 隐藏」三态控制及分界线调宽实景">
+          <img src="./screenshots/53-ch2-five-zones-sidepanel.png" alt="图 2-1 工作台五大分区与左右侧边栏「固定 / 自动隐藏 / 隐藏」三态控制及分界线调宽实景" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 2-1 工作台五大分区与左右侧边栏「固定 / 自动隐藏 / 隐藏」三态控制及分界线调宽实景</figcaption>
+      </figure>
     
 
       <section class="manual-subsection">
@@ -1895,6 +2012,15 @@
       </section>
     
 
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/54-ch2-topbar-22-buttons.png" data-lightbox-caption="图 2-2 顶部全局工具栏 22 个按钮按 7 大功能域横向分组特写实景">
+          <img src="./screenshots/54-ch2-topbar-22-buttons.png" alt="图 2-2 顶部全局工具栏 22 个按钮按 7 大功能域横向分组特写实景" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 2-2 顶部全局工具栏 22 个按钮按 7 大功能域横向分组特写实景</figcaption>
+      </figure>
+    
+
       <section class="manual-subsection">
         <h3>2.3 在线阅读、A4 打印与离线下载本软件说明书</h3>
         <p>遇到任何操作记不清时，不用离开工作台去找本地文档，直接看顶栏右侧空间选择器旁边的 <strong>书本图标「软件说明书」</strong> 即可。</p>
@@ -1903,21 +2029,33 @@
             <div class="handson-title">手把手获取与打印软件说明书</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text"><strong>在线分屏查阅</strong>：直接左键单击顶栏 <strong>书本图标</strong>，浏览器会在新标签页打开本说明书（采用标准 210mm A4 书页视图，支持左侧目录一键跳章、顶部搜索框按关键词秒筛章节、点击任意截图弹出高清大图灯箱）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>在线分屏查阅</strong>：直接左键单击顶栏 <strong>书本图标</strong>，浏览器会在新标签页打开本说明书（采用标准 210mm A4 书页视图，支持左侧目录一键跳章、顶部搜索框按关键词秒筛章节、点击任意截图弹出高清大图灯箱）。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>直接用 A4 纸打印</strong>：在打开的说明书网页顶栏点击 <strong>「打印 A4」</strong> 按钮（或按 <code>Ctrl + P</code>），打印预览里会自动隐藏网页顶栏与左侧导航，按标准 A4 纸张输出独立封面页、详细目录页和防截断正文。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>直接用 A4 纸打印</strong>：在打开的说明书网页顶栏点击 <strong>「打印 A4」</strong> 按钮（或按 <code>Ctrl + P</code>），打印预览里会自动隐藏网页顶栏与左侧导航，按标准 A4 纸张输出独立封面页、详细目录页和防截断正文。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text"><strong>下载单文件离线 HTML 版</strong>：把鼠标悬停在主界面顶栏书本图标上，在下拉菜单点击 <strong>「下载 HTML 版（离线单文件）」</strong>。该文件已将全部高清截图编码内嵌在单个 <code>.html</code> 里，发给没有部署服务的同事或拷入离线内网电脑，双击即可完整浏览与打印。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>下载单文件离线 HTML 版</strong>：把鼠标悬停在主界面顶栏书本图标上，在下拉菜单点击 <strong>「下载 HTML 版（离线单文件）」</strong>。该文件已将全部高清截图编码内嵌在单个 <code>.html</code> 里，发给没有部署服务的同事或拷入离线内网电脑，双击即可完整浏览与打印。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">4</span>
-                    <div class="handson-text"><strong>下载标准矢量 PDF 版</strong>：在书本下拉菜单点击 <strong>「下载 PDF 版」</strong>，直接获取带页眉、页脚与 <code>第 X / Y 页</code> 页码的标准 A4 <code>.pdf</code> 文档。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>下载标准矢量 PDF 版</strong>：在书本下拉菜单点击 <strong>「下载 PDF 版」</strong>，直接获取带页眉、页脚与 <code>第 X / Y 页</code> 页码的标准 A4 <code>.pdf</code> 文档。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -2004,21 +2142,33 @@
             <div class="handson-title">日常管理工作空间的四项标准操作</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text"><strong>新建空间</strong>：点击顶栏右侧的空间下拉框（当前显示如『默认生产空间』），滚到下拉列表最底部点击 <strong>「＋ 新建空间…」</strong>；在弹出的小窗口里输入新空间名称（如『2026迎峰度夏比选空间』），点击 <strong>「创建并切换」</strong>，页面会自动刷新并进入全新的空白空间。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>新建空间</strong>：点击顶栏右侧的空间下拉框（当前显示如『默认生产空间』），滚到下拉列表最底部点击 <strong>「＋ 新建空间…」</strong>；在弹出的小窗口里输入新空间名称（如『2026迎峰度夏比选空间』），点击 <strong>「创建并切换」</strong>，页面会自动刷新并进入全新的空白空间。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>切换空间（带未保存保护）</strong>：直接点开顶栏空间下拉框选中另一个空间名。如果当前画布上有还没点保存的修改，系统会立即弹出保护提示框，让你选『保存并切换』或『不保存直接切换』，绝不会静默丢掉你刚画了一半的图。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>切换空间（带未保存保护）</strong>：直接点开顶栏空间下拉框选中另一个空间名。如果当前画布上有还没点保存的修改，系统会立即弹出保护提示框，让你选『保存并切换』或『不保存直接切换』，绝不会静默丢掉你刚画了一半的图。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text"><strong>重命名当前空间</strong>：先切换到你想改名的那个空间，点击空间下拉框右侧的 <strong>铅笔图标（重命名空间）</strong>（窄屏下在『空间操作 ▾』菜单内），输入新显示名称点确定即可。改名只改显示文字，底层目录与底部状态栏显示的 <code>空间ID</code> 保持不变。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>重命名当前空间</strong>：先切换到你想改名的那个空间，点击空间下拉框右侧的 <strong>铅笔图标（重命名空间）</strong>（窄屏下在『空间操作 ▾』菜单内），输入新显示名称点确定即可。改名只改显示文字，底层目录与底部状态栏显示的 <code>空间ID</code> 保持不变。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">4</span>
-                    <div class="handson-text"><strong>删除当前空间</strong>：先切换到待清理的非默认空间，点击 <strong>垃圾桶图标（删除空间）</strong>，仔细阅读二次确认提示后点击确定。删除后系统会自动切回安全空间。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>删除当前空间</strong>：先切换到待清理的非默认空间，点击 <strong>垃圾桶图标（删除空间）</strong>，仔细阅读二次确认提示后点击确定。删除后系统会自动切回安全空间。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -2030,6 +2180,15 @@
       </section>
     
 
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/55-ch3-space-manage-menu.png" data-lightbox-caption="图 3-2 顶栏工作空间选择器展开实景：切换独立工作空间或点击底部「＋ 新建空间…」创建隔离环境">
+          <img src="./screenshots/55-ch3-space-manage-menu.png" alt="图 3-2 顶栏工作空间选择器展开实景：切换独立工作空间或点击底部「＋ 新建空间…」创建隔离环境" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 3-2 顶栏工作空间选择器展开实景：切换独立工作空间或点击底部「＋ 新建空间…」创建隔离环境</figcaption>
+      </figure>
+    
+
       <section class="manual-subsection">
         <h3>3.3 整空间 ZIP 导出与同名冲突安全导入（跨机迁移手把手）</h3>
         <p>要把自己电脑上建好的几十张变电站模型、连同配套的自定义图元、配色和全局联络线原封不动发给同事，或者从内网测试机搬到生产机，直接用空间的导入导出最省事：</p>
@@ -2038,17 +2197,26 @@
             <div class="handson-title">手把手完成整库打包备份与异机恢复</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text"><strong>第 1 步（在源电脑导出空间）</strong>：确认顶栏空间下拉框正处于你要打包的空间，点击下拉框右侧第一个 <strong>下载图标「导出空间」</strong>，在弹出的保存窗口选择存放路径，系统会将该空间下全部有效资产打包成 <code>&lt;空间名&gt;.zip</code>（归档完成后弹窗支持直接点【查看】打开所在文件夹）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>第 1 步（在源电脑导出空间）</strong>：确认顶栏空间下拉框正处于你要打包的空间，点击下拉框右侧第一个 <strong>下载图标「导出空间」</strong>，在弹出的保存窗口选择存放路径，系统会将该空间下全部有效资产打包成 <code>&lt;空间名&gt;.zip</code>（归档完成后弹窗支持直接点【查看】打开所在文件夹）。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>第 2 步（在目标电脑导入空间）</strong>：在另一台电脑打开平台，点击空间下拉框右侧第二个 <strong>上传图标「导入空间」</strong>，选中刚才的 <code>.zip</code> 压缩包。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>第 2 步（在目标电脑导入空间）</strong>：在另一台电脑打开平台，点击空间下拉框右侧第二个 <strong>上传图标「导入空间」</strong>，选中刚才的 <code>.zip</code> 压缩包。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text"><strong>第 3 步（处理同名冲突，若有）</strong>：如果目标电脑上还没有同名空间，系统直接解压建好新空间并自动切过去；如果目标电脑上<strong>已经存在同名空间</strong>，系统绝不会偷偷加 <code>-2</code> 后缀或静默覆盖，而是弹出明确询问框——点 <strong>「确定」</strong> 代表用新包覆盖旧同名空间（原空间进回收目录），点 <strong>「取消」</strong> 则接着弹出输入框让你起一个新名字安全导入。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>第 3 步（处理同名冲突，若有）</strong>：如果目标电脑上还没有同名空间，系统直接解压建好新空间并自动切过去；如果目标电脑上<strong>已经存在同名空间</strong>，系统绝不会偷偷加 <code>-2</code> 后缀或静默覆盖，而是弹出明确询问框——点 <strong>「确定」</strong> 代表用新包覆盖旧同名空间（原空间进回收目录），点 <strong>「取消」</strong> 则接着弹出输入框让你起一个新名字安全导入。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -2058,6 +2226,15 @@
         
         
       </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/56-ch3-space-zip-export-import.png" data-lightbox-caption="图 3-3 顶栏「空间操作」与整空间 ZIP 导出/导入、重命名及安全删除控制入口实景">
+          <img src="./screenshots/56-ch3-space-zip-export-import.png" alt="图 3-3 顶栏「空间操作」与整空间 ZIP 导出/导入、重命名及安全删除控制入口实景" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 3-3 顶栏「空间操作」与整空间 ZIP 导出/导入、重命名及安全删除控制入口实景</figcaption>
+      </figure>
     
     </article>
   
@@ -2106,21 +2283,33 @@
             <div class="handson-title">新建一张标准工程模型图纸的步骤</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text">在左侧「模型库」的目标方案文件夹名称上点击 <strong>鼠标右键</strong>，点击菜单中的 <strong>「+ 模型新建」</strong>。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">在左侧「模型库」的目标方案文件夹名称上点击 <strong>鼠标右键</strong>，点击菜单中的 <strong>「+ 模型新建」</strong>。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text">在弹出的 <strong>「新建模型」</strong> 窗口中，输入清晰的 <strong>模型名称</strong>（同一方案内模型名称不可重复，如『110kV城东变电站』）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">在弹出的 <strong>「新建模型」</strong> 窗口中，输入清晰的 <strong>模型名称</strong>（同一方案内模型名称不可重复，如『110kV城东变电站』）。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text">在 <strong>模型类型</strong> 下拉框中，根据工程实际层级选择 <code>厂站</code>、<code>馈线</code>、<code>台区</code> 或 <code>虚拟电厂</code>（微网），点击蓝色 <strong>「确认」</strong> 按钮。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">在 <strong>模型类型</strong> 下拉框中，根据工程实际层级选择 <code>厂站</code>、<code>馈线</code>、<code>台区</code> 或 <code>虚拟电厂</code>（微网），点击蓝色 <strong>「确认」</strong> 按钮。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">4</span>
-                    <div class="handson-text">系统自动由后台分配全局永久唯一的正整数 <strong>模型序号 <code>idx</code></strong>（显示在左下角 <code>模型ID</code> 处），并自动打开空白网格画布。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">系统自动由后台分配全局永久唯一的正整数 <strong>模型序号 <code>idx</code></strong>（显示在左下角 <code>模型ID</code> 处），并自动打开空白网格画布。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -2160,21 +2349,33 @@
             <div class="handson-title">手把手从 SVG 或 DOT 文件自动生成可编辑模型</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text">在左侧「模型库」的目标方案文件夹上点击 <strong>鼠标右键</strong>，选择 <strong>「从 SVG 生成模型」</strong> 或 <strong>「从 dot 生成模型」</strong>。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">在左侧「模型库」的目标方案文件夹上点击 <strong>鼠标右键</strong>，选择 <strong>「从 SVG 生成模型」</strong> 或 <strong>「从 dot 生成模型」</strong>。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text">在系统文件选择框里选中本地的 <code>.svg</code> 接线图文件或 <code>.dot / .gv</code> 拓扑描述文件并点击打开。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">在系统文件选择框里选中本地的 <code>.svg</code> 接线图文件或 <code>.dot / .gv</code> 拓扑描述文件并点击打开。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text">平台解析引擎会自动识别图元类别、文字标签、端口朝向与拓扑边连接，完成正交布线与坐标排布后，直接在当前方案下生成一张同名新模型并打开。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">平台解析引擎会自动识别图元类别、文字标签、端口朝向与拓扑边连接，完成正交布线与坐标排布后，直接在当前方案下生成一张同名新模型并打开。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">4</span>
-                    <div class="handson-text">导入完成后，建议先点一下画布底部右键的 <strong>「自动对齐」</strong> 或 <strong>「连接线重绘」</strong> 微调局部间距，再点击顶栏 <strong>「图上拓扑」</strong> 核查一次连接完整性，最后按 <code>Ctrl + S</code> 保存。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">导入完成后，建议先点一下画布底部右键的 <strong>「自动对齐」</strong> 或 <strong>「连接线重绘」</strong> 微调局部间距，再点击顶栏 <strong>「图上拓扑」</strong> 核查一次连接完整性，最后按 <code>Ctrl + S</code> 保存。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -2184,6 +2385,15 @@
         
         <div class="manual-note"><strong>注意与窍门：</strong>左侧面板最底部的 <code>方案ID</code> 与 <code>模型ID</code> 均支持<strong>左键单击数字直接复制到剪贴板</strong>（上方会浮出绿色『已复制』提示）。在调用 <code>/webgrp/v1</code> 接口、配置 MCP 指令或填写全局线路跨站引用时，直接用这个数字 ID 最稳妥，因为就算以后模型改了名字，数字 ID 也永远不变。</div>
       </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/57-ch4-scheme-drag-import.png" data-lightbox-caption="图 4-3 左侧「模型库」多级方案树拖拽排布与方案右键菜单（新建子方案、导入导出及从 SVG / dot 生成模型）">
+          <img src="./screenshots/57-ch4-scheme-drag-import.png" alt="图 4-3 左侧「模型库」多级方案树拖拽排布与方案右键菜单（新建子方案、导入导出及从 SVG / dot 生成模型）" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 4-3 左侧「模型库」多级方案树拖拽排布与方案右键菜单（新建子方案、导入导出及从 SVG / dot 生成模型）</figcaption>
+      </figure>
     
     </article>
   
@@ -2204,21 +2414,33 @@
             <div class="handson-title">高效找图元与连续放置的四个顺手技巧</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text"><strong>中英文即时搜索</strong>：直接在「搜索图元...」输入框敲关键字（比如敲 <code>光伏</code>、<code>刀闸</code>、<code>母线</code>、<code>制氢</code>，或者英文类名 <code>ACBreak</code>、<code>Transformer</code>），下方目录会实时展开所有匹配元件，点右侧 <code>×</code> 清空恢复。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>中英文即时搜索</strong>：直接在「搜索图元...」输入框敲关键字（比如敲 <code>光伏</code>、<code>刀闸</code>、<code>母线</code>、<code>制氢</code>，或者英文类名 <code>ACBreak</code>、<code>Transformer</code>），下方目录会实时展开所有匹配元件，点右侧 <code>×</code> 清空恢复。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>切换『向下展开』与『向右浮动』</strong>：搜索框下方提供模式切换——在大显示器上选 <strong>「向右浮动」</strong>，鼠标滑过『交流电源』等类名时会在右侧弹出大图标网格抽屉，一眼看清横竖朝向；在窄屏上选 <strong>「向下展开」</strong> 则在原列表内手风琴展开。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>切换『向下展开』与『向右浮动』</strong>：搜索框下方提供模式切换——在大显示器上选 <strong>「向右浮动」</strong>，鼠标滑过『交流电源』等类名时会在右侧弹出大图标网格抽屉，一眼看清横竖朝向；在窄屏上选 <strong>「向下展开」</strong> 则在原列表内手风琴展开。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text"><strong>行首把手调常用顺序</strong>：如果你每天 80% 都在画氢能和直流设备，按住类别或设备类最左边的 <strong>六点小把手</strong> 往上拖到排头，平台会在本机记住你调好的顺手顺序。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>行首把手调常用顺序</strong>：如果你每天 80% 都在画氢能和直流设备，按住类别或设备类最左边的 <strong>六点小把手</strong> 往上拖到排头，平台会在本机记住你调好的顺手顺序。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">4</span>
-                    <div class="handson-text"><strong>导入/导出图元包</strong>：搜索框下方还有 <strong>「导入」</strong> 与 <strong>「导出」</strong> 两个按钮，可以把整套自定义图元库打包备份或导入同事发来的标准图元包。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>导入/导出图元包</strong>：搜索框下方还有 <strong>「导入」</strong> 与 <strong>「导出」</strong> 两个按钮，可以把整套自定义图元库打包备份或导入同事发来的标准图元包。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -2247,17 +2469,26 @@
             <div class="handson-title">手把手从分类图标库挑图标或上传外部 SVG/PNG 素材</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text"><strong>打开素材中心</strong>：在已打开模型状态下，点击顶栏显示组右侧的 <strong>文件夹图标「分类图标库」</strong>。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>打开素材中心</strong>：在已打开模型状态下，点击顶栏显示组右侧的 <strong>文件夹图标「分类图标库」</strong>。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>按图库与 118 个分类检索内置矢量图标</strong>：在弹窗顶部的图库下拉框与分类下拉框中筛选（覆盖电力设备、新能源、工控仪表、建筑园区、通用箭头符号等 7,862 个纯净 SVG 图标），也可在搜索框输入关键词即时检索；点击任意图标即可将其作为可缩放矢量图形放置到画布上。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>按图库与 118 个分类检索内置矢量图标</strong>：在弹窗顶部的图库下拉框与分类下拉框中筛选（覆盖电力设备、新能源、工控仪表、建筑园区、通用箭头符号等 7,862 个纯净 SVG 图标），也可在搜索框输入关键词即时检索；点击任意图标即可将其作为可缩放矢量图形放置到画布上。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text"><strong>上传外部 SVG / PNG 图片或管理文件夹</strong>：切换到后台图片库分页（或在导入区点击上传），支持把本地 <code>.svg</code>、<code>.png</code>、<code>.jpg</code> 素材上传到当前空间的图片库中；支持 <strong>新建素材文件夹、重命名文件夹、删除无用图片</strong>，甚至支持从文档包中自动抽取图片并将可识别矢量图形转为 SVG 素材。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>上传外部 SVG / PNG 图片或管理文件夹</strong>：切换到后台图片库分页（或在导入区点击上传），支持把本地 <code>.svg</code>、<code>.png</code>、<code>.jpg</code> 素材上传到当前空间的图片库中；支持 <strong>新建素材文件夹、重命名文件夹、删除无用图片</strong>，甚至支持从文档包中自动抽取图片并将可识别矢量图形转为 SVG 素材。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -2286,21 +2517,33 @@
             <div class="handson-title">手把手创建并使用组合图形模板</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text"><strong>第 1 步（框选标准间隔并『组合』成一体）</strong>：在画布上按住左键拉框（或按住 <code>Shift</code> 点选），把画好并连好线的一整套间隔（例如『高压断路器 + 双绕组主变 + 低压断路器』连同中间的连接线）全部选中；在选中图元上点击 <strong>鼠标右键 → 「组合」</strong>（或点击上方悬浮小工具条的『组合』图标）将其合并为单个图形组合。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>第 1 步（框选标准间隔并『组合』成一体）</strong>：在画布上按住左键拉框（或按住 <code>Shift</code> 点选），把画好并连好线的一整套间隔（例如『高压断路器 + 双绕组主变 + 低压断路器』连同中间的连接线）全部选中；在选中图元上点击 <strong>鼠标右键 → 「组合」</strong>（或点击上方悬浮小工具条的『组合』图标）将其合并为单个图形组合。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>第 2 步（打开添加模板窗口）</strong>：组合完成后，上方悬浮小工具条与右键菜单会自动亮起模板按钮——点击 <strong>鼠标右键 → 「添加到模板库」</strong>（或直接点悬浮条的网格图标『添加到模板库』）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>第 2 步（打开添加模板窗口）</strong>：组合完成后，上方悬浮小工具条与右键菜单会自动亮起模板按钮——点击 <strong>鼠标右键 → 「添加到模板库」</strong>（或直接点悬浮条的网格图标『添加到模板库』）。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text"><strong>第 3 步（选择分类并命名）</strong>：在弹出的 <strong>「添加模板」</strong> 窗口左侧核对缩略预览图与真实尺寸，右侧选择已有「模板类型」（或点旁边 <strong>「新增模板类型」</strong> 建个新分类如『110kV主变标准间隔』），输入 <strong>模板名字</strong>，点击 <strong>「确认」</strong>。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>第 3 步（选择分类并命名）</strong>：在弹出的 <strong>「添加模板」</strong> 窗口左侧核对缩略预览图与真实尺寸，右侧选择已有「模板类型」（或点旁边 <strong>「新增模板类型」</strong> 建个新分类如『110kV主变标准间隔』），输入 <strong>模板名字</strong>，点击 <strong>「确认」</strong>。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">4</span>
-                    <div class="handson-text"><strong>第 4 步（跨模型随时拖出复用）</strong>：切换到左侧面板第三个页签 <strong>「模板库」</strong>，单击刚才保存的模板卡片（或直接按住拖进画布），整套设备连同内部正交连线、默认参数一次性生成到位，且设备名称序号自动顺延不重号！在模板卡片上点右键还可以随时重命名、删除或按分类管理。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>第 4 步（跨模型随时拖出复用）</strong>：切换到左侧面板第三个页签 <strong>「模板库」</strong>，单击刚才保存的模板卡片（或直接按住拖进画布），整套设备连同内部正交连线、默认参数一次性生成到位，且设备名称序号自动顺延不重号！在模板卡片上点右键还可以随时重命名、删除或按分类管理。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -2348,25 +2591,40 @@
             <div class="handson-title">手把手给现有设备类增加自定义参数字段或下拉枚举</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text">点击左侧图元库底部 <strong>「元件定义」</strong>，在窗口左侧树点选目标设备（例如『交流设备 → 双绕组变压器 → 双绕组主变（竖向）』）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">点击左侧图元库底部 <strong>「元件定义」</strong>，在窗口左侧树点选目标设备（例如『交流设备 → 双绕组变压器 → 双绕组主变（竖向）』）。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text">点击右侧中间的 <strong>「参数定义」</strong> 页签，点击表格上方工具条的 <strong>「新增参数」</strong> 按钮，表格末尾会插入新行。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">点击右侧中间的 <strong>「参数定义」</strong> 页签，点击表格上方工具条的 <strong>「新增参数」</strong> 按钮，表格末尾会插入新行。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text">依次双击或点击单元格填写：<strong>中文名称</strong>（如 <code>冷却方式</code>）、<strong>英文名称</strong>（如 <code>cooling_mode</code>，作为底层存储与 E 文件映射键名）、<strong>取值类型</strong>（支持 <code>字符串 / 整数 / 浮点数 / 字符串枚举 / 数值枚举</code>）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">依次双击或点击单元格填写：<strong>中文名称</strong>（如 <code>冷却方式</code>）、<strong>英文名称</strong>（如 <code>cooling_mode</code>，作为底层存储与 E 文件映射键名）、<strong>取值类型</strong>（支持 <code>字符串 / 整数 / 浮点数 / 字符串枚举 / 数值枚举</code>）。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">4</span>
-                    <div class="handson-text">若选了枚举类型（强烈推荐，符合“用选择题代替填空题”防手误原则），在右侧 <strong>「枚举项」</strong> 列填入选项（如 <code>ONAN(自冷), ONAF(风冷), OFAF(强油风冷)</code>），并选好 <strong>「默认值」</strong>。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">若选了枚举类型（强烈推荐，符合“用选择题代替填空题”防手误原则），在右侧 <strong>「枚举项」</strong> 列填入选项（如 <code>ONAN(自冷), ONAF(风冷), OFAF(强油风冷)</code>），并选好 <strong>「默认值」</strong>。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">5</span>
-                    <div class="handson-text">还可用表格上方的 <strong>「复制 / 上移 / 下移 / 删除」</strong> 调整字段在右侧属性栏里的上下排列顺序，确认无误后点击底部 <strong>「保存定义」</strong>（若改错了想反悔，随时点旁边的 <strong>「恢复默认」</strong> 即可回到出厂原始字段表）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">还可用表格上方的 <strong>「复制 / 上移 / 下移 / 删除」</strong> 调整字段在右侧属性栏里的上下排列顺序，确认无误后点击底部 <strong>「保存定义」</strong>（若改错了想反悔，随时点旁边的 <strong>「恢复默认」</strong> 即可回到出厂原始字段表）。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -2404,25 +2662,40 @@
             <div class="handson-title">手把手从零创建一个带分/合闸双状态外观的自定义元件</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text"><strong>第 1 步（新建类并定规矩）</strong>：在元件定义左侧树顶部或类别行上新建 <strong>元件类</strong>，设定该类的中文名、英文类名、<strong>端子数量</strong>（<code>0</code> 到多端子均可）、每个端子的 <strong>能源属性</strong>（<code>交流 / 直流 / 氢能 / 热力</code>），以及它 <strong>是否容器</strong>（如自定义配电箱选『是』）或 <strong>是否派生类</strong>（例如自定义新型风电机组可派生自 <code>ACGenerator</code>，自动继承基类全部 29 个标准电气参数与量测，只需补几个特有参数即可！）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>第 1 步（新建类并定规矩）</strong>：在元件定义左侧树顶部或类别行上新建 <strong>元件类</strong>，设定该类的中文名、英文类名、<strong>端子数量</strong>（<code>0</code> 到多端子均可）、每个端子的 <strong>能源属性</strong>（<code>交流 / 直流 / 氢能 / 热力</code>），以及它 <strong>是否容器</strong>（如自定义配电箱选『是』）或 <strong>是否派生类</strong>（例如自定义新型风电机组可派生自 <code>ACGenerator</code>，自动继承基类全部 29 个标准电气参数与量测，只需补几个特有参数即可！）。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>第 2 步（填写元件名称与变形权限）</strong>：在该类下新建具体元件，填写 <strong>元件中文名称</strong>、<strong>元件英文名称</strong>（唯一 <code>kind</code> 标识），并选择 <strong>是否允许变形</strong>（母线、背景框选『是』允许在画布自由拉宽高；标准断路器、变压器选『否』保持等比外观不走样）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>第 2 步（填写元件名称与变形权限）</strong>：在该类下新建具体元件，填写 <strong>元件中文名称</strong>、<strong>元件英文名称</strong>（唯一 <code>kind</code> 标识），并选择 <strong>是否允许变形</strong>（母线、背景框选『是』允许在画布自由拉宽高；标准断路器、变压器选『否』保持等比外观不走样）。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text"><strong>第 3 步（用内置画板或图标库配置多状态外观）</strong>：在 <strong>「图元定义」</strong> 页签下，既可以点导入外部 SVG / 从分类图标库选图，也可以直接打开 <strong>内置矢量图标绘制画板</strong>——用直线、矩形、圆/椭圆、圆弧、多边形和文字工具手绘标准国标符号，自由设置描边粗细、颜色与填充。若设备有分闸/合闸或运行/故障多种状态，点状态分页条的 <strong>「＋」新增状态页</strong>（如状态值 <code>1</code>=红色实心合闸，状态值 <code>0</code>=绿色空心分闸），画布上改设备 <code>status</code> 参数时图标就会实时自动变色变形状！</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>第 3 步（用内置画板或图标库配置多状态外观）</strong>：在 <strong>「图元定义」</strong> 页签下，既可以点导入外部 SVG / 从分类图标库选图，也可以直接打开 <strong>内置矢量图标绘制画板</strong>——用直线、矩形、圆/椭圆、圆弧、多边形和文字工具手绘标准国标符号，自由设置描边粗细、颜色与填充。若设备有分闸/合闸或运行/故障多种状态，点状态分页条的 <strong>「＋」新增状态页</strong>（如状态值 <code>1</code>=红色实心合闸，状态值 <code>0</code>=绿色空心分闸），画布上改设备 <code>status</code> 参数时图标就会实时自动变色变形状！</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">4</span>
-                    <div class="handson-text"><strong>第 4 步（精调端子 X / Y 锚点）</strong>：在下方端子列表里，可直接拖动预览图上的端子圆点，或直接输入归一化坐标 <code>X</code>、<code>Y</code>（范围 <code>-0.5</code> ～ <code>0.5</code>，例如左端中心填 <code>X=-0.5, Y=0</code>，右端中心填 <code>X=0.5, Y=0</code>，上端中心填 <code>X=0, Y=-0.5</code>）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>第 4 步（精调端子 X / Y 锚点）</strong>：在下方端子列表里，可直接拖动预览图上的端子圆点，或直接输入归一化坐标 <code>X</code>、<code>Y</code>（范围 <code>-0.5</code> ～ <code>0.5</code>，例如左端中心填 <code>X=-0.5, Y=0</code>，右端中心填 <code>X=0.5, Y=0</code>，上端中心填 <code>X=0, Y=-0.5</code>）。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">5</span>
-                    <div class="handson-text"><strong>第 5 步（配齐参数与量测并保存）</strong>：切到「参数定义」和「量测定义」补好专属字段，点击右下角 <strong>「保存新建元件」</strong>。回到主界面左侧「图元库」，你的新元件已经躺在对应目录里随时能拖出来画图了！</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>第 5 步（配齐参数与量测并保存）</strong>：切到「参数定义」和「量测定义」补好专属字段，点击右下角 <strong>「保存新建元件」</strong>。回到主界面左侧「图元库」，你的新元件已经躺在对应目录里随时能拖出来画图了！</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -2451,21 +2724,33 @@
             <div class="handson-title">手把手将画布组合一键转为图元库元件</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text">在主画布上框选你拼好的一组图形（至少 2 个图元），先点击 <strong>鼠标右键 → 「组合」</strong> 将其合并为一个图形组合。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">在主画布上框选你拼好的一组图形（至少 2 个图元），先点击 <strong>鼠标右键 → 「组合」</strong> 将其合并为一个图形组合。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text">在合并后的组合上点击 <strong>鼠标右键 → 「定义为元件」</strong>（或点击组合上方悬浮小工具条的『＋ 定义为元件』图标）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">在合并后的组合上点击 <strong>鼠标右键 → 「定义为元件」</strong>（或点击组合上方悬浮小工具条的『＋ 定义为元件』图标）。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text">在弹出的 <strong>「定义为元件」</strong> 窗口左侧查看自动生成的合成图标预览与对外悬空端子识别数量。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">在弹出的 <strong>「定义为元件」</strong> 窗口左侧查看自动生成的合成图标预览与对外悬空端子识别数量。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">4</span>
-                    <div class="handson-text">在右侧选择 <strong>「新建元件」</strong>（指定归属的类别库与类）或者选择 <strong>「修改已有元件图标」</strong>（直接替换某个旧元件的外观），点击 <strong>「确定」</strong> 即自动跳入元件编辑器完成定稿保存。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">在右侧选择 <strong>「新建元件」</strong>（指定归属的类别库与类）或者选择 <strong>「修改已有元件图标」</strong>（直接替换某个旧元件的外观），点击 <strong>「确定」</strong> 即自动跳入元件编辑器完成定稿保存。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -2504,21 +2789,33 @@
             <div class="handson-title">手把手放置图元与调整分段母线长度</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text"><strong>点选放置（支持连续看准落点）</strong>：在左侧「图元库」左键单击需要的设备（如『交流母线』或『双绕组主变（竖向）』），移动鼠标到画布上会看到半透明跟随预览影；看准标尺刻度或网格位置后 <strong>左键单击</strong> 即落位固定（未落位前按 <code>Esc</code> 或右键可随时取消放置）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>点选放置（支持连续看准落点）</strong>：在左侧「图元库」左键单击需要的设备（如『交流母线』或『双绕组主变（竖向）』），移动鼠标到画布上会看到半透明跟随预览影；看准标尺刻度或网格位置后 <strong>左键单击</strong> 即落位固定（未落位前按 <code>Esc</code> 或右键可随时取消放置）。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>利用对齐标线顺手摆齐</strong>：确保顶栏第 5 个按钮 <strong>「对齐标线」</strong> 处于蓝色开启态。当你拖动一台断路器靠近主变正上方时，画布会自动画出贯穿两者中心的蓝色对齐虚线并产生轻微磁吸感，松手即可保证严丝合缝同轴。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>利用对齐标线顺手摆齐</strong>：确保顶栏第 5 个按钮 <strong>「对齐标线」</strong> 处于蓝色开启态。当你拖动一台断路器靠近主变正上方时，画布会自动画出贯穿两者中心的蓝色对齐虚线并产生轻微磁吸感，松手即可保证严丝合缝同轴。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text"><strong>拉伸母线（只变长度不变粗细）</strong>：单击选中画布上的『交流母线 / 直流母线 / 氢能母线 / 热力母线』，母线两端会出现白色方形控点。按住左端或右端控点水平往外拉（竖向母线则上下拉），母线长度会自由伸缩，而线条本身的粗细保持标准不变；已经挂在母线上的各条支路连接点也会稳稳保持在母线杆内侧。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>拉伸母线（只变长度不变粗细）</strong>：单击选中画布上的『交流母线 / 直流母线 / 氢能母线 / 热力母线』，母线两端会出现白色方形控点。按住左端或右端控点水平往外拉（竖向母线则上下拉），母线长度会自由伸缩，而线条本身的粗细保持标准不变；已经挂在母线上的各条支路连接点也会稳稳保持在母线杆内侧。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">4</span>
-                    <div class="handson-text"><strong>图元上方悬浮快捷小工具条</strong>：单击选中任意单个图元时，图元正上方会自动浮出一排轻量图标按钮（复制、剪切、删除、调整前后显示层级、快捷旋转、显隐标识文字），不用跑去顶栏或右键就能就近点按。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>图元上方悬浮快捷小工具条</strong>：单击选中任意单个图元时，图元正上方会自动浮出一排轻量图标按钮（复制、剪切、删除、调整前后显示层级、快捷旋转、显隐标识文字），不用跑去顶栏或右键就能就近点按。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -2528,6 +2825,15 @@
         
         
       </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/58-ch7-align-guide-bus-stretch.png" data-lightbox-caption="图 7-1 画布选中「110kV I段母线」显露两端无损拉伸控点与就近悬浮工具条实景">
+          <img src="./screenshots/58-ch7-align-guide-bus-stretch.png" alt="图 7-1 画布选中「110kV I段母线」显露两端无损拉伸控点与就近悬浮工具条实景" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 7-1 画布选中「110kV I段母线」显露两端无损拉伸控点与就近悬浮工具条实景</figcaption>
+      </figure>
     
 
       <section class="manual-subsection">
@@ -2540,25 +2846,40 @@
             <div class="handson-title">手把手完成正交连线、手动添加拐点与改接端点（Rewire）</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text"><strong>画普通正交连接线</strong>：把鼠标移到起点设备的端子小圆点上，按住左键不放拖向目标设备的端子圆点（连往母线时直接拖到母线横杆任意想要挂接的位置即可），看到目标亮起 <strong>绿色吸附光圈</strong> 时松开左键，系统立即生成横平竖直且自动绕开中间设备的正交折线。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>画普通正交连接线</strong>：把鼠标移到起点设备的端子小圆点上，按住左键不放拖向目标设备的端子圆点（连往母线时直接拖到母线横杆任意想要挂接的位置即可），看到目标亮起 <strong>绿色吸附光圈</strong> 时松开左键，系统立即生成横平竖直且自动绕开中间设备的正交折线。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>画自适应路由线路设备</strong>：在左侧「图元库 → 交流支路」点选 <strong>「交流线路（自适应）」</strong>，先在画布起点端子（或起点母线）上单击一下定首端，移动鼠标（中途可在空白走廊单击定必经折点），再在终点端子（或终点母线）上单击一下定末端，整条带支路参数的线路设备即绘制完成。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>画自适应路由线路设备</strong>：在左侧「图元库 → 交流支路」点选 <strong>「交流线路（自适应）」</strong>，先在画布起点端子（或起点母线）上单击一下定首端，移动鼠标（中途可在空白走廊单击定必经折点），再在终点端子（或终点母线）上单击一下定末端，整条带支路参数的线路设备即绘制完成。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text"><strong>平移连线走廊或手动添加拐点</strong>：单击选中某条连线后，把鼠标放在其中一段横线或竖线上按住上下/左右拖动，即可平移走廊避开拥挤文字；若想多打一个折弯，在连线位置点击 <strong>鼠标右键 → 「添加拐点」</strong>（或直接双击连线），随后拖动新出现的方形折点即可。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>平移连线走廊或手动添加拐点</strong>：单击选中某条连线后，把鼠标放在其中一段横线或竖线上按住上下/左右拖动，即可平移走廊避开拥挤文字；若想多打一个折弯，在连线位置点击 <strong>鼠标右键 → 「添加拐点」</strong>（或直接双击连线），随后拖动新出现的方形折点即可。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">4</span>
-                    <div class="handson-text"><strong>整理凌乱折线</strong>：手动拖乱了某根线想恢复最简正交路径时，在该连线上点击 <strong>鼠标右键 → 「整理连接线」</strong>，一键还原清爽直角走线。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>整理凌乱折线</strong>：手动拖乱了某根线想恢复最简正交路径时，在该连线上点击 <strong>鼠标右键 → 「整理连接线」</strong>，一键还原清爽直角走线。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">5</span>
-                    <div class="handson-text"><strong>不删线直接改接别的开关（Rewire）</strong>：单击选中连线后，按住连线首端或末端的圆圈控点直接拖到另一台开关端子或另一段母线上松手，连线立即改接过去，原路径自动重算。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>不删线直接改接别的开关（Rewire）</strong>：单击选中连线后，按住连线首端或末端的圆圈控点直接拖到另一台开关端子或另一段母线上松手，连线立即改接过去，原路径自动重算。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -2570,6 +2891,15 @@
       </section>
     
 
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/59-ch7-orthogonal-vs-routable-line.png" data-lightbox-caption="图 7-2 站内普通正交避障连线与带阻抗参数的「自适应路由交流线路（110kV城东-城西联络线）」同屏实景">
+          <img src="./screenshots/59-ch7-orthogonal-vs-routable-line.png" alt="图 7-2 站内普通正交避障连线与带阻抗参数的「自适应路由交流线路（110kV城东-城西联络线）」同屏实景" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 7-2 站内普通正交避障连线与带阻抗参数的「自适应路由交流线路（110kV城东-城西联络线）」同屏实景</figcaption>
+      </figure>
+    
+
       <section class="manual-subsection">
         <h3>7.3 静态绘图图元与「静态按钮」跨模型/跨图层一键跳转手把手</h3>
         <p>在左侧「图元库 → 静态图元」分类下，除了文本框、矩形底框、圆角分组框、泳道、数据库框、注释气泡和带箭头的示意连线外，有一个做汇报大屏与地区电网总览图极好用的神器——<strong>「静态按钮（<code>static-button</code>）」</strong>。</p>
@@ -2579,21 +2909,33 @@
             <div class="handson-title">手把手配置「静态按钮」实现总览图点击跳入分站图纸</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text">在总览模型中，打开左侧 <strong>「图元库 → 静态图元」</strong>，点选 <strong>「静态按钮」</strong> 放到画布对应场站位置。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">在总览模型中，打开左侧 <strong>「图元库 → 静态图元」</strong>，点选 <strong>「静态按钮」</strong> 放到画布对应场站位置。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text">单击选中该静态按钮，在右侧 <strong>「图元 → 图形 / 模型」</strong> 属性表中，将按钮文字（<code>标识内容</code> 或按钮标题）改为直观名称，如 <code>进入 110kV城东变 ▸</code>。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">单击选中该静态按钮，在右侧 <strong>「图元 → 图形 / 模型」</strong> 属性表中，将按钮文字（<code>标识内容</code> 或按钮标题）改为直观名称，如 <code>进入 110kV城东变 ▸</code>。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text">在同一属性表向下找到 <strong>目标模型（<code>buttonTargetProjectId</code>）</strong> 下拉选择框，直接从当前空间的模型清单中选中目标图纸（如『区域电网规划方案 / 110kV城东变电站』）；如需限定打开后的可见图层，可一并勾选 <strong>目标图层（<code>buttonTargetLayerIds</code>）</strong>。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">在同一属性表向下找到 <strong>目标模型（<code>buttonTargetProjectId</code>）</strong> 下拉选择框，直接从当前空间的模型清单中选中目标图纸（如『区域电网规划方案 / 110kV城东变电站』）；如需限定打开后的可见图层，可一并勾选 <strong>目标图层（<code>buttonTargetLayerIds</code>）</strong>。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">4</span>
-                    <div class="handson-text">保存当前总览模型后，在画布上点击触发该静态按钮（或在该按钮/关联容器上点击 <strong>鼠标右键 → 「跳转」</strong>），工作台立即自动加载并切换到『110kV城东变电站』模型！</div>
+                    <div class="handson-body">
+                      <div class="handson-text">保存当前总览模型后，在画布上点击触发该静态按钮（或在该按钮/关联容器上点击 <strong>鼠标右键 → 「跳转」</strong>），工作台立即自动加载并切换到『110kV城东变电站』模型！</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -2632,17 +2974,26 @@
             <div class="handson-title">手把手用「过滤选择」在一堆设备里精准挑出指定类别</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text">在画布空白处点击 <strong>鼠标右键</strong>，点击 <strong>「过滤选择」</strong>（如果先框选了一片区域再筛选，也可以快速缩小目标）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">在画布空白处点击 <strong>鼠标右键</strong>，点击 <strong>「过滤选择」</strong>（如果先框选了一片区域再筛选，也可以快速缩小目标）。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text">在弹出的 <strong>「过滤选择」</strong> 窗口中，列出了当前可见图层上存在的所有设备类型及各自数量（例如『交流断路器 (6)』、『双绕组主变 (2)』、『交流馈线负荷 (4)』）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">在弹出的 <strong>「过滤选择」</strong> 窗口中，列出了当前可见图层上存在的所有设备类型及各自数量（例如『交流断路器 (6)』、『双绕组主变 (2)』、『交流馈线负荷 (4)』）。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text">只勾选你想操作的那一类或几类（例如只勾选『交流断路器』），点击 <strong>「确定」</strong>。画布上所有断路器瞬间被同时选中，而旁边的母线、主变和连接线丝毫不会被误选！此时直接去右侧属性栏就能一次性改完所有断路器的开合闸状态或所属图层。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">只勾选你想操作的那一类或几类（例如只勾选『交流断路器』），点击 <strong>「确定」</strong>。画布上所有断路器瞬间被同时选中，而旁边的母线、主变和连接线丝毫不会被误选！此时直接去右侧属性栏就能一次性改完所有断路器的开合闸状态或所属图层。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -2680,17 +3031,26 @@
             <div class="handson-title">手把手批量重绘连接线</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text">在画布空白处点击 <strong>鼠标右键</strong>，选择 <strong>「连接线重绘」</strong>。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">在画布空白处点击 <strong>鼠标右键</strong>，选择 <strong>「连接线重绘」</strong>。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text">在弹出的 <strong>「连接线重绘」</strong> 窗口中选择作用范围（每项右侧都会实时显示将受影响的连线条数）：<strong>「当前选中」</strong>（只重算你选中的那几根线）、<strong>「当前视口」</strong>（只重算当前屏幕看得到的区域，不动屏幕外已排好的区域）或 <strong>「全部连接线」</strong>。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">在弹出的 <strong>「连接线重绘」</strong> 窗口中选择作用范围（每项右侧都会实时显示将受影响的连线条数）：<strong>「当前选中」</strong>（只重算你选中的那几根线）、<strong>「当前视口」</strong>（只重算当前屏幕看得到的区域，不动屏幕外已排好的区域）或 <strong>「全部连接线」</strong>。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text">点击 <strong>「确定」</strong>，系统会清除旧路径残留折点，严格按最新端子朝向、母线挂点与障碍物位置重新生成横平竖直的正交路线（若对重算结果不满意，按一次 <code>Ctrl + Z</code> 即可完整撤回）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">点击 <strong>「确定」</strong>，系统会清除旧路径残留折点，严格按最新端子朝向、母线挂点与障碍物位置重新生成横平竖直的正交路线（若对重算结果不满意，按一次 <code>Ctrl + Z</code> 即可完整撤回）。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -2756,17 +3116,26 @@
             <div class="handson-title">手把手使用多图层分层管理复杂接线图</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text"><strong>新建并切换激活图层</strong>：鼠标移到顶栏左上方的图层按钮（默认显示『默认图层 ▾』），在下拉面板底部输入新图层名（如『新能源二期扩建层』）点击新增；在列表里点击哪一层的名字，哪一层就变成 <strong>当前激活层</strong>，此后从图元库新拖进画布的所有设备和连线都会自动归入该层。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>新建并切换激活图层</strong>：鼠标移到顶栏左上方的图层按钮（默认显示『默认图层 ▾』），在下拉面板底部输入新图层名（如『新能源二期扩建层』）点击新增；在列表里点击哪一层的名字，哪一层就变成 <strong>当前激活层</strong>，此后从图元库新拖进画布的所有设备和连线都会自动归入该层。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>单独隐藏/显示某层</strong>：点击图层行右侧的 <strong>眼睛图标</strong>，即可一键隐藏『运维标注层』或『远景规划层』。处于隐藏层的图元在画布上不可见，也不会被 <code>Ctrl+A</code> 全选或框选误删。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>单独隐藏/显示某层</strong>：点击图层行右侧的 <strong>眼睛图标</strong>，即可一键隐藏『运维标注层』或『远景规划层』。处于隐藏层的图元在画布上不可见，也不会被 <code>Ctrl+A</code> 全选或框选误删。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text"><strong>把画错图层的已有设备搬到另一层</strong>：如果画完才发现几台储能忘了切图层、画在了默认层里，直接在画布上框选这几台储能，点击 <strong>鼠标右键 → 「图层修改」</strong>，在弹出的 <strong>「图层修改」</strong> 窗口里点选『新能源二期扩建层』并点确定，选中的设备立即整批迁移过去！</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>把画错图层的已有设备搬到另一层</strong>：如果画完才发现几台储能忘了切图层、画在了默认层里，直接在画布上框选这几台储能，点击 <strong>鼠标右键 → 「图层修改」</strong>，在弹出的 <strong>「图层修改」</strong> 窗口里点选『新能源二期扩建层』并点确定，选中的设备立即整批迁移过去！</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -2804,13 +3173,19 @@
             <div class="handson-title">手把手配置地理背景图片与跨模型「背景页面」叠加</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text"><strong>用法一：垫一张厂区平面图或行政区地图（背景图片）</strong> —— 打开右侧「基础」页签，找到 <code>背景图片</code> 行点击 <strong>「选择」</strong>，上传本地 PNG/JPG/SVG 地图并点选应用；随后在下一行 <code>显示方式</code> 里按需选择 <strong>「填满裁切」</strong>、<strong>「完整包含」</strong> 或 <strong>「拉伸铺满」</strong>。不需要时点旁边的 <strong>「清除」</strong> 即可移除。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>用法一：垫一张厂区平面图或行政区地图（背景图片）</strong> —— 打开右侧「基础」页签，找到 <code>背景图片</code> 行点击 <strong>「选择」</strong>，上传本地 PNG/JPG/SVG 地图并点选应用；随后在下一行 <code>显示方式</code> 里按需选择 <strong>「填满裁切」</strong>、<strong>「完整包含」</strong> 或 <strong>「拉伸铺满」</strong>。不需要时点旁边的 <strong>「清除」</strong> 即可移除。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>用法二：垫另一张已保存模型当规划参考底图（背景页面）</strong> —— 比如你要基于『110kV城东变电站』现状图做扩建方案，在右侧「基础」页签找到 <code>背景页面</code> 下拉框，选中同空间下的另一张模型（如『110kV城东变电站』）；接着在下一行 <code>背景图层</code> 勾选要透出来的图层。此时被参考模型的图形会以只读底图形式精准衬在当前画布下方，既能清晰对照位置画新增线路，又绝不会误点改坏原状底图！</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>用法二：垫另一张已保存模型当规划参考底图（背景页面）</strong> —— 比如你要基于『110kV城东变电站』现状图做扩建方案，在右侧「基础」页签找到 <code>背景页面</code> 下拉框，选中同空间下的另一张模型（如『110kV城东变电站』）；接着在下一行 <code>背景图层</code> 勾选要透出来的图层。此时被参考模型的图形会以只读底图形式精准衬在当前画布下方，既能清晰对照位置画新增线路，又绝不会误点改坏原状底图！</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -2839,17 +3214,26 @@
             <div class="handson-title">手把手调出大屏级动态能流箭头效果</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text">点击顶栏显示组最右侧的右向箭头按钮 <strong>「电流流水线」</strong>（按钮变蓝代表已开启），画布所有连接线上立刻出现顺着拓扑方向平滑流动的箭头动画。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">点击顶栏显示组最右侧的右向箭头按钮 <strong>「电流流水线」</strong>（按钮变蓝代表已开启），画布所有连接线上立刻出现顺着拓扑方向平滑流动的箭头动画。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text">把鼠标悬停在「电流流水线」按钮上，点击下拉项 <strong>「设置」</strong>，弹出可按住标题栏自由拖动的 <strong>「电流流水线设置」</strong> 对话框（这样不会挡住背后画布看效果）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">把鼠标悬停在「电流流水线」按钮上，点击下拉项 <strong>「设置」</strong>，弹出可按住标题栏自由拖动的 <strong>「电流流水线设置」</strong> 对话框（这样不会挡住背后画布看效果）。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text">按需调整 7 个参数：<strong>箭头样式</strong>（尖角燕尾 / 三角箭头 / 胶囊点等预设）、<strong>箭头大小</strong>（<code>0.5</code>～<code>3.0</code> 倍缩放）、<strong>箭头密度</strong>（疏 <code>150px</code> / 中 <code>100px</code> / 密 <code>50px</code> 一只）、<strong>流动周期（秒）</strong>（数值越小流速越快，如 <code>1.2</code> 秒）、<strong>箭头填充色</strong>、<strong>轮廓颜色</strong> 与 <strong>轮廓宽度（px）</strong>，边改画布边实时变化，满意后点 <strong>「确定」</strong>（配置随模型保存持久化）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">按需调整 7 个参数：<strong>箭头样式</strong>（尖角燕尾 / 三角箭头 / 胶囊点等预设）、<strong>箭头大小</strong>（<code>0.5</code>～<code>3.0</code> 倍缩放）、<strong>箭头密度</strong>（疏 <code>150px</code> / 中 <code>100px</code> / 密 <code>50px</code> 一只）、<strong>流动周期（秒）</strong>（数值越小流速越快，如 <code>1.2</code> 秒）、<strong>箭头填充色</strong>、<strong>轮廓颜色</strong> 与 <strong>轮廓宽度（px）</strong>，边改画布边实时变化，满意后点 <strong>「确定」</strong>（配置随模型保存持久化）。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -2894,6 +3278,15 @@
       </section>
     
 
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/60-ch10-basic-params-panel.png" data-lightbox-caption="图 10-1 右侧检视器「基础」全局参数表：统一配置画布宽高、自动扩界、工程单位、基准容量与所属厂站">
+          <img src="./screenshots/60-ch10-basic-params-panel.png" alt="图 10-1 右侧检视器「基础」全局参数表：统一配置画布宽高、自动扩界、工程单位、基准容量与所属厂站" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 10-1 右侧检视器「基础」全局参数表：统一配置画布宽高、自动扩界、工程单位、基准容量与所属厂站</figcaption>
+      </figure>
+    
+
       <section class="manual-subsection">
         <h3>10.2 三态画布主题、一键全透明底色与全平台屏幕吸管取色手把手</h3>
         <p>在右侧「基础 → 背景色」一行，分段控件单行集成了 <strong>「白色 | 黑色 | ■ 自定义」</strong> 三种画布主题（也可点顶栏右上角的太阳/月亮/调色盘图标循环切换）：</p>
@@ -2902,13 +3295,19 @@
             <div class="handson-title">手把手设置全透明画布底色或用吸管吸取屏幕任意颜色</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text"><strong>一键设为全透明背景（导出透明无底板 SVG 必用）</strong>：在右侧「基础 → 背景色」点击最右边的 <strong>「自定义」</strong> 按钮（按钮左侧内嵌实时色块预览），在弹出的颜色面板左下角直接点击 <strong>「透明」</strong> 按钮（或把 Alpha 透明度滑条拉到最左端 <code>0%</code>），点击 <strong>「确认」</strong>。此时「自定义」内嵌色块变为灰白透明棋盘格，导出的 SVG 图纸将不包含任何实心背景底板，贴到任何彩色汇报胶片上都干净通透！</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>一键设为全透明背景（导出透明无底板 SVG 必用）</strong>：在右侧「基础 → 背景色」点击最右边的 <strong>「自定义」</strong> 按钮（按钮左侧内嵌实时色块预览），在弹出的颜色面板左下角直接点击 <strong>「透明」</strong> 按钮（或把 Alpha 透明度滑条拉到最左端 <code>0%</code>），点击 <strong>「确认」</strong>。此时「自定义」内嵌色块变为灰白透明棋盘格，导出的 SVG 图纸将不包含任何实心背景底板，贴到任何彩色汇报胶片上都干净通透！</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>用屏幕吸管吸取参考图颜色</strong>：在平台<strong>任何一个颜色选择面板</strong>（包括画布自定义背景色、设备标识文字颜色、静态图形填充描边色、配色设置弹窗等）左下角，都内置了带滴管图标的 <strong>「取色」</strong> 按钮。点击滴管图标后，鼠标变成屏幕放大镜吸管，移到屏幕任意位置（甚至浏览器旁边的参考图纸、公司 VI 色卡上）左键一点，色值瞬间精准填入，点 <strong>「确认」</strong> 即生效！</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>用屏幕吸管吸取参考图颜色</strong>：在平台<strong>任何一个颜色选择面板</strong>（包括画布自定义背景色、设备标识文字颜色、静态图形填充描边色、配色设置弹窗等）左下角，都内置了带滴管图标的 <strong>「取色」</strong> 按钮。点击滴管图标后，鼠标变成屏幕放大镜吸管，移到屏幕任意位置（甚至浏览器旁边的参考图纸、公司 VI 色卡上）左键一点，色值瞬间精准填入，点 <strong>「确认」</strong> 即生效！</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -2937,13 +3336,19 @@
             <div class="handson-title">在几百个元件里秒找设备 &amp; 打开大号独立编辑浮窗</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text"><strong>用图元树搜名字并居中定位</strong>：点开右侧第二个 <strong>「图元树」</strong> 页签，在搜索框输入设备名或编号（如 <code>901</code> 或 <code>#1主变</code>），点击筛选结果中的设备行，中央画布视口会自动平滑滚动把该设备移到屏幕正中并选中（在图元树行上点右键还能直接删除该图元）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>用图元树搜名字并居中定位</strong>：点开右侧第二个 <strong>「图元树」</strong> 页签，在搜索框输入设备名或编号（如 <code>901</code> 或 <code>#1主变</code>），点击筛选结果中的设备行，中央画布视口会自动平滑滚动把该设备移到屏幕正中并选中（在图元树行上点右键还能直接删除该图元）。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>双击设备打开独立大浮窗（强烈推荐！）</strong>：在右侧窄栏里填几十个变压器阻抗和分接头参数觉得局促时，直接在画布上对着目标设备 <strong>快速双击鼠标左键</strong>！屏幕中央会弹出一个专属的 <strong>独立浮动属性窗口</strong>，上下分栏同时展开该设备的电气模型参数表与挂接量测表；按住窗口标题栏可拖到屏幕一侧，按住窗口右下角斜纹三角可自由拉宽拉高，边看主接线图边核对整张参数表极其顺手！</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>双击设备打开独立大浮窗（强烈推荐！）</strong>：在右侧窄栏里填几十个变压器阻抗和分接头参数觉得局促时，直接在画布上对着目标设备 <strong>快速双击鼠标左键</strong>！屏幕中央会弹出一个专属的 <strong>独立浮动属性窗口</strong>，上下分栏同时展开该设备的电气模型参数表与挂接量测表；按住窗口标题栏可拖到屏幕一侧，按住窗口右下角斜纹三角可自由拉宽拉高，边看主接线图边核对整张参数表极其顺手！</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -2981,17 +3386,26 @@
             <div class="handson-title">手把手一次改完 10 台设备的参数 &amp; 单独挪动挡线的文字标签</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text"><strong>框选多设备批量改参</strong>：在画布按住左键拉框选中多台设备（或配合顶栏/右键『过滤选择』选中全部负荷），右侧 <strong>「图元」</strong> 页签会自动切换为批量编辑模式，提取出这批设备共有的属性行（如果当前值各不相同会显示占位提示）。你在任意一行输入新值（如统一把 <code>工作状态</code> 改为 <code>运行(1)</code>，或把标识字号统一改为 <code>13</code>）并回车，选中的全部设备一秒同步改完！</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>框选多设备批量改参</strong>：在画布按住左键拉框选中多台设备（或配合顶栏/右键『过滤选择』选中全部负荷），右侧 <strong>「图元」</strong> 页签会自动切换为批量编辑模式，提取出这批设备共有的属性行（如果当前值各不相同会显示占位提示）。你在任意一行输入新值（如统一把 <code>工作状态</code> 改为 <code>运行(1)</code>，或把标识字号统一改为 <code>13</code>）并回车，选中的全部设备一秒同步改完！</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>单独拖动挡住连线的设备名称文字</strong>：当某台开关的名字刚好压在母线或旁边的折线上时，先单击选中该开关，再把鼠标移到它的文字标签上按住拖动，即可把文字单独挪到清爽空白处（按住文字旋转小控点还能单独旋转文字角度）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>单独拖动挡住连线的设备名称文字</strong>：当某台开关的名字刚好压在母线或旁边的折线上时，先单击选中该开关，再把鼠标移到它的文字标签上按住拖动，即可把文字单独挪到清爽空白处（按住文字旋转小控点还能单独旋转文字角度）。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text"><strong>文字横竖排与加粗斜体</strong>：选中图元后，在右侧「图元 → 图形」表格下部，可单独设置 <code>标识显示方式</code>（跟随全局 <code>T</code> 按钮 / 始终显示 / 始终隐藏）、<code>标识内容</code>、<code>标识颜色</code>（带吸管取色）、<code>标识字号</code>、<strong>横排 / 竖排切换</strong> 以及 <strong><code>B</code> 加粗 / <code>I</code> 斜体 / <code>U</code> 下划线</strong>。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>文字横竖排与加粗斜体</strong>：选中图元后，在右侧「图元 → 图形」表格下部，可单独设置 <code>标识显示方式</code>（跟随全局 <code>T</code> 按钮 / 始终显示 / 始终隐藏）、<code>标识内容</code>、<code>标识颜色</code>（带吸管取色）、<code>标识字号</code>、<strong>横排 / 竖排切换</strong> 以及 <strong><code>B</code> 加粗 / <code>I</code> 斜体 / <code>U</code> 下划线</strong>。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -3030,17 +3444,26 @@
             <div class="handson-title">手把手切换着色模式并定制浅/深/自定义主题色表</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text"><strong>一键切换全图着色依据</strong>：点击顶栏显示组第一个 <strong>画笔图标「颜色切换」</strong>。未按下时为 <strong>能源类型着色</strong>（交流蓝、直流青、氢能紫、热力红橙）；按下高亮时切换为 <strong>电压等级着色</strong>（按各端子的 <code>vbase</code> 电压值查表上色，未设电压的 <code>0kV</code> 器件呈灰色提醒）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>一键切换全图着色依据</strong>：点击顶栏显示组第一个 <strong>画笔图标「颜色切换」</strong>。未按下时为 <strong>能源类型着色</strong>（交流蓝、直流青、氢能紫、热力红橙）；按下高亮时切换为 <strong>电压等级着色</strong>（按各端子的 <code>vbase</code> 电压值查表上色，未设电压的 <code>0kV</code> 器件呈灰色提醒）。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>修改能源色或各电压等级标准色</strong>：点击画笔右侧的 <strong>调色盘图标「配色设置」</strong>。弹窗顶部可切换『能源类型颜色』与『电压等级颜色』两个标签页，并且针对『白色画布 / 黑色画布 / 自定义画布』分别保存独立色值（例如黑底上自动用更亮眼的荧光青和暖橙），点击任意色块可用吸管取色，也可取消某行右侧勾选隐藏不常用电压行，改完点保存即刻刷新全图。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>修改能源色或各电压等级标准色</strong>：点击画笔右侧的 <strong>调色盘图标「配色设置」</strong>。弹窗顶部可切换『能源类型颜色』与『电压等级颜色』两个标签页，并且针对『白色画布 / 黑色画布 / 自定义画布』分别保存独立色值（例如黑底上自动用更亮眼的荧光青和暖橙），点击任意色块可用吸管取色，也可取消某行右侧勾选隐藏不常用电压行，改完点保存即刻刷新全图。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text"><strong>新增特殊标称电压档位</strong>：如果项目里有 <code>66kV</code>、<code>20kV</code>、<code>6kV</code>、<code>1.5kV</code>（光伏直流）或 <code>0.69kV</code>（风电低压端）等电压，点击闪电图标 <strong>「电压等级设置」</strong>，添加对应电压数值与名称保存后，全平台下拉列表和配色表都会自动纳入该档位。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>新增特殊标称电压档位</strong>：如果项目里有 <code>66kV</code>、<code>20kV</code>、<code>6kV</code>、<code>1.5kV</code>（光伏直流）或 <code>0.69kV</code>（风电低压端）等电压，点击闪电图标 <strong>「电压等级设置」</strong>，添加对应电压数值与名称保存后，全平台下拉列表和配色表都会自动纳入该档位。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -3078,21 +3501,33 @@
             <div class="handson-title">手把手用右键「设置电压基值」十秒赋完一整片母线电压</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text"><strong>第 1 步（选定起点并打开窗口）</strong>：在画布上点选某条母线（例如『110kV I段母线』，也可以框选一批设备，或直接在空白处右键），点击 <strong>鼠标右键 → 「电压基值 ▸ 设置电压基值」</strong>。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>第 1 步（选定起点并打开窗口）</strong>：在画布上点选某条母线（例如『110kV I段母线』，也可以框选一批设备，或直接在空白处右键），点击 <strong>鼠标右键 → 「电压基值 ▸ 设置电压基值」</strong>。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>第 2 步（选择作用范围）</strong>：在弹出的 <strong>「设置电压基值」</strong> 窗口中，可按选中情况对当前设备、当前连通岛（即所有通过开关/连线跟这条母线直接相连的同电压侧设备，遇到变压器绕组边界会自动停住，绝不会把 110kV 误刷到主变对面的 10kV 侧去！）或全图设备设置电压；若选中的是双绕组/三绕组主变等多端跨压设备，窗口会自动切换为 <strong>分端子标签页（<code>交流设备端1 / 交流设备端2</code>）</strong> 让你分别为高压端填 <code>110</code>、低压端填 <code>10</code>。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>第 2 步（选择作用范围）</strong>：在弹出的 <strong>「设置电压基值」</strong> 窗口中，可按选中情况对当前设备、当前连通岛（即所有通过开关/连线跟这条母线直接相连的同电压侧设备，遇到变压器绕组边界会自动停住，绝不会把 110kV 误刷到主变对面的 10kV 侧去！）或全图设备设置电压；若选中的是双绕组/三绕组主变等多端跨压设备，窗口会自动切换为 <strong>分端子标签页（<code>交流设备端1 / 交流设备端2</code>）</strong> 让你分别为高压端填 <code>110</code>、低压端填 <code>10</code>。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text"><strong>第 3 步（确认同步全套关联字段）</strong>：选定或输入目标电压值（如 <code>110</code>）点击 <strong>「确定」</strong>。系统不仅更新端子的 <code>vbase</code>，还会同步刷新设备参数中的 <code>rated_voltage</code>、<code>v_base</code>、<code>i_vbase / j_vbase</code> 等关联字段！</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>第 3 步（确认同步全套关联字段）</strong>：选定或输入目标电压值（如 <code>110</code>）点击 <strong>「确定」</strong>。系统不仅更新端子的 <code>vbase</code>，还会同步刷新设备参数中的 <code>rated_voltage</code>、<code>v_base</code>、<code>i_vbase / j_vbase</code> 等关联字段！</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">4</span>
-                    <div class="handson-text"><strong>一键清空重填</strong>：如果某片区域电压设错了想推倒重来，点击 <strong>鼠标右键 → 「电压基值 ▸ 清空电压基值」</strong>，勾选范围（当前选中 / 当前连通岛 / 全部）点确定即可统一清零回 <code>0.0</code>。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>一键清空重填</strong>：如果某片区域电压设错了想推倒重来，点击 <strong>鼠标右键 → 「电压基值 ▸ 清空电压基值」</strong>，勾选范围（当前选中 / 当前连通岛 / 全部）点确定即可统一清零回 <code>0.0</code>。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -3159,17 +3594,26 @@
             <div class="handson-title">手把手创建容器、归属内部成员并配置对外网关映射</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text"><strong>第 1 步（放置并拉大容器框）</strong>：从左侧「图元库 → 交流容器（或对应能源容器类）」点选如 <strong>「交流虚拟电厂」</strong> 或 <strong>「交流配变箱」</strong> 放到画布，拖动四角控点把容器矩形框拉大到足以包住内部成员设备（若遮挡内部点击，可将其显示层级置于底层）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>第 1 步（放置并拉大容器框）</strong>：从左侧「图元库 → 交流容器（或对应能源容器类）」点选如 <strong>「交流虚拟电厂」</strong> 或 <strong>「交流配变箱」</strong> 放到画布，拖动四角控点把容器矩形框拉大到足以包住内部成员设备（若遮挡内部点击，可将其显示层级置于底层）。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>第 2 步（把内部设备加入容器）</strong>：框选容器内部的发电、储能、开关等普通设备，点击 <strong>鼠标右键 → 「添加到容器」</strong>，选择目标容器确认归属（想移出时右键点 <strong>「移出容器」</strong>）。建立归属后，拖动容器或执行『自动对齐』时，内部成员会自动保持相对布局整组跟随移动，且内部设备参数表中的 <code>所属容器（containerId）</code> 会自动显示容器标识。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>第 2 步（把内部设备加入容器）</strong>：框选容器内部的发电、储能、开关等普通设备，点击 <strong>鼠标右键 → 「添加到容器」</strong>，选择目标容器确认归属（想移出时右键点 <strong>「移出容器」</strong>）。建立归属后，拖动容器或执行『自动对齐』时，内部成员会自动保持相对布局整组跟随移动，且内部设备参数表中的 <code>所属容器（containerId）</code> 会自动显示容器标识。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text"><strong>第 3 步（连接对外端子与查看容器多视图参数）</strong>：外部电网线路可直接连在容器边框的对外端子上，容器内部设备与外部设备跨框连线时，自动布线引擎会按容器归属豁免穿框绕障，直接顺畅进出。单击选中容器本身，右侧 <strong>「图元 → 模型」</strong> 顶部还会出现子视图切换按钮，可分别查看容器本体参数与各端子关联网关设备参数；导出 E 文件时会自动生成完整的 <code>&lt;Container&gt;</code> 与成员关系段。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>第 3 步（连接对外端子与查看容器多视图参数）</strong>：外部电网线路可直接连在容器边框的对外端子上，容器内部设备与外部设备跨框连线时，自动布线引擎会按容器归属豁免穿框绕障，直接顺畅进出。单击选中容器本身，右侧 <strong>「图元 → 模型」</strong> 顶部还会出现子视图切换按钮，可分别查看容器本体参数与各端子关联网关设备参数；导出 E 文件时会自动生成完整的 <code>&lt;Container&gt;</code> 与成员关系段。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -3181,6 +3625,15 @@
       </section>
     
 
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/61-ch12-ac-container-usage.png" data-lightbox-caption="图 12-2 画布「工业园区虚拟电厂容器（ac-endpoint-container）」选中态与右侧多视图参数及外部母线挂接实景">
+          <img src="./screenshots/61-ch12-ac-container-usage.png" alt="图 12-2 画布「工业园区虚拟电厂容器（ac-endpoint-container）」选中态与右侧多视图参数及外部母线挂接实景" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 12-2 画布「工业园区虚拟电厂容器（ac-endpoint-container）」选中态与右侧多视图参数及外部母线挂接实景</figcaption>
+      </figure>
+    
+
       <section class="manual-subsection">
         <h3>12.3 跨模型「全局线路」双端绑定与一致性校验手把手</h3>
         <p>假设『110kV城东变电站』在模型 1 里，『110kV城西变电站』在模型 2 里，连接两站的那条『110kV东西联络线』怎么在两张图里登记成同一条物理线路？照下面四步做：</p>
@@ -3189,21 +3642,33 @@
             <div class="handson-title">手把手完成跨变电站共享联络线的双端挂接与校验</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text"><strong>第 1 步（在城东变新建注册全局线路）</strong>：打开『110kV城东变电站』，从图元库选择交流或直流线路放到 110kV 母线出线侧；触发全局线路放置窗口时，选择 <strong>「新建全局线路」</strong>，填写全局唯一线路名称（如 <code>110kV东西I回线</code>）及阻抗长度参数，确认落位并 <strong>保存城东变模型</strong>。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>第 1 步（在城东变新建注册全局线路）</strong>：打开『110kV城东变电站』，从图元库选择交流或直流线路放到 110kV 母线出线侧；触发全局线路放置窗口时，选择 <strong>「新建全局线路」</strong>，填写全局唯一线路名称（如 <code>110kV东西I回线</code>）及阻抗长度参数，确认落位并 <strong>保存城东变模型</strong>。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>第 2 步（在城西变直接选用同一条全局线路）</strong>：切换到『110kV城西变电站』，同样放置联络线路，在全局线路选择窗口切换为 <strong>「复用已有全局线路」</strong>，从候选列表中选中刚才登记的 <code>110kV东西I回线</code>（窗口会实时显示首末端绑定状态与电压基值预检结果），将其对端挂接到城西变 110kV 母线上并 <strong>保存城西变模型</strong>。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>第 2 步（在城西变直接选用同一条全局线路）</strong>：切换到『110kV城西变电站』，同样放置联络线路，在全局线路选择窗口切换为 <strong>「复用已有全局线路」</strong>，从候选列表中选中刚才登记的 <code>110kV东西I回线</code>（窗口会实时显示首末端绑定状态与电压基值预检结果），将其对端挂接到城西变 110kV 母线上并 <strong>保存城西变模型</strong>。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text"><strong>第 3 步（参数修改自动双端同步）</strong>：此后在任意一端修改这条全局线路的公共电气参数并保存，注册表会自动维护统一台账，避免同一条线在两个站里填出两套不同电阻电抗。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>第 3 步（参数修改自动双端同步）</strong>：此后在任意一端修改这条全局线路的公共电气参数并保存，注册表会自动维护统一台账，避免同一条线在两个站里填出两套不同电阻电抗。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">4</span>
-                    <div class="handson-text"><strong>第 4 步（运行全局线路一致性校验）</strong>：点击顶栏线缆图标打开 <strong>「全局线路」</strong> 窗口，可一览空间内所有共享线路的首端模型、末端模型与绑定端子，随时核查是否存在『只绑了单端悬空』、『两端电压等级不一致』或『一端模型已被删除』的异常提示。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>第 4 步（运行全局线路一致性校验）</strong>：点击顶栏线缆图标打开 <strong>「全局线路」</strong> 窗口，可一览空间内所有共享线路的首端模型、末端模型与绑定端子，随时核查是否存在『只绑了单端悬空』、『两端电压等级不一致』或『一端模型已被删除』的异常提示。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -3242,17 +3707,26 @@
             <div class="handson-title">手把手配置空间通用的量测类型与设备默认量测项</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text"><strong>打开量测配置中心</strong>：切换到左侧「图元库」页签，点击最底部左侧的 <strong>「量测定义」</strong> 按钮。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>打开量测配置中心</strong>：切换到左侧「图元库」页签，点击最底部左侧的 <strong>「量测定义」</strong> 按钮。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>维护量测类型字典</strong>：在量测类型列表中，定义平台支持的物理量（如 <code>p</code> 有功功率、<code>q</code> 无功功率、<code>u</code> 电压、<code>i</code> 电流、<code>f</code> 频率、<code>soc</code> 荷电状态、<code>h2_flow</code> 氢气流量、<code>temp</code> 供水温度、<code>status</code> 开关遥信等），设置每种类型的默认单位（<code>MW / MVar / kV / A</code>）、保留小数位数、前缀标签与显示文字颜色。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>维护量测类型字典</strong>：在量测类型列表中，定义平台支持的物理量（如 <code>p</code> 有功功率、<code>q</code> 无功功率、<code>u</code> 电压、<code>i</code> 电流、<code>f</code> 频率、<code>soc</code> 荷电状态、<code>h2_flow</code> 氢气流量、<code>temp</code> 供水温度、<code>status</code> 开关遥信等），设置每种类型的默认单位（<code>MW / MVar / kV / A</code>）、保留小数位数、前缀标签与显示文字颜色。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text"><strong>配置设备默认量测模板（Device Profiles）</strong>：切换到设备默认量测页签，为『双绕组主变』、『交流母线』、『交流断路器』等设备类勾选默认生成的量测组合（例如主变默认自动生成高压侧 P/Q/I 与低压侧 P/Q/I），点击保存后对整个工作空间生效。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>配置设备默认量测模板（Device Profiles）</strong>：切换到设备默认量测页签，为『双绕组主变』、『交流母线』、『交流断路器』等设备类勾选默认生成的量测组合（例如主变默认自动生成高压侧 P/Q/I 与低压侧 P/Q/I），点击保存后对整个工作空间生效。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -3281,21 +3755,33 @@
             <div class="handson-title">手把手给单台设备挂接遥测测点并在画布调整展示框</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text"><strong>方式一（画布右键秒加默认量测）</strong>：在画布上对着目标设备（如 <code>#1主变</code>）点击 <strong>鼠标右键 → 「量测显示 ▸ 添加量测」</strong>，系统会直接按刚才配好的默认模板为该主变生成整组量测项！如果已有量测，同一子菜单里的 <strong>「修改量测」</strong> 和 <strong>「删除量测」</strong> 会自动亮起可用。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>方式一（画布右键秒加默认量测）</strong>：在画布上对着目标设备（如 <code>#1主变</code>）点击 <strong>鼠标右键 → 「量测显示 ▸ 添加量测」</strong>，系统会直接按刚才配好的默认模板为该主变生成整组量测项！如果已有量测，同一子菜单里的 <strong>「修改量测」</strong> 和 <strong>「删除量测」</strong> 会自动亮起可用。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>方式二（在右侧面板或双击浮窗精细编辑）</strong>：单击选中设备，切换到右侧 <strong>「图元 → 量测」</strong> 子页签（或直接双击设备打开独立大浮窗），在表格内直接点击单元格行内编辑 <strong>量测名称、测点编码（<code>pointId</code>，如 <code>CD_110_TR1_P</code>）、模拟数值与单位</strong>。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>方式二（在右侧面板或双击浮窗精细编辑）</strong>：单击选中设备，切换到右侧 <strong>「图元 → 量测」</strong> 子页签（或直接双击设备打开独立大浮窗），在表格内直接点击单元格行内编辑 <strong>量测名称、测点编码（<code>pointId</code>，如 <code>CD_110_TR1_P</code>）、模拟数值与单位</strong>。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text"><strong>一键恢复【默认】测点名</strong>：如果不小心把某行测点编码改乱了，点击该行右侧的 <strong>「默认」</strong> 按钮，立即按设备编号规则还原标准测点编码。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>一键恢复【默认】测点名</strong>：如果不小心把某行测点编码改乱了，点击该行右侧的 <strong>「默认」</strong> 按钮，立即按设备编号规则还原标准测点编码。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">4</span>
-                    <div class="handson-text"><strong>点亮顶栏 <code>M</code> 并在画布拖拽摆位</strong>：点击顶栏显示组的粗体字母 <strong>「M」（显示设备量测）</strong>，画布上所有带量测的设备旁立刻浮现遥测数据框。直接用鼠标按住某个量测框拖到母线或主变侧面的空白走廊即可（当画布缩放到很小的鸟瞰比例时，系统会自动开启 LOD 细节简化策略暂时收起细小文字，放大视口即自动重现）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>点亮顶栏 <code>M</code> 并在画布拖拽摆位</strong>：点击顶栏显示组的粗体字母 <strong>「M」（显示设备量测）</strong>，画布上所有带量测的设备旁立刻浮现遥测数据框。直接用鼠标按住某个量测框拖到母线或主变侧面的空白走廊即可（当画布缩放到很小的鸟瞰比例时，系统会自动开启 LOD 细节简化策略暂时收起细小文字，放大视口即自动重现）。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -3334,21 +3820,33 @@
             <div class="handson-title">手把手定制符合目标系统规范的 E 文件导出表结构</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text"><strong>打开接口定义窗口</strong>：点击顶栏软盘保存按钮右侧的文档图标 <strong>「打开 E 文件接口定义」</strong>（顶栏右侧也会实时显示当前生效模板名，如『原始定义』）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>打开接口定义窗口</strong>：点击顶栏软盘保存按钮右侧的文档图标 <strong>「打开 E 文件接口定义」</strong>（顶栏右侧也会实时显示当前生效模板名，如『原始定义』）。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>一键加载行业标准预定义模板</strong>：点击窗口顶部工具栏的 <strong>「加载预定义模板」</strong>，可直接在内置模板（如国网标准 E 格式、DMS 配网实时数据库导出规则、EMS 主网实时库导出规则等）之间切换；若合作厂家给了 <code>.e</code> 模板表头定义文件，点 <strong>「从文件加载」</strong> 即可自动解析表名、列名与中文注释；调好后点 <strong>「保存成文件」</strong> 可留存团队标准。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>一键加载行业标准预定义模板</strong>：点击窗口顶部工具栏的 <strong>「加载预定义模板」</strong>，可直接在内置模板（如国网标准 E 格式、DMS 配网实时数据库导出规则、EMS 主网实时库导出规则等）之间切换；若合作厂家给了 <code>.e</code> 模板表头定义文件，点 <strong>「从文件加载」</strong> 即可自动解析表名、列名与中文注释；调好后点 <strong>「保存成文件」</strong> 可留存团队标准。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text"><strong>控制哪些设备类参与导出 &amp; 修改输出表名</strong>：在窗口左侧设备类列表中，取消勾选不需要输出的设备类即可整表屏蔽；选中某个类（如 <code>ACGenerator</code>），右侧可将其输出段表名映射为目标系统要求的表名（如 <code>unit</code> 或 <code>SynchronousMachine</code>）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>控制哪些设备类参与导出 &amp; 修改输出表名</strong>：在窗口左侧设备类列表中，取消勾选不需要输出的设备类即可整表屏蔽；选中某个类（如 <code>ACGenerator</code>），右侧可将其输出段表名映射为目标系统要求的表名（如 <code>unit</code> 或 <code>SynchronousMachine</code>）。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">4</span>
-                    <div class="handson-text"><strong>勾选导出列、改导出英文列名与上下调列序</strong>：在右侧字段映射表中，勾选或取消 <strong>「是否导出」</strong> 复选框，修改 <strong>「导出字段名」</strong> 列，并用上移/下移按钮把列顺序调得跟对方数据库导入脚本一模一样，最后点击右下角保存。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>勾选导出列、改导出英文列名与上下调列序</strong>：在右侧字段映射表中，勾选或取消 <strong>「是否导出」</strong> 复选框，修改 <strong>「导出字段名」</strong> 列，并用上移/下移按钮把列顺序调得跟对方数据库导入脚本一模一样，最后点击右下角保存。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -3377,21 +3875,33 @@
             <div class="handson-title">导出前在浏览器里把生成的 E 文件逐表看个通透</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text">在「E文件接口定义」窗口右上角点击 <strong>「查看/编辑E文件」</strong> 按钮，系统会立即按当前模板实时生成整份 E 文件记录并打开在线编辑器。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">在「E文件接口定义」窗口右上角点击 <strong>「查看/编辑E文件」</strong> 按钮，系统会立即按当前模板实时生成整份 E 文件记录并打开在线编辑器。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>按 <code>&lt;表名&gt;</code> 分节快速切换</strong>：编辑器顶部一排标签页按标准输出顺序排列（先是只读系统头表如 <code>&lt;BaseValue&gt;</code>、<code>&lt;BaseVoltage&gt;</code>、<code>&lt;SubControlArea&gt;</code>、<code>&lt;Substation&gt;</code>，随后是 <code>&lt;BusbarSection&gt;</code>、<code>&lt;PowerTransformer&gt;</code>、<code>&lt;Breaker&gt;</code>、<code>&lt;ACLineSegment&gt;</code> 及容器成员关系表等），点哪个标签就看哪张表，鼠标悬停在英文列头上还会浮出中文含义提示。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>按 <code>&lt;表名&gt;</code> 分节快速切换</strong>：编辑器顶部一排标签页按标准输出顺序排列（先是只读系统头表如 <code>&lt;BaseValue&gt;</code>、<code>&lt;BaseVoltage&gt;</code>、<code>&lt;SubControlArea&gt;</code>、<code>&lt;Substation&gt;</code>，随后是 <code>&lt;BusbarSection&gt;</code>、<code>&lt;PowerTransformer&gt;</code>、<code>&lt;Breaker&gt;</code>、<code>&lt;ACLineSegment&gt;</code> 及容器成员关系表等），点哪个标签就看哪张表，鼠标悬停在英文列头上还会浮出中文含义提示。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text"><strong>外键关联行一键跳转</strong>：把鼠标移到 <code>st_id</code>（所属厂站 ID）、<code>bv_id</code>（基准电压 ID）等跨表引用单元格上时，会浮现快捷 <strong>「跳转」</strong> 按钮，点一下直接跳到被引用表的对应定义行核对。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>外键关联行一键跳转</strong>：把鼠标移到 <code>st_id</code>（所属厂站 ID）、<code>bv_id</code>（基准电压 ID）等跨表引用单元格上时，会浮现快捷 <strong>「跳转」</strong> 按钮，点一下直接跳到被引用表的对应定义行核对。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">4</span>
-                    <div class="handson-text"><strong>在线微调与直接导出</strong>：对于非只读的业务设备表，支持直接在表格或文本视图里修改字段值、搜索关键字，确认无误后直接点击另存导出即可。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>在线微调与直接导出</strong>：对于非只读的业务设备表，支持直接在表格或文本视图里修改字段值、搜索关键字，确认无误后直接点击另存导出即可。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -3420,17 +3930,26 @@
             <div class="handson-title">手把手按正确格式与编码导出成果文件</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text"><strong>单模型一键导出</strong>：把鼠标悬停在顶栏下载图标 <strong>「导出文件」</strong> 上，展开 5 个选项：<strong>① 导出 E、JSON 和 SVG</strong>（选一次目录，同名三件套同时落盘，归档最省心）；<strong>② 导出 E 文件</strong>；<strong>③ 导出 SVG</strong>（100% 自包含矢量图，已内联全部样式与自定义图片）；<strong>④ 导出 JSON</strong>；<strong>⑤ 导出 CIM/XML</strong>（IEC 61970 CIM16 标准 RDF/XML）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>单模型一键导出</strong>：把鼠标悬停在顶栏下载图标 <strong>「导出文件」</strong> 上，展开 5 个选项：<strong>① 导出 E、JSON 和 SVG</strong>（选一次目录，同名三件套同时落盘，归档最省心）；<strong>② 导出 E 文件</strong>；<strong>③ 导出 SVG</strong>（100% 自包含矢量图，已内联全部样式与自定义图片）；<strong>④ 导出 JSON</strong>；<strong>⑤ 导出 CIM/XML</strong>（IEC 61970 CIM16 标准 RDF/XML）。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>选准字符编码（GBK vs UTF-8）</strong>：鼠标移到上述任意一项右侧的 <code>▸</code> 小箭头上，都会展开 <strong><code>UTF-8</code></strong> 与 <strong><code>GBK</code></strong> 两个子按钮（直接点击『导出 E 文件』主按钮默认采用兼容性最好的 <code>GBK</code>，其余格式默认 <code>UTF-8</code>）。只要对接的是传统 C++/Fortran 潮流计算程序或老调度系统，选 <strong>GBK</strong> 绝对不乱码；对接新一代云平台、Python/Java 程序选 <strong>UTF-8</strong>。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>选准字符编码（GBK vs UTF-8）</strong>：鼠标移到上述任意一项右侧的 <code>▸</code> 小箭头上，都会展开 <strong><code>UTF-8</code></strong> 与 <strong><code>GBK</code></strong> 两个子按钮（直接点击『导出 E 文件』主按钮默认采用兼容性最好的 <code>GBK</code>，其余格式默认 <code>UTF-8</code>）。只要对接的是传统 C++/Fortran 潮流计算程序或老调度系统，选 <strong>GBK</strong> 绝对不乱码；对接新一代云平台、Python/Java 程序选 <strong>UTF-8</strong>。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text"><strong>跨方案多厂站合并导出一份全网 E 文件</strong>：点击顶栏三节点网络图标打开 <strong>「全网拓扑」</strong> 窗口 → 在模型树里勾选需要拼接的所有变电站与馈线模型（可按模型类型快速筛选） → 选择导出模板与字符编码 → 点击导出。平台会自动通过「全局线路」把各站边界打通合并为同一张大电网 <code>.e</code> 文件！</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>跨方案多厂站合并导出一份全网 E 文件</strong>：点击顶栏三节点网络图标打开 <strong>「全网拓扑」</strong> 窗口 → 在模型树里勾选需要拼接的所有变电站与馈线模型（可按模型类型快速筛选） → 选择导出模板与字符编码 → 点击导出。平台会自动通过「全局线路」把各站边界打通合并为同一张大电网 <code>.e</code> 文件！</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -3459,25 +3978,40 @@
             <div class="handson-title">手把手使用「发送模型」完成在线推送与本机零依赖自测</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text">点击顶栏 <strong>纸飞机图标「发送」</strong> 打开 <strong>「发送模型」</strong> 窗口（左栏为发送配置，右栏为现成的接收端服务端代码）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">点击顶栏 <strong>纸飞机图标「发送」</strong> 打开 <strong>「发送模型」</strong> 窗口（左栏为发送配置，右栏为现成的接收端服务端代码）。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>填写目标 URL</strong>：在左栏顶部 <code>目标 URL</code> 输入接收端接口地址。如果你想立刻在本地试一把通不通，直接填本平台自带的联调接收端点：<code>http://127.0.0.1:5174/webgrp/v1/receive</code>（开发态默认端口 5174）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>填写目标 URL</strong>：在左栏顶部 <code>目标 URL</code> 输入接收端接口地址。如果你想立刻在本地试一把通不通，直接填本平台自带的联调接收端点：<code>http://127.0.0.1:5174/webgrp/v1/receive</code>（开发态默认端口 5174）。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text"><strong>勾选发送格式、编码与 E 模板</strong>：在 <code>发送格式</code> 表里任意组合勾选 <code>JSON</code>、<code>E 文件</code>、<code>SVG</code>、<code>CIM/XML</code> 四种格式，并在每行右侧单独选 <code>UTF-8</code> 或 <code>GBK</code>；若勾选了 E 文件，还可在下方指定专用 <code>E 文件模板</code>。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>勾选发送格式、编码与 E 模板</strong>：在 <code>发送格式</code> 表里任意组合勾选 <code>JSON</code>、<code>E 文件</code>、<code>SVG</code>、<code>CIM/XML</code> 四种格式，并在每行右侧单独选 <code>UTF-8</code> 或 <code>GBK</code>；若勾选了 E 文件，还可在下方指定专用 <code>E 文件模板</code>。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">4</span>
-                    <div class="handson-text"><strong>一键复制 Python / Node.js 接收端代码</strong>：如果外部团队还没写接收接口，直接在窗口右栏顶部切换 <strong><code>Python</code></strong>（基于 Flask）或 <strong><code>Node.js</code></strong>（零依赖原生 <code>http</code> 模块），点右上角 <strong>「复制」</strong> 按钮拷走 40 行现成代码跑起来就能收文件！</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>一键复制 Python / Node.js 接收端代码</strong>：如果外部团队还没写接收接口，直接在窗口右栏顶部切换 <strong><code>Python</code></strong>（基于 Flask）或 <strong><code>Node.js</code></strong>（零依赖原生 <code>http</code> 模块），点右上角 <strong>「复制」</strong> 按钮拷走 40 行现成代码跑起来就能收文件！</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">5</span>
-                    <div class="handson-text">点击左栏底部蓝色 <strong>「发送」</strong> 按钮，下方立即显示绿色发送成功回执与字节统计。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">点击左栏底部蓝色 <strong>「发送」</strong> 按钮，下方立即显示绿色发送成功回执与字节统计。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -3516,21 +4050,33 @@
             <div class="handson-title">手把手盘点、导出或重置你在平台里改过的所有定制配置</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text">点击顶栏保存按钮左侧的滑块图标 <strong>「用户自定义修改管理」</strong>。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">点击顶栏保存按钮左侧的滑块图标 <strong>「用户自定义修改管理」</strong>。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text">在弹窗中按业务领域查看所有偏离出厂默认值的定制记录（涵盖：<strong>自定义元件、内置元件属性覆盖、配色与画布主题、平台量测配置、E文件接口映射、组合图形模板</strong>）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">在弹窗中按业务领域查看所有偏离出厂默认值的定制记录（涵盖：<strong>自定义元件、内置元件属性覆盖、配色与画布主题、平台量测配置、E文件接口映射、组合图形模板</strong>）。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text"><strong>打包分享团队标准（不含涉密工程图纸）</strong>：勾选你想分享的定制项，点击导出配置快照包（<code>.json</code>）发给同事；同事在自己的「用户自定义修改管理」点导入，全组立刻用上完全一致的自定义图元、国标色表和导出列名！</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>打包分享团队标准（不含涉密工程图纸）</strong>：勾选你想分享的定制项，点击导出配置快照包（<code>.json</code>）发给同事；同事在自己的「用户自定义修改管理」点导入，全组立刻用上完全一致的自定义图元、国标色表和导出列名！</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">4</span>
-                    <div class="handson-text"><strong>精准反悔还原</strong>：如果某一项内置元件参数被改乱了，只需单独选中那一条点击还原默认，不会误伤你辛苦画好的其他自定义元件。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>精准反悔还原</strong>：如果某一项内置元件参数被改乱了，只需单独选中那一条点击还原默认，不会误伤你辛苦画好的其他自定义元件。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -3559,17 +4105,26 @@
             <div class="handson-title">手把手定制精简版工作台界面</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text">点击顶栏右上角（<code>RT-WS</code> 指示灯左侧）的 <strong>「界面定制设置」</strong> 按钮。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">点击顶栏右上角（<code>RT-WS</code> 指示灯左侧）的 <strong>「界面定制设置」</strong> 按钮。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text">在弹窗内按分组勾选或取消勾选：<strong>顶栏按钮</strong>（例如给纯看图审图人员隐藏『元件定义』『E文件接口定义』『发送』）、<strong>页面模块</strong>（左栏、右栏、底部状态栏及各子页签显隐）、<strong>图元库类别与具体图元显隐及排列顺序</strong>。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">在弹窗内按分组勾选或取消勾选：<strong>顶栏按钮</strong>（例如给纯看图审图人员隐藏『元件定义』『E文件接口定义』『发送』）、<strong>页面模块</strong>（左栏、右栏、底部状态栏及各子页签显隐）、<strong>图元库类别与具体图元显隐及排列顺序</strong>。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text">点击保存后配置立即落盘写入服务端 <code>ui-customization.config.json</code>，刷新网页依然保持精简形态。系统强制锁死保护「界面定制设置」按钮自身不可被隐藏，随时都能再点开恢复全功能视图。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">点击保存后配置立即落盘写入服务端 <code>ui-customization.config.json</code>，刷新网页依然保持精简形态。系统强制锁死保护「界面定制设置」按钮自身不可被隐藏，随时都能再点开恢复全功能视图。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -3607,6 +4162,15 @@
         
       </section>
     
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/62-ch15-command-palette-shortcuts.png" data-lightbox-caption="图 15-3 按 `Ctrl + K` 唤出全局命令面板，即时检索全部建模命令与快捷键组合">
+          <img src="./screenshots/62-ch15-command-palette-shortcuts.png" alt="图 15-3 按 `Ctrl + K` 唤出全局命令面板，即时检索全部建模命令与快捷键组合" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 15-3 按 <code>Ctrl + K</code> 唤出全局命令面板，即时检索全部建模命令与快捷键组合</figcaption>
+      </figure>
+    
     </article>
   
 
@@ -3626,17 +4190,26 @@
             <div class="handson-title">手把手在浏览器里直接试调任意后端接口</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text">在浏览器访问后端地址加 <code>/swigger</code>（本机开发态为 <code>http://127.0.0.1:5174/swigger</code>）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">在浏览器访问后端地址加 <code>/swigger</code>（本机开发态为 <code>http://127.0.0.1:5174/swigger</code>）。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text">在左侧接口目录按域（<code>空间 / 方案 / 图元库 / 运行时态 / 拓扑 / 控制台写操作 / 配置</code>）点击任意接口（如 <code>GET /webgrp/v1/schemes/tree</code>）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">在左侧接口目录按域（<code>空间 / 方案 / 图元库 / 运行时态 / 拓扑 / 控制台写操作 / 配置</code>）点击任意接口（如 <code>GET /webgrp/v1/schemes/tree</code>）。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text">在右侧参数框填入查询参数（如 <code>space=default</code>），点击 <strong>「发送请求 / Try it」</strong>，下方直接展示 HTTP 状态码与语法高亮的可折叠 JSON 响应树，点右上角复制按钮即可拷走返回报文。</div>
+                    <div class="handson-body">
+                      <div class="handson-text">在右侧参数框填入查询参数（如 <code>space=default</code>），点击 <strong>「发送请求 / Try it」</strong>，下方直接展示 HTTP 状态码与语法高亮的可折叠 JSON 响应树，点右上角复制按钮即可拷走返回报文。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -3678,6 +4251,15 @@ curl -s -X POST &quot;http://127.0.0.1:5174/webgrp/v1/control/select&quot; \
       </section>
     
 
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/48-v1-rest-swigger-response.png" data-lightbox-caption="图 16-2 在 `/swigger` 实时试调 `/webgrp/v1` REST 接口并返回标准 `{ ok, data }` JSON 信封实景">
+          <img src="./screenshots/48-v1-rest-swigger-response.png" alt="图 16-2 在 `/swigger` 实时试调 `/webgrp/v1` REST 接口并返回标准 `{ ok, data }` JSON 信封实景" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 16-2 在 <code>/swigger</code> 实时试调 <code>/webgrp/v1</code> REST 接口并返回标准 <code>{ ok, data }</code> JSON 信封实景</figcaption>
+      </figure>
+    
+
       <section class="manual-subsection">
         <h3>16.3 模型更新 WebSocket 实时订阅（<code>/webgrp/v1/subscriptions/ws</code>）</h3>
         <p>外部仿真或调度程序只需建立 WebSocket 连接至 <code>ws://127.0.0.1:5174/webgrp/v1/subscriptions/ws?space=default</code>，连接后发送一条 JSON 订阅报文；此后只要用户在网页端保存模型、导入方案、完成拓扑修复，或外部通过离线 MCP 工具更新磁盘模型，订阅端都会毫秒级自动收到最新生成的 JSON / E / CIM Base64 推送：</p>
@@ -3692,6 +4274,15 @@ curl -s -X POST &quot;http://127.0.0.1:5174/webgrp/v1/control/select&quot; \
 }</code></pre>
         
       </section>
+    
+
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/49-rt-ws-token-status.png" data-lightbox-caption="图 16-3 顶栏最右侧 `RT-WS` 绿色在线连接指示灯与点击复制页面 `token` 交互提示特写">
+          <img src="./screenshots/49-rt-ws-token-status.png" alt="图 16-3 顶栏最右侧 `RT-WS` 绿色在线连接指示灯与点击复制页面 `token` 交互提示特写" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 16-3 顶栏最右侧 <code>RT-WS</code> 绿色在线连接指示灯与点击复制页面 <code>token</code> 交互提示特写</figcaption>
+      </figure>
     
 
       <section class="manual-subsection">
@@ -3751,6 +4342,15 @@ curl -s -X POST &quot;http://127.0.0.1:5174/webgrp/v1/control/select&quot; \
       </section>
     
 
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/50-mcp-tools-list-response.png" data-lightbox-caption="图 16-4 Streamable HTTP `POST /mcp`（`tools/list`）实时返回的 59 项 `gmp_*` 工具与安全分级标注实景">
+          <img src="./screenshots/50-mcp-tools-list-response.png" alt="图 16-4 Streamable HTTP `POST /mcp`（`tools/list`）实时返回的 59 项 `gmp_*` 工具与安全分级标注实景" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 16-4 Streamable HTTP <code>POST /mcp</code>（<code>tools/list</code>）实时返回的 59 项 <code>gmp_*</code> 工具与安全分级标注实景</figcaption>
+      </figure>
+    
+
       <section class="manual-subsection">
         <h3>16.6 手把手：让 AI 通过 MCP 端到端建图、连线、校核与导出</h3>
         
@@ -3759,29 +4359,47 @@ curl -s -X POST &quot;http://127.0.0.1:5174/webgrp/v1/control/select&quot; \
             <div class="handson-title">典型 AI 协同建模 6 步工作流（开着浏览器实时看 AI 画图）</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text"><strong>确认目标页面</strong>：让 AI 先调 <code>gmp_list_runtime_clients</code> 拿到在线画布的 <code>token</code>（单页面在线可省略），或先调 <code>gmp_switch_model</code> / <code>gmp_create_model</code> 切到目标空白模型。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>确认目标页面</strong>：让 AI 先调 <code>gmp_list_runtime_clients</code> 拿到在线画布的 <code>token</code>（单页面在线可省略），或先调 <code>gmp_switch_model</code> / <code>gmp_create_model</code> 切到目标空白模型。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>摆放图元与改参</strong>：AI 连续调用 <code>gmp_add_device</code> 放入母线、主变、断路器、负荷等图元，再用 <code>gmp_update_device_property</code> 写入额定电压、容量和设备命名。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>摆放图元与改参</strong>：AI 连续调用 <code>gmp_add_device</code> 放入母线、主变、断路器、负荷等图元，再用 <code>gmp_update_device_property</code> 写入额定电压、容量和设备命名。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text"><strong>自动端子连线与整理</strong>：AI 调用 <code>gmp_canvas_connect_devices</code> 将各设备端子相连（单端子图元与母线可自动推导端子 ID 并触发电压继承），若版面较挤可调 <code>gmp_canvas_arrange</code>（<code>autoAlign</code> / <code>redrawRoutes</code>）一键拉直整理；误操作可随时 <code>gmp_canvas_undo</code> 撤回。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>自动端子连线与整理</strong>：AI 调用 <code>gmp_canvas_connect_devices</code> 将各设备端子相连（单端子图元与母线可自动推导端子 ID 并触发电压继承），若版面较挤可调 <code>gmp_canvas_arrange</code>（<code>autoAlign</code> / <code>redrawRoutes</code>）一键拉直整理；误操作可随时 <code>gmp_canvas_undo</code> 撤回。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">4</span>
-                    <div class="handson-text"><strong>实时拓扑排错与截图复核</strong>：AI 调用 <code>gmp_check_topology</code>（<code>target=&quot;current&quot;</code>）检查是否有悬空端子或电压冲突，必要时调 <code>gmp_repair_topology</code> 自动修参，并可调 <code>gmp_capture_runtime_screenshot</code> 查看真实画布渲染效果。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>实时拓扑排错与截图复核</strong>：AI 调用 <code>gmp_check_topology</code>（<code>target=&quot;current&quot;</code>）检查是否有悬空端子或电压冲突，必要时调 <code>gmp_repair_topology</code> 自动修参，并可调 <code>gmp_capture_runtime_screenshot</code> 查看真实画布渲染效果。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">5</span>
-                    <div class="handson-text"><strong>落盘保存并导出交付件</strong>：AI 调 <code>gmp_save_model</code>（<code>scope=&quot;currentModel&quot;</code>）写盘，随后调 <code>gmp_export_model</code> 或 <code>gmp_batch_export_models</code>（带 <code>mergeE=true</code>）生成标准 E 文件、SVG 与 CIM/XML。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>落盘保存并导出交付件</strong>：AI 调 <code>gmp_save_model</code>（<code>scope=&quot;currentModel&quot;</code>）写盘，随后调 <code>gmp_export_model</code> 或 <code>gmp_batch_export_models</code>（带 <code>mergeE=true</code>）生成标准 E 文件、SVG 与 CIM/XML。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">6</span>
-                    <div class="handson-text"><strong>无人值守批量离线模式</strong>：若只是后台批量巡检、修改大量模型 JSON 或全空间导出，AI 无需打开任何浏览器页面，直接调用 <code>gmp_offline_*</code>、<code>gmp_batch_export_models</code> 与 <code>gmp_space_export_artifacts</code> 即可全自动跑完。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>无人值守批量离线模式</strong>：若只是后台批量巡检、修改大量模型 JSON 或全空间导出，AI 无需打开任何浏览器页面，直接调用 <code>gmp_offline_*</code>、<code>gmp_batch_export_models</code> 与 <code>gmp_space_export_artifacts</code> 即可全自动跑完。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>
@@ -3793,6 +4411,15 @@ curl -s -X POST &quot;http://127.0.0.1:5174/webgrp/v1/control/select&quot; \
       </section>
     
 
+      <figure class="manual-figure">
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/51-mcp-ai-end2end-modeling.png" data-lightbox-caption="图 16-5 AI 通过 MCP 端到端摆放一次设备、正交连线并运行「图上拓扑」校核零错误的真实画布实景">
+          <img src="./screenshots/51-mcp-ai-end2end-modeling.png" alt="图 16-5 AI 通过 MCP 端到端摆放一次设备、正交连线并运行「图上拓扑」校核零错误的真实画布实景" loading="lazy" />
+          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+        </div>
+        <figcaption>图 16-5 AI 通过 MCP 端到端摆放一次设备、正交连线并运行「图上拓扑」校核零错误的真实画布实景</figcaption>
+      </figure>
+    
+
       <section class="manual-subsection">
         <h3>16.7 内置「AI 建模助手」工程控制台（DeepSeek + Agent Harness + 50+ 人并发）手把手实操</h3>
         <p>除了供外部 Agent 接入的 MCP 协议外，平台工作台本身已内置一套<strong>开箱即用的「AI 建模助手」工程级非模态控制台浮窗</strong>。其后端由自研 <strong>Agent Harness（多轮 ReAct 执行引擎 + 运行中 Steer 动态注入 + 人工高危审批门控）</strong> 驱动，原生接入 <strong>DeepSeek-V3（<code>deepseek-chat</code>）</strong> 与 <strong>DeepSeek-R1（<code>deepseek-reasoner</code>）</strong>，并与平台 59 项 MCP 工具完全同源、自动强绑定当前浏览器画布的 <code>token</code> 与工作空间，不需要手工配置任何命令行或拷贝 <code>token</code>。</p>
@@ -3800,36 +4427,99 @@ curl -s -X POST &quot;http://127.0.0.1:5174/webgrp/v1/control/select&quot; \
 <p><strong>后端 50+ 人独立并发架构</strong>：后端默认支持 <strong>128 路同时在途并发运行</strong>（可经 <code>AI_MAX_CONCURRENT_RUNS</code> 调整）与 <strong>500 路独立会话记忆</strong>（可经 <code>AI_MAX_SESSIONS</code> 调整），通过 <code>GET /webgrp/ai/status</code> 可随时查看并发容量；每位用户拥有独立 <code>sessionId</code>、本地独立模型/审批策略/最大步数偏好，画布类工具强制锁定发起者本人的 <code>clientToken</code>（阻止跨用户误改他人画布），高危审批与运行中插入指令均严格校验会话与页面归属，SSE 长连接每 15 秒自动保活，50 人以上团队在局域网或服务器上同时使用互不阻塞、绝不串台。</p>
         
           <div class="handson-box">
-            <div class="handson-title">手把手掌握新版 AI 建模助手 7 大高频用法</div>
+            <div class="handson-title">手把手掌握新版 AI 建模助手 7 大高频用法（每步均配实景截图）</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="handson-step-with-img">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text"><strong>打开、8 向调节与主题跟随</strong>：点击顶栏右侧（书本「软件说明书」按钮左侧）的 <strong>星芒图标 <code>✨</code>「AI 助手」</strong>（<code>#topbar-ai-assistant</code>）打开浮窗；拖住窗口四边或四角任意手柄可自由缩放，按住标题栏可拖拽移动，双击标题栏或点最大化按钮可全屏铺开，点最小化可收起为右下角浮条（显示排队数与运行状态）；切换主画面浅色/深色/自定义主题时，AI 窗口自动同步变色。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>打开、8 向调节与主题跟随</strong>：点击顶栏右侧（书本「软件说明书」按钮左侧）的 <strong>星芒图标 <code>✨</code>「AI 助手」</strong>（<code>#topbar-ai-assistant</code>）打开浮窗；拖住窗口四边或四角任意手柄可自由缩放，按住标题栏可拖拽移动，双击标题栏或点最大化按钮可全屏铺开，点最小化可收起为右下角浮条（显示排队数与运行状态）；切换主画面浅色/深色/自定义主题时，AI 窗口（含下拉框与关闭按钮）自动同步变色。</div>
+                      
+                      <figure class="handson-step-figure">
+                        <div class="manual-img-frame" data-lightbox-src="./screenshots/42-ai-dark-theme-split.png" data-lightbox-caption="图 16-6 主画面切换深色主题时，AI 建模助手控制台（含全部下拉框与分屏视图）实时同步深色外观">
+                          <img src="./screenshots/42-ai-dark-theme-split.png" alt="图 16-6 主画面切换深色主题时，AI 建模助手控制台（含全部下拉框与分屏视图）实时同步深色外观" loading="lazy" />
+                          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                        </div>
+                        <figcaption>图 16-6 主画面切换深色主题时，AI 建模助手控制台（含全部下拉框与分屏视图）实时同步深色外观</figcaption>
+                      </figure>
+                    </div>
                   </li>
-                  <li>
+                  <li class="handson-step-with-img">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>配置共享接入与个人运行参数（脱敏不冲突）</strong>：点击右上角 <strong>齿轮图标</strong> 展开设置抽屉 → 填入服务端共享的 <code>DeepSeek API Key</code>（写入 <code>.gitignore</code> 忽略的 <code>data/ai-assistant.config.json</code>，支持进程内写锁防多人并发写冲突，亦兼容环境变量 <code>DEEPSEEK_API_KEY</code>；读取永远仅返回 <code>sk-**<strong>1234</code> 掩码）与 <code>API 地址</code> → 在下方设置</strong>个人审批策略<strong>（<code>仅高危确认</code> / <code>全部写操作确认</code> / <code>全自动执行</code>）与</strong>个人最大步数<strong>（保存在本地浏览器，随每次对话独立下发，多人同时修改互不覆盖） → 点击 </strong>「测通」<strong> 验证延迟后点 </strong>「保存」**。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>配置共享接入与个人运行参数（脱敏不冲突）</strong>：点击右上角 <strong>齿轮图标</strong> 展开设置抽屉 → 填入服务端共享的 <code>DeepSeek API Key</code>（写入 <code>.gitignore</code> 忽略的 <code>data/ai-assistant.config.json</code>，支持进程内写锁防多人并发写冲突，亦兼容环境变量 <code>DEEPSEEK_API_KEY</code>；读取永远仅返回 <code>sk-**<strong>1234</code> 掩码）与 <code>API 地址</code> → 在下方设置</strong>个人审批策略<strong>（<code>仅高危确认</code> / <code>全部写操作确认</code> / <code>全自动执行</code>）与</strong>个人最大步数<strong>（保存在本地浏览器，随每次对话独立下发，多人同时修改互不覆盖） → 点击 </strong>「测通」<strong> 验证延迟后点 </strong>「保存」**。</div>
+                      
+                      <figure class="handson-step-figure">
+                        <div class="manual-img-frame" data-lightbox-src="./screenshots/43-ai-settings-drawer.png" data-lightbox-caption="图 16-7 点击齿轮图标展开窗内配置抽屉：区分服务端共享 API Key（脱敏显示）与个人审批策略/最大步数">
+                          <img src="./screenshots/43-ai-settings-drawer.png" alt="图 16-7 点击齿轮图标展开窗内配置抽屉：区分服务端共享 API Key（脱敏显示）与个人审批策略/最大步数" loading="lazy" />
+                          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                        </div>
+                        <figcaption>图 16-7 点击齿轮图标展开窗内配置抽屉：区分服务端共享 API Key（脱敏显示）与个人审批策略/最大步数</figcaption>
+                      </figure>
+                    </div>
                   </li>
-                  <li>
+                  <li class="handson-step-with-img">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text"><strong>日志 / 结果 / 分屏三态独立浏览</strong>：顶部单行分页栏支持一键切换 <strong><code>日志</code></strong>（完整对话流、DeepSeek-R1 深度思考链折叠框、工具调用时间线与高危审批卡）、<strong><code>结果</code></strong>（大视野独立结果阅读页，支持「上一份 / 下一份」翻阅、<code>渲染 / 原文</code> 视图切换、一键复制、下载 <code>.md</code> 文件、打印及折叠查看工具清单）与 <strong><code>分屏</code></strong>（左日志 + 右结果同屏联动，拖动中间分隔条自由调节比例）。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>日志 / 结果 / 分屏三态独立浏览</strong>：顶部单行分页栏支持一键切换 <strong><code>日志</code></strong>（完整对话流、DeepSeek-R1 深度思考链折叠框、工具调用时间线与高危审批卡）、<strong><code>结果</code></strong>（大视野独立结果阅读页，支持「上一份 / 下一份」翻阅、<code>渲染 / 原文</code> 视图切换、一键复制、下载 <code>.md</code> 文件、打印及折叠查看工具清单）与 <strong><code>分屏</code></strong>（左日志 + 右结果同屏联动，拖动中间分隔条自由调节比例）。</div>
+                      
+                      <figure class="handson-step-figure">
+                        <div class="manual-img-frame" data-lightbox-src="./screenshots/45-ai-result-standalone.png" data-lightbox-caption="图 16-8 切换至独立「结果」大视野阅读页：支持上一份/下一份切换、Markdown 渲染与原文切换、复制/下载/打印及工具清单">
+                          <img src="./screenshots/45-ai-result-standalone.png" alt="图 16-8 切换至独立「结果」大视野阅读页：支持上一份/下一份切换、Markdown 渲染与原文切换、复制/下载/打印及工具清单" loading="lazy" />
+                          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                        </div>
+                        <figcaption>图 16-8 切换至独立「结果」大视野阅读页：支持上一份/下一份切换、Markdown 渲染与原文切换、复制/下载/打印及工具清单</figcaption>
+                      </figure>
+                    </div>
                   </li>
-                  <li>
+                  <li class="handson-step-with-img">
                     <span class="handson-idx">4</span>
-                    <div class="handson-text"><strong>浏览、检索、筛选与安全删除历史指令</strong>：点击标题栏左侧侧栏按钮可显隐「历史指令」侧栏（支持固定/悬浮模式切换与拖宽）；内置关键词实时检索高亮、按时间（全部/今天/近24h/近7天/近30天）和状态（全部/已完成/执行中/失败/已中止）组合筛选；单击定位、双击直达结果页；单条删除、批量删除筛选结果与清空全部均经二次模态确认保护（执行中的任务受保护不可删）；右键历史项支持快捷操作；在底部输入框按 <code>↑ / ↓</code> 方向键可快速翻阅复用历史指令。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>浏览、检索、筛选与安全删除历史指令</strong>：点击标题栏左侧侧栏按钮可显隐「历史指令」侧栏（支持固定/悬浮模式切换与拖宽）；内置关键词实时检索高亮、按时间（全部/今天/近24h/近7天/近30天）和状态（全部/已完成/执行中/失败/已中止）组合筛选；单击定位、双击直达结果页；单条删除、批量删除筛选结果与清空全部均经二次模态确认保护（执行中的任务受保护不可删）；右键历史项支持快捷操作；在底部输入框按 <code>↑ / ↓</code> 方向键可快速翻阅复用历史指令。</div>
+                      
+                      <figure class="handson-step-figure">
+                        <div class="manual-img-frame" data-lightbox-src="./screenshots/44-ai-history-search-delete.png" data-lightbox-caption="图 16-9 左侧历史侧栏关键词搜索高亮（匹配「拓扑」）与删除历史指令时的受控二次确认模态框（高于浮窗层级）">
+                          <img src="./screenshots/44-ai-history-search-delete.png" alt="图 16-9 左侧历史侧栏关键词搜索高亮（匹配「拓扑」）与删除历史指令时的受控二次确认模态框（高于浮窗层级）" loading="lazy" />
+                          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                        </div>
+                        <figcaption>图 16-9 左侧历史侧栏关键词搜索高亮（匹配「拓扑」）与删除历史指令时的受控二次确认模态框（高于浮窗层级）</figcaption>
+                      </figure>
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">5</span>
-                    <div class="handson-text"><strong>指令排队（等候序列托盘）与顺序编辑</strong>：上一条指令正在执行时，继续在输入框输入新指令按 <code>Enter</code>（或点 <strong>「排队」</strong>）将自动加入输入框上方的可折叠 <strong>「等候序列」</strong> 托盘；每条排队指令均支持 <strong>拖拽排序、上移/下移、撤回到输入框编辑、单条删除</strong> 及 <strong>清空队列（二次确认）</strong>，当前任务结束或停止后系统自动按序出队执行下一条。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>指令排队（等候序列托盘）与顺序编辑</strong>：上一条指令正在执行时，继续在输入框输入新指令按 <code>Enter</code>（或点 <strong>「排队」</strong>）将自动加入输入框上方的可折叠 <strong>「等候序列」</strong> 托盘；每条排队指令均支持 <strong>拖拽排序、上移/下移、撤回到输入框编辑、单条删除</strong> 及 <strong>清空队列（二次确认）</strong>，当前任务结束或停止后系统自动按序出队执行下一条。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="handson-step-with-img">
                     <span class="handson-idx">6</span>
-                    <div class="handson-text"><strong>运行中动态插入指令（Steer 修正与补充）</strong>：执行中途如果想临时修正坐标、补充参数或追加检查，无需打断当前进度——直接输入补充要求按 <code>Ctrl + Enter</code>（或点击 <strong>「插入」</strong>，也可点击等候队列中某条指令的 <strong>「插入」</strong>），前端经 <code>POST /webgrp/ai/steer</code> 将指令即时注入正在运行的 Agent Harness；日志中会以 <code>↳</code> 子条实时标注 <code>提交中 / 待注入 / 已落实</code>，模型将在下一轮工具返回后或收尾前完整吸收落实。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>运行中动态插入指令（Steer 修正与补充）</strong>：执行中途如果想临时修正坐标、补充参数或追加检查，无需打断当前进度——直接输入补充要求按 <code>Ctrl + Enter</code>（或点击 <strong>「插入」</strong>，也可点击等候队列中某条指令的 <strong>「插入」</strong>），前端经 <code>POST /webgrp/ai/steer</code> 将指令即时注入正在运行的 Agent Harness；日志中会以 <code>↳</code> 子条实时标注 <code>提交中 / 待注入 / 已落实</code>，模型将在下一轮工具返回后或收尾前完整吸收落实。</div>
+                      
+                      <figure class="handson-step-figure">
+                        <div class="manual-img-frame" data-lightbox-src="./screenshots/46-ai-queue-and-steer.png" data-lightbox-caption="图 16-10 任务执行中同时使用「等候序列」排队托盘（支持拖拽排序/上移/下移/插入/撤回/删除）与运行中 `↳` 插入指令（Steer）实景">
+                          <img src="./screenshots/46-ai-queue-and-steer.png" alt="图 16-10 任务执行中同时使用「等候序列」排队托盘（支持拖拽排序/上移/下移/插入/撤回/删除）与运行中 `↳` 插入指令（Steer）实景" loading="lazy" />
+                          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                        </div>
+                        <figcaption>图 16-10 任务执行中同时使用「等候序列」排队托盘（支持拖拽排序/上移/下移/插入/撤回/删除）与运行中 <code>↳</code> 插入指令（Steer）实景</figcaption>
+                      </figure>
+                    </div>
                   </li>
-                  <li>
+                  <li class="handson-step-with-img">
                     <span class="handson-idx">7</span>
-                    <div class="handson-text"><strong>审阅工具轨迹与高危操作人工审批</strong>：AI 每调用一次 MCP 工具都会在日志流生成可展开卡片（展示工具名、安全徽标 <code>只读/画布/写入/高危</code>、耗时、入参与返回预览）。遇到删除图元/连线/模型/方案/空间或写盘修复等高危工具时，Harness 自动挂起并弹出醒目的 <strong>「高危操作待确认」</strong> 卡片，由本人点击 <strong>「批准执行」</strong> 后放行，点 <strong>「拒绝」</strong> 则立即拦截并由 AI 改走安全方案。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>审阅工具轨迹与高危操作人工审批</strong>：AI 每调用一次 MCP 工具都会在日志流生成可展开卡片（展示工具名、安全徽标 <code>只读/画布/写入/高危</code>、耗时、入参与返回预览）。遇到删除图元/连线/模型/方案/空间或写盘修复等高危工具时，Harness 自动挂起并弹出醒目的 <strong>「高危操作待确认」</strong> 卡片，由本人点击 <strong>「批准执行」</strong> 后放行，点 <strong>「拒绝」</strong> 则立即拦截并由 AI 改走安全方案。</div>
+                      
+                      <figure class="handson-step-figure">
+                        <div class="manual-img-frame" data-lightbox-src="./screenshots/47-ai-tool-timeline-approval.png" data-lightbox-caption="图 16-11 MCP 工具执行时间线展开（含完整入参与返回预览）与红色「高危操作待确认」人工审批门控卡片实景">
+                          <img src="./screenshots/47-ai-tool-timeline-approval.png" alt="图 16-11 MCP 工具执行时间线展开（含完整入参与返回预览）与红色「高危操作待确认」人工审批门控卡片实景" loading="lazy" />
+                          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                        </div>
+                        <figcaption>图 16-11 MCP 工具执行时间线展开（含完整入参与返回预览）与红色「高危操作待确认」人工审批门控卡片实景</figcaption>
+                      </figure>
+                    </div>
                   </li>
             </ol>
           </div>
@@ -3842,11 +4532,11 @@ curl -s -X POST &quot;http://127.0.0.1:5174/webgrp/v1/control/select&quot; \
     
 
       <figure class="manual-figure">
-        <div class="manual-img-frame" data-lightbox-src="./screenshots/41-ai-assistant-dialog.png" data-lightbox-caption="图 16-2 新版内置「AI 建模助手」工程控制台（分屏视图）：左侧可搜索/筛选/删除历史指令侧栏、中间执行日志与 6 项快捷指令、右侧独立结果页、支持 8 向自由缩放、主画面浅/深/自定义主题跟随及 50+ 人独立并发">
-          <img src="./screenshots/41-ai-assistant-dialog.png" alt="图 16-2 新版内置「AI 建模助手」工程控制台（分屏视图）：左侧可搜索/筛选/删除历史指令侧栏、中间执行日志与 6 项快捷指令、右侧独立结果页、支持 8 向自由缩放、主画面浅/深/自定义主题跟随及 50+ 人独立并发" loading="lazy" />
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/41-ai-assistant-dialog.png" data-lightbox-caption="图 16-12 新版内置「AI 建模助手」浅色分屏全景：左侧历史指令侧栏、中间执行日志与 Steer 子条、右侧实时 Markdown 拓扑核对表与工具清单">
+          <img src="./screenshots/41-ai-assistant-dialog.png" alt="图 16-12 新版内置「AI 建模助手」浅色分屏全景：左侧历史指令侧栏、中间执行日志与 Steer 子条、右侧实时 Markdown 拓扑核对表与工具清单" loading="lazy" />
           <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
         </div>
-        <figcaption>图 16-2 新版内置「AI 建模助手」工程控制台（分屏视图）：左侧可搜索/筛选/删除历史指令侧栏、中间执行日志与 6 项快捷指令、右侧独立结果页、支持 8 向自由缩放、主画面浅/深/自定义主题跟随及 50+ 人独立并发</figcaption>
+        <figcaption>图 16-12 新版内置「AI 建模助手」浅色分屏全景：左侧历史指令侧栏、中间执行日志与 Steer 子条、右侧实时 Markdown 拓扑核对表与工具清单</figcaption>
       </figure>
     
     </article>
@@ -4715,45 +5405,75 @@ curl -s -X POST &quot;http://127.0.0.1:5174/webgrp/v1/control/select&quot; \
             <div class="handson-title">新开任何电网或综合能源项目时，按这 10 步走最稳最快</div>
             <ol class="handson-list">
               
-                  <li>
+                  <li class="">
                     <span class="handson-idx">1</span>
-                    <div class="handson-text"><strong>建空间定边界</strong>：正式工程与测试草稿分开建「工作空间（Space）」，防止测试图元污染生产库。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>建空间定边界</strong>：正式工程与测试草稿分开建「工作空间（Space）」，防止测试图元污染生产库。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>分目录选准类型</strong>：在「模型库」按地市/专题建多级方案，新建模型时准确选定 <code>厂站 / 馈线 / 台区 / 微网</code>，并在右侧「基础」核对 <code>MW / kV / A</code> 与基准容量。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>分目录选准类型</strong>：在「模型库」按地市/专题建多级方案，新建模型时准确选定 <code>厂站 / 馈线 / 台区 / 微网</code>，并在右侧「基础」核对 <code>MW / kV / A</code> 与基准容量。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">3</span>
-                    <div class="handson-text"><strong>定制零件先行</strong>：若项目含特殊非标设备或固定扩展字段，先在「元件定义」与「量测定义」配好类和默认模板，做到后画的所有实例一次带齐属性。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>定制零件先行</strong>：若项目含特殊非标设备或固定扩展字段，先在「元件定义」与「量测定义」配好类和默认模板，做到后画的所有实例一次带齐属性。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">4</span>
-                    <div class="handson-text"><strong>先拉母线骨架</strong>：先放各电压等级母线（或氢/热母管）并水平/竖向拉宽留足间隔余量；改扩建项目可在「基础 → 背景页面」垫上现状模型作参考。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>先拉母线骨架</strong>：先放各电压等级母线（或氢/热母管）并水平/竖向拉宽留足间隔余量；改扩建项目可在「基础 → 背景页面」垫上现状模型作参考。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">5</span>
-                    <div class="handson-text"><strong>摆主设备并存模板</strong>：开启顶栏「对齐标线」，摆好第一串标准主变间隔或馈线间隔，连好线后右键「添加到模板库」，其余同型间隔直接从模板库拖出。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>摆主设备并存模板</strong>：开启顶栏「对齐标线」，摆好第一串标准主变间隔或馈线间隔，连好线后右键「添加到模板库」，其余同型间隔直接从模板库拖出。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">6</span>
-                    <div class="handson-text"><strong>区分双模式连线</strong>：站内等电位短连接直接拖端子画正交连线；带阻抗长度的架空/电缆支路用「自适应路由线路」；跨站共享联络线注册进「全局线路」。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>区分双模式连线</strong>：站内等电位短连接直接拖端子画正交连线；带阻抗长度的架空/电缆支路用「自适应路由线路」；跨站共享联络线注册进「全局线路」。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">7</span>
-                    <div class="handson-text"><strong>整片赋电压并看色验错</strong>：用画布右键「电压基值 ▸ 设置电压基值」按连通岛与主变分端子设好电压，点亮顶栏画笔切到「电压等级」着色，扫一眼全图有无灰色漏填支路。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>整片赋电压并看色验错</strong>：用画布右键「电压基值 ▸ 设置电压基值」按连通岛与主变分端子设好电压，点亮顶栏画笔切到「电压等级」着色，扫一眼全图有无灰色漏填支路。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">8</span>
-                    <div class="handson-text"><strong>跑拓扑清零错误</strong>：点顶栏「图上拓扑」，若有弹窗逐行点击自动定位修复，直到状态栏显示绿底『已拓扑』且零阻断错误。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>跑拓扑清零错误</strong>：点顶栏「图上拓扑」，若有弹窗逐行点击自动定位修复，直到状态栏显示绿底『已拓扑』且零阻断错误。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">9</span>
-                    <div class="handson-text"><strong>挂量测并在线预览 E 表</strong>：点亮顶栏 <code>M</code> 摆好量测框位置；先按 <code>Ctrl + S</code> 保存模型，再打开「E文件接口定义 → 查看/编辑E文件」抽检关键表记录。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>挂量测并在线预览 E 表</strong>：点亮顶栏 <code>M</code> 摆好量测框位置；先按 <code>Ctrl + S</code> 保存模型，再打开「E文件接口定义 → 查看/编辑E文件」抽检关键表记录。</div>
+                      
+                    </div>
                   </li>
-                  <li>
+                  <li class="">
                     <span class="handson-idx">10</span>
-                    <div class="handson-text"><strong>选准编码导出并打空间包备份</strong>：老主站选 <code>GBK</code>、新平台选 <code>UTF-8</code> 或 <code>CIM/XML</code>、写报告选 <code>SVG</code>；里程碑节点点一次顶栏「导出空间」存好 <code>.zip</code> 全量备份。</div>
+                    <div class="handson-body">
+                      <div class="handson-text"><strong>选准编码导出并打空间包备份</strong>：老主站选 <code>GBK</code>、新平台选 <code>UTF-8</code> 或 <code>CIM/XML</code>、写报告选 <code>SVG</code>；里程碑节点点一次顶栏「导出空间」存好 <code>.zip</code> 全量备份。</div>
+                      
+                    </div>
                   </li>
             </ol>
           </div>

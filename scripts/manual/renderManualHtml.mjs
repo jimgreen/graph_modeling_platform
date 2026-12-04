@@ -47,13 +47,29 @@ function renderBlock(block, resolveImgSrc) {
             <div class="handson-title">${escapeHtml(block.stepsTitle || "手把手操作步骤")}</div>
             <ol class="handson-list">
               ${block.steps
-                .map(
-                  (st, i) => `
-                  <li>
+                .map((st, i) => {
+                  const text = typeof st === "string" ? st : String(st?.text ?? "");
+                  const imgSrc = typeof st === "object" && st?.img ? resolveImgSrc(st.img) : "";
+                  const caption = typeof st === "object" && st?.caption ? String(st.caption) : "";
+                  const stepFigHtml = imgSrc
+                    ? `
+                      <figure class="handson-step-figure">
+                        <div class="manual-img-frame" data-lightbox-src="${escapeHtml(imgSrc)}" data-lightbox-caption="${escapeHtml(caption || text)}">
+                          <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(caption || text)}" loading="lazy" />
+                          <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
+                        </div>
+                        ${caption ? `<figcaption>${formatInlineRichText(caption)}</figcaption>` : ""}
+                      </figure>`
+                    : "";
+                  return `
+                  <li class="${imgSrc ? "handson-step-with-img" : ""}">
                     <span class="handson-idx">${i + 1}</span>
-                    <div class="handson-text">${formatInlineRichText(st)}</div>
-                  </li>`
-                )
+                    <div class="handson-body">
+                      <div class="handson-text">${formatInlineRichText(text)}</div>
+                      ${stepFigHtml}
+                    </div>
+                  </li>`;
+                })
                 .join("")}
             </ol>
           </div>
@@ -893,10 +909,56 @@ export function renderManualHtmlDocument({
       flex-shrink: 0;
     }
 
+    .handson-body {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
     .handson-text {
       flex: 1;
       min-width: 0;
       text-align: justify;
+    }
+
+    .handson-step-with-img {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    .handson-step-figure {
+      width: 100%;
+      max-width: 100%;
+      box-sizing: border-box;
+      margin: 2px 0 4px;
+      padding: 6px;
+      border-radius: 6px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color, #e2e8f0);
+      overflow: hidden;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    .handson-step-figure img {
+      display: block;
+      max-width: 100%;
+      width: auto;
+      height: auto;
+      max-height: 68mm;
+      object-fit: contain;
+      margin: 0 auto;
+      background: #ffffff;
+    }
+
+    .handson-step-figure figcaption {
+      margin-top: 4px;
+      font-size: 8.4pt;
+      color: var(--text-muted);
+      line-height: 1.4;
+      text-align: center;
     }
 
     /* 实战避坑提示框 */
@@ -936,8 +998,11 @@ export function renderManualHtmlDocument({
       font-size: inherit;
     }
 
-    /* 截图框：适配 A4 版心宽度与防跨页高度上限 */
+    /* 截图框：严格防超宽，适配 A4 版心宽度与防跨页高度上限 */
     .manual-figure {
+      width: 100%;
+      max-width: 100%;
+      box-sizing: border-box;
       margin: 10px 0 14px;
       border: var(--border);
       border-radius: 6px;
@@ -949,6 +1014,10 @@ export function renderManualHtmlDocument({
 
     .manual-img-frame {
       position: relative;
+      width: 100%;
+      max-width: 100%;
+      box-sizing: border-box;
+      overflow: hidden;
       cursor: zoom-in;
       display: flex;
       justify-content: center;
@@ -1300,8 +1369,9 @@ export function renderManualHtmlDocument({
       }
 
       .manual-figure,
+      .handson-step-figure,
+      .handson-step-with-img,
       .tutorial-step-card,
-      .handson-box,
       .manual-note,
       .manual-codeblock,
       .manual-table tr {
@@ -1309,15 +1379,36 @@ export function renderManualHtmlDocument({
         page-break-inside: avoid !important;
       }
 
+      .manual-subsection,
+      .handson-box,
+      .handson-list li,
+      .handson-body,
+      .manual-figure,
+      .handson-step-figure,
+      .manual-img-frame {
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+        min-width: 0 !important;
+        overflow: hidden !important;
+      }
+
       .manual-img-frame img {
-        max-height: 82mm !important;
+        max-height: 78mm !important;
         max-width: 100% !important;
         width: auto !important;
+        height: auto !important;
+        object-fit: contain !important;
         margin: 0 auto !important;
+      }
+
+      .handson-step-figure .manual-img-frame img {
+        max-height: 62mm !important;
+        max-width: 100% !important;
       }
 
       .step-figure .manual-img-frame img {
         max-height: 68mm !important;
+        max-width: 100% !important;
       }
     }
   </style>

@@ -24,6 +24,11 @@ export const CHAPTERS_PART_1 = [
         ]
       },
       {
+        type: "figure",
+        src: "screenshots/63-ch1-painpoint-topology-binding.png",
+        caption: "图 1-1 图模一体实景：在画布选中「#1主变 50MVA」后，右侧即刻联动展示电气参数与实时量测，彻底告别“先画图、再填表”两张皮"
+      },
+      {
         type: "section",
         title: "1.2 设计目的：让“画出来的接线图”本身就是可直接计算的数据模型",
         paragraphs: [
@@ -85,6 +90,11 @@ export const CHAPTERS_PART_1 = [
             ]
           ]
         }
+      },
+      {
+        type: "figure",
+        src: "screenshots/52-ch1-multi-energy-overview.png",
+        caption: "图 1-3 电-直-氢-热四网耦合综合能源微网实景：交流风光、750V 直流储能、电解制氢母管与园区供热同屏协同建模"
       }
     ]
   },
@@ -116,6 +126,11 @@ export const CHAPTERS_PART_1 = [
           "**调整底部状态栏高度**：把鼠标移到底部状态栏上沿分界线，按住上下拖动即可拉高日志阅读区。"
         ],
         note: "当浏览器窗口宽度缩窄到 **1560px 以下** 时，顶栏中间的功能按钮组会自动收纳进一个 **「工具 ▾」** 下拉菜单，空间四个图标按钮也会收纳进 **「空间操作 ▾」** 菜单；当窗口宽度小于 **1280px** 时，右侧属性面板会自动嵌入到左侧栏页签中，小笔记本分屏也能正常操作全部功能。"
+      },
+      {
+        type: "figure",
+        src: "screenshots/53-ch2-five-zones-sidepanel.png",
+        caption: "图 2-1 工作台五大分区与左右侧边栏「固定 / 自动隐藏 / 隐藏」三态控制及分界线调宽实景"
       },
       {
         type: "section",
@@ -150,6 +165,11 @@ export const CHAPTERS_PART_1 = [
             ["22", "**空间 / AI 助手 / 说明书 / 引导 / 主题 / 定制 / RT-WS**", "右侧管理区：切换/导入导出工作空间、点星芒图标 `✨` 开关内置 DeepSeek AI 建模助手浮窗、阅读或下载 HTML/PDF 说明书、重放 `?` 新手引导、切换浅/深/自定义画布主题、裁剪界面模块、点击 `RT-WS` 复制页面 token。", "全局常驻"]
           ]
         }
+      },
+      {
+        type: "figure",
+        src: "screenshots/54-ch2-topbar-22-buttons.png",
+        caption: "图 2-2 顶部全局工具栏 22 个按钮按 7 大功能域横向分组特写实景"
       },
       {
         type: "section",
@@ -225,6 +245,11 @@ export const CHAPTERS_PART_1 = [
         note: "固定 ID 为 `default` 的默认空间受系统保护，其删除按钮常驻置灰不可删，防止把整个平台删成无空间可用状态；其余自定义空间被删除后，原目录会被移入服务端 `data/trash-spaces/` 回收目录，万一误删仍可由管理员从磁盘找回。"
       },
       {
+        type: "figure",
+        src: "screenshots/55-ch3-space-manage-menu.png",
+        caption: "图 3-2 顶栏工作空间选择器展开实景：切换独立工作空间或点击底部「＋ 新建空间…」创建隔离环境"
+      },
+      {
         type: "section",
         title: "3.3 整空间 ZIP 导出与同名冲突安全导入（跨机迁移手把手）",
         paragraphs: [
@@ -236,6 +261,11 @@ export const CHAPTERS_PART_1 = [
           "**第 2 步（在目标电脑导入空间）**：在另一台电脑打开平台，点击空间下拉框右侧第二个 **上传图标「导入空间」**，选中刚才的 `.zip` 压缩包。",
           "**第 3 步（处理同名冲突，若有）**：如果目标电脑上还没有同名空间，系统直接解压建好新空间并自动切过去；如果目标电脑上**已经存在同名空间**，系统绝不会偷偷加 `-2` 后缀或静默覆盖，而是弹出明确询问框——点 **「确定」** 代表用新包覆盖旧同名空间（原空间进回收目录），点 **「取消」** 则接着弹出输入框让你起一个新名字安全导入。"
         ]
+      },
+      {
+        type: "figure",
+        src: "screenshots/56-ch3-space-zip-export-import.png",
+        caption: "图 3-3 顶栏「空间操作」与整空间 ZIP 导出/导入、重命名及安全删除控制入口实景"
       }
     ]
   },
@@ -343,6 +373,11 @@ export const CHAPTERS_PART_1 = [
           "导入完成后，建议先点一下画布底部右键的 **「自动对齐」** 或 **「连接线重绘」** 微调局部间距，再点击顶栏 **「图上拓扑」** 核查一次连接完整性，最后按 `Ctrl + S` 保存。"
         ],
         note: "左侧面板最底部的 `方案ID` 与 `模型ID` 均支持**左键单击数字直接复制到剪贴板**（上方会浮出绿色『已复制』提示）。在调用 `/webgrp/v1` 接口、配置 MCP 指令或填写全局线路跨站引用时，直接用这个数字 ID 最稳妥，因为就算以后模型改了名字，数字 ID 也永远不变。"
+      },
+      {
+        type: "figure",
+        src: "screenshots/57-ch4-scheme-drag-import.png",
+        caption: "图 4-3 左侧「模型库」多级方案树拖拽排布与方案右键菜单（新建子方案、导入导出及从 SVG / dot 生成模型）"
       }
     ]
   },

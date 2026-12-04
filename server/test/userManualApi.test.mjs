@@ -1,8 +1,13 @@
+import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { apiPath } from "../config.mjs";
+import { apiPath, repositoryRoot } from "../config.mjs";
+import { CHAPTERS_PART_1 } from "../../scripts/manual/chaptersPart1.mjs";
+import { CHAPTERS_PART_2 } from "../../scripts/manual/chaptersPart2.mjs";
+import { CHAPTERS_PART_3 } from "../../scripts/manual/chaptersPart3.mjs";
+import { TUTORIALS_CHAPTER } from "../../scripts/manual/tutorialsData.mjs";
 
 let server;
 let baseUrl = "";
@@ -80,5 +85,57 @@ describe("软件说明书静态访问与 HTML/PDF 附件下载接口", () => {
     expect(res.status).toBe(400);
     const json = await res.json();
     expect(json.error?.code).toBe("INVALID_MANUAL_FORMAT");
+  });
+
+  test("全书每一项操作小节均有对应实拍截图，所有引用图片真实存在，且含防超宽 CSS 守卫", async () => {
+    const manualDir = resolve(repositoryRoot, "public", "user-manual");
+    const chapters = [...CHAPTERS_PART_1, ...CHAPTERS_PART_2, ...CHAPTERS_PART_3];
+    const missingStepSections = [];
+    const missingImages = [];
+
+    for (const ch of chapters) {
+      const blocks = ch.blocks || [];
+      for (let i = 0; i < blocks.length; i += 1) {
+        const b = blocks[i];
+        if (b.type === "figure" && b.src) {
+          const full = resolve(manualDir, b.src);
+          if (!existsSync(full)) missingImages.push(b.src);
+        }
+        if (b.type === "section") {
+          const steps = Array.isArray(b.steps) ? b.steps : [];
+          let hasStepImg = false;
+          for (const st of steps) {
+            if (st && typeof st === "object" && st.img) {
+              hasStepImg = true;
+              const full = resolve(manualDir, st.img);
+              if (!existsSync(full)) missingImages.push(st.img);
+            }
+          }
+          const nextIsFigure = blocks[i + 1]?.type === "figure";
+          if (steps.length > 0 && !hasStepImg && !nextIsFigure) {
+            missingStepSections.push(`${ch.num} ${b.title}`);
+          }
+        }
+      }
+    }
+
+    for (const tut of TUTORIALS_CHAPTER.tutorials || []) {
+      for (const st of tut.steps || []) {
+        expect(st.img, `${tut.title} ${st.stepNo}`).toBeTruthy();
+        if (!existsSync(resolve(manualDir, st.img))) {
+          missingImages.push(st.img);
+        }
+      }
+    }
+
+    expect(missingStepSections).toEqual([]);
+    expect(missingImages).toEqual([]);
+
+    const res = await fetch(`${baseUrl}/user-manual/index.html`);
+    const html = await res.text();
+    expect(html).toContain("max-width: 100% !important");
+    expect(html).toContain("42-ai-dark-theme-split.png");
+    expect(html).toContain("46-ai-queue-and-steer.png");
+    expect(html).toContain("47-ai-tool-timeline-approval.png");
   });
 });

@@ -32,13 +32,20 @@ function resolveBrowserExecutable() {
   return undefined;
 }
 
-/** 收集全文引用的全部不重复截图相对路径 */
+/** 收集全文引用的全部不重复截图相对路径（含章节 figure、步骤内嵌图与实战案例图） */
 function collectReferencedImages(chapters, tutorialsChapter, conclusionChapter) {
   const set = new Set();
   for (const chap of [...chapters, conclusionChapter]) {
     for (const block of chap.blocks || []) {
       if (block.type === "figure" && block.src) {
         set.add(block.src.replace(/^\.?\//, ""));
+      }
+      if (block.type === "section" && Array.isArray(block.steps)) {
+        for (const step of block.steps) {
+          if (step && typeof step === "object" && step.img) {
+            set.add(String(step.img).replace(/^\.?\//, ""));
+          }
+        }
       }
     }
   }
@@ -71,7 +78,7 @@ async function buildCompressedImageMap(page, relPaths) {
         img.onload = res;
         img.onerror = rej;
       });
-      const maxWidth = 1680;
+      const maxWidth = 1440;
       const ratio = img.naturalWidth > maxWidth ? maxWidth / img.naturalWidth : 1;
       const w = Math.round(img.naturalWidth * ratio);
       const h = Math.round(img.naturalHeight * ratio);
@@ -84,7 +91,7 @@ async function buildCompressedImageMap(page, relPaths) {
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(img, 0, 0, w, h);
-      return canvas.toDataURL("image/jpeg", 0.9);
+      return canvas.toDataURL("image/jpeg", 0.82);
     }, `data:image/png;base64,${rawPngBase64}`);
     map.set(relPath, jpegDataUri);
   }
@@ -160,6 +167,40 @@ async function main() {
       );
     });
     await page.emulateMedia({ media: "print" });
+    // 自动化几何审计：确认全书每一张截图均加载正常且在 A4 打印版心内零超宽
+    const layoutAudit = await page.evaluate(() => {
+      const broken = [];
+      const overflowed = [];
+      const imgs = Array.from(document.querySelectorAll(".a4-sheet img"));
+      for (const img of imgs) {
+        if (!img.complete || img.naturalWidth === 0) {
+          broken.push(img.alt || img.src.slice(0, 60));
+          continue;
+        }
+        const rect = img.getBoundingClientRect();
+        const frame = img.closest(".manual-img-frame, .manual-figure, .handson-step-figure");
+        const sheet = img.closest(".a4-sheet") || document.body;
+        const frameRect = frame ? frame.getBoundingClientRect() : sheet.getBoundingClientRect();
+        const sheetRect = sheet.getBoundingClientRect();
+        if (rect.width > frameRect.width + 1.5 || rect.right > sheetRect.right + 1.5) {
+          overflowed.push({
+            alt: img.alt || "(no alt)",
+            imgW: Math.round(rect.width),
+            frameW: Math.round(frameRect.width),
+            imgRight: Math.round(rect.right),
+            sheetRight: Math.round(sheetRect.right)
+          });
+        }
+      }
+      return { totalImages: imgs.length, broken, overflowed };
+    });
+    if (layoutAudit.broken.length > 0) {
+      throw new Error(`存在 ${layoutAudit.broken.length} 张破损截图：${layoutAudit.broken.join("；")}`);
+    }
+    if (layoutAudit.overflowed.length > 0) {
+      throw new Error(`存在 ${layoutAudit.overflowed.length} 张超宽截图：${JSON.stringify(layoutAudit.overflowed.slice(0, 5))}`);
+    }
+    console.log(`[manual] 全书 ${layoutAudit.totalImages} 张截图 A4 几何边界校验通过（0 裂图、0 超宽）`);
     await page.pdf({
       path: PDF_OUTPUT_PATH,
       format: "A4",
@@ -174,7 +215,7 @@ async function main() {
       `,
       footerTemplate: `
         <div style="width:100%;font-size:8.5px;color:#64748b;padding:0 14mm;display:flex;justify-content:space-between;border-top:0.5px solid #e2e8f0;padding-top:3px;font-family:'Microsoft YaHei',sans-serif;">
-          <span>全功能详解 + 5 套分步实战教学</span>
+          <span>全功能图文详解 + 7 套实战教学 + MCP 与 AI 助手控制台</span>
           <span>第 <span class="pageNumber"></span> / <span class="totalPages"></span> 页</span>
         </div>
       `,
