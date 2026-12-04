@@ -11,6 +11,41 @@ import { createMcpToolRegistry } from "../mcp/tools.mjs";
 const MAX_TOOL_OUTPUT_CHARS = 12_000;
 const MAX_PREVIEW_CHARS = 2_400;
 
+/**
+ * 静态工具元数据缓存（validator / JSON Schema / riskLevel 等仅与工具定义有关，不含任何用户或空间状态）。
+ * 50+ 人同时发起 AI 对话时避免重复执行 59 次 Zod -> JSON Schema 编译，防止阻塞事件循环。
+ */
+const staticToolSpecCache = new Map();
+
+function getOrCompileToolSpec(tool) {
+  const cached = staticToolSpecCache.get(tool.name);
+  if (cached) return cached;
+  const shape = tool.inputSchema ?? {};
+  const validator = z.object(shape);
+  const parameters = zodShapeToToolParameters(shape);
+  const riskLevel = classifyToolRisk(tool);
+  const acceptsToken = Object.hasOwn(shape, "token");
+  const spec = {
+    name: tool.name,
+    title: tool.title ?? tool.name,
+    description: tool.description ?? "",
+    riskLevel,
+    acceptsToken,
+    annotations: tool.annotations ?? {},
+    validator,
+    deepSeekTool: {
+      type: "function",
+      function: {
+        name: tool.name,
+        description: tool.description ?? tool.title ?? tool.name,
+        parameters
+      }
+    }
+  };
+  staticToolSpecCache.set(tool.name, spec);
+  return spec;
+}
+
 /** 递归清洗 JSON Schema，剔除部分 OpenAI 兼容服务端不接受的元字段。 */
 function sanitizeJsonSchema(node) {
   if (!node || typeof node !== "object") {
@@ -105,43 +140,34 @@ function formatToolResultForModel(mcpResult) {
  * @param {object} context.paths
  * @param {object} context.runtimeWs
  * @param {object} [context.services]
- * @param {string} [context.clientToken] 前端当前页面 token，自动注入会话类工具
+ * @param {string} [context.clientToken] 前端当前页面 token，强锁定会话类工具，防止多人并发串画布
+ * @param {boolean} [context.strictClientIsolation=true] 未传 clientToken 时禁止隐式操作其他在线页面画布
  */
-export function createHarnessToolkit({ spaceId, paths, runtimeWs, services, clientToken } = {}) {
+export function createHarnessToolkit({
+  spaceId,
+  paths,
+  runtimeWs,
+  services,
+  clientToken,
+  strictClientIsolation = true
+} = {}) {
+  const boundClientToken = typeof clientToken === "string" ? clientToken.trim() : "";
   const registry = createMcpToolRegistry({ spaceId, paths, runtimeWs, services });
   const toolEntries = new Map();
   const deepSeekTools = [];
 
   for (const tool of registry) {
-    const shape = tool.inputSchema ?? {};
-    const zodValidator = z.object(shape);
-    const parameters = zodShapeToToolParameters(shape);
-    const riskLevel = classifyToolRisk(tool);
-    const acceptsToken = Object.hasOwn(shape, "token");
-
+    const spec = getOrCompileToolSpec(tool);
     toolEntries.set(tool.name, {
-      name: tool.name,
-      title: tool.title ?? tool.name,
-      description: tool.description ?? "",
-      riskLevel,
-      acceptsToken,
-      annotations: tool.annotations ?? {},
-      validator: zodValidator,
+      ...spec,
+      // handler 绑定当前请求的 spaceId / paths / runtimeWs，绝不跨用户共享
       handler: tool.handler
     });
-
-    deepSeekTools.push({
-      type: "function",
-      function: {
-        name: tool.name,
-        description: tool.description ?? tool.title ?? tool.name,
-        parameters
-      }
-    });
+    deepSeekTools.push(spec.deepSeekTool);
   }
 
   /**
-   * 执行指定工具：自动注入当前页面 token、执行 Zod 校验并返回适合模型与前端消费的结果。
+   * 执行指定工具：强制绑定当前页面 token（防止多人并发时串操作他人画布）、执行 Zod 校验并返回适合模型与前端消费的结果。
    */
   async function executeTool(name, rawArgs) {
     const entry = toolEntries.get(name);
@@ -159,9 +185,22 @@ export function createHarnessToolkit({ spaceId, paths, runtimeWs, services, clie
     }
 
     const argsObj = rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? { ...rawArgs } : {};
-    // 若模型未显式传 token 且前端传入了当前活动页面的 token，则自动绑定当前页，避免多标签时触发 token-required
-    if (entry.acceptsToken && !argsObj.token && typeof clientToken === "string" && clientToken.trim()) {
-      argsObj.token = clientToken.trim();
+    if (entry.acceptsToken) {
+      if (boundClientToken) {
+        // 多人并发隔离：强制锁定到发起本次 AI 会话的页面 token，阻止模型越权填他人 token 污染其他用户画布
+        argsObj.token = boundClientToken;
+      } else if (strictClientIsolation) {
+        // 当前页面未连上 WS 时，严禁回退控制其他在线用户的画布
+        const msg = "当前页面未建立画布实时连接（RT-WS 离线），无法执行画布工具，已阻止跨页面操作。";
+        return {
+          ok: false,
+          riskLevel: entry.riskLevel,
+          title: entry.title,
+          durationMs: 0,
+          modelText: JSON.stringify({ ok: false, error: { code: "no-client-token", message: msg } }),
+          previewText: msg
+        };
+      }
     }
 
     const parsed = entry.validator.safeParse(argsObj);

@@ -124,6 +124,22 @@ export function toPublicAiConfig(effective) {
   };
 }
 
+/** 进程内按数据根目录串行化配置写操作，防止多人并发保存配置产生读-改-写竞争。 */
+const writeQueueByRoot = new Map();
+
+function enqueueConfigWrite(dataRoot, task) {
+  const key = String(dataRoot);
+  const prev = writeQueueByRoot.get(key) ?? Promise.resolve();
+  const next = prev.catch(() => undefined).then(task);
+  const tracked = next.catch(() => undefined).finally(() => {
+    if (writeQueueByRoot.get(key) === tracked) {
+      writeQueueByRoot.delete(key);
+    }
+  });
+  writeQueueByRoot.set(key, tracked);
+  return next;
+}
+
 /**
  * 保存 AI 助手配置到本机 data/ai-assistant.config.json。
  * 若 payload.apiKey 为空且未设置 clearApiKey=true，则保留已保存的 apiKey。
@@ -132,35 +148,37 @@ export async function writeAiConfig(payload, { dataRoot, env = process.env } = {
   if (!dataRoot) {
     throw new Error("缺少数据根目录，无法保存 AI 助手配置。");
   }
-  const existing = (await readStoredAiConfigFile(dataRoot)) ?? {};
-  const incomingKey = typeof payload?.apiKey === "string" ? payload.apiKey.trim() : "";
-  const clearApiKey = payload?.clearApiKey === true;
-  const nextKey = clearApiKey ? "" : (incomingKey || (typeof existing.apiKey === "string" ? existing.apiKey.trim() : ""));
+  return enqueueConfigWrite(dataRoot, async () => {
+    const existing = (await readStoredAiConfigFile(dataRoot)) ?? {};
+    const incomingKey = typeof payload?.apiKey === "string" ? payload.apiKey.trim() : "";
+    const clearApiKey = payload?.clearApiKey === true;
+    const nextKey = clearApiKey ? "" : (incomingKey || (typeof existing.apiKey === "string" ? existing.apiKey.trim() : ""));
 
-  const nextBaseUrl = payload?.baseUrl !== undefined
-    ? normalizeBaseUrl(payload.baseUrl)
-    : normalizeBaseUrl(existing.baseUrl || env?.DEEPSEEK_BASE_URL || DEFAULT_DEEPSEEK_BASE_URL);
-  if (!/^https?:\/\/.+/iu.test(nextBaseUrl)) {
-    const error = new Error("baseUrl 必须是以 http:// 或 https:// 开头的合法地址。");
-    error.code = "bad-request";
-    throw error;
-  }
+    const nextBaseUrl = payload?.baseUrl !== undefined
+      ? normalizeBaseUrl(payload.baseUrl)
+      : normalizeBaseUrl(existing.baseUrl || env?.DEEPSEEK_BASE_URL || DEFAULT_DEEPSEEK_BASE_URL);
+    if (!/^https?:\/\/.+/iu.test(nextBaseUrl)) {
+      const error = new Error("baseUrl 必须是以 http:// 或 https:// 开头的合法地址。");
+      error.code = "bad-request";
+      throw error;
+    }
 
-  const nextConfig = {
-    apiKey: nextKey,
-    baseUrl: nextBaseUrl,
-    model: payload?.model !== undefined ? normalizeModel(payload.model) : normalizeModel(existing.model),
-    maxSteps: payload?.maxSteps !== undefined ? normalizeMaxSteps(payload.maxSteps) : normalizeMaxSteps(existing.maxSteps),
-    approvalPolicy: payload?.approvalPolicy !== undefined
-      ? normalizeApprovalPolicy(payload.approvalPolicy)
-      : normalizeApprovalPolicy(existing.approvalPolicy),
-    temperature: payload?.temperature !== undefined
-      ? normalizeTemperature(payload.temperature)
-      : normalizeTemperature(existing.temperature),
-    savedAt: new Date().toISOString()
-  };
+    const nextConfig = {
+      apiKey: nextKey,
+      baseUrl: nextBaseUrl,
+      model: payload?.model !== undefined ? normalizeModel(payload.model) : normalizeModel(existing.model),
+      maxSteps: payload?.maxSteps !== undefined ? normalizeMaxSteps(payload.maxSteps) : normalizeMaxSteps(existing.maxSteps),
+      approvalPolicy: payload?.approvalPolicy !== undefined
+        ? normalizeApprovalPolicy(payload.approvalPolicy)
+        : normalizeApprovalPolicy(existing.approvalPolicy),
+      temperature: payload?.temperature !== undefined
+        ? normalizeTemperature(payload.temperature)
+        : normalizeTemperature(existing.temperature),
+      savedAt: new Date().toISOString()
+    };
 
-  await atomicWriteFile(aiConfigFilePath(dataRoot), `${JSON.stringify(nextConfig, null, 2)}\n`, "utf8");
-  const effective = await readEffectiveAiConfig({ dataRoot, env });
-  return toPublicAiConfig(effective);
+    await atomicWriteFile(aiConfigFilePath(dataRoot), `${JSON.stringify(nextConfig, null, 2)}\n`, "utf8");
+    const effective = await readEffectiveAiConfig({ dataRoot, env });
+    return toPublicAiConfig(effective);
+  });
 }

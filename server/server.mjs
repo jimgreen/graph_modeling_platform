@@ -3056,7 +3056,9 @@ export async function createImageServer({
     [routeKey("GET", "/ai/config"), async (ctx) => (await getAiHandlers()).handleGetAiConfig(ctx)],
     [routeKey("PUT", "/ai/config"), async (ctx) => (await getAiHandlers()).handlePutAiConfig(ctx)],
     [routeKey("POST", "/ai/test"), async (ctx) => (await getAiHandlers()).handleTestAiConnection(ctx)],
+    [routeKey("GET", "/ai/status"), async (ctx) => (await getAiHandlers()).handleAiStatus(ctx)],
     [routeKey("POST", "/ai/chat"), async (ctx) => (await getAiHandlers()).handleAiChat(ctx)],
+    [routeKey("POST", "/ai/steer"), async (ctx) => (await getAiHandlers()).handleAiSteer(ctx)],
     [routeKey("POST", "/ai/approvals"), async (ctx) => (await getAiHandlers()).handleAiApproval(ctx)],
     [routeKey("POST", "/ai/sessions/clear"), async (ctx) => (await getAiHandlers()).handleClearAiSession(ctx)]
   ]);
@@ -3143,6 +3145,8 @@ export async function createImageServer({
         || url.pathname === apiPath("/user-manual/download")
         || url.pathname === apiPath("/ai/config")
         || url.pathname === apiPath("/ai/test")
+        || url.pathname === apiPath("/ai/status")
+        || url.pathname === apiPath("/ai/steer")
         || url.pathname === apiPath("/ai/approvals")
         || url.pathname === apiPath("/ai/sessions/clear");
       let spaceCtx = {};

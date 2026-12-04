@@ -10,8 +10,10 @@ import { randomUUID } from "node:crypto";
 import { createHarnessToolkit, requiresApprovalForTool } from "./toolSchemaAdapter.mjs";
 
 const APPROVAL_TIMEOUT_MS = 5 * 60 * 1000;
-const MAX_HISTORY_MESSAGES = 24;
-const MAX_SESSIONS = 40;
+const MAX_HISTORY_MESSAGES = 28;
+const MAX_SESSIONS = 500;
+const DEFAULT_MAX_CONCURRENT_RUNS = 128;
+const MAX_STEER_EXTRA_STEPS = 2;
 
 const COMMON_DEVICE_KINDS_GUIDE = [
   "常用内置图元 kind 速查（调用 gmp_add_device 时必须使用以下准确 kind，更多类型可调 gmp_get_library 查询）：",
@@ -44,11 +46,21 @@ export function buildHarnessSystemPrompt({ spaceId, clientToken, activeModelSumm
   return lines.join("\n");
 }
 
-/** 人工审批门控：挂起高危工具等待前端批准或拒绝。 */
+/** 人工审批门控：挂起高危工具等待前端批准或拒绝，并强绑定会话与页面归属，防多人串审批。 */
 export function createApprovalGate({ timeoutMs = APPROVAL_TIMEOUT_MS } = {}) {
   const pending = new Map();
 
-  function requestApproval({ approvalId = randomUUID(), toolName, toolTitle, riskLevel, args, signal }) {
+  function requestApproval({
+    approvalId = randomUUID(),
+    runId = "",
+    sessionId = "",
+    clientToken = "",
+    toolName,
+    toolTitle,
+    riskLevel,
+    args,
+    signal
+  }) {
     return new Promise((resolve) => {
       const cleanup = () => {
         const record = pending.get(approvalId);
@@ -83,6 +95,9 @@ export function createApprovalGate({ timeoutMs = APPROVAL_TIMEOUT_MS } = {}) {
 
       pending.set(approvalId, {
         approvalId,
+        runId: String(runId ?? ""),
+        sessionId: String(sessionId ?? ""),
+        clientToken: String(clientToken ?? ""),
         toolName,
         toolTitle,
         riskLevel,
@@ -94,10 +109,18 @@ export function createApprovalGate({ timeoutMs = APPROVAL_TIMEOUT_MS } = {}) {
     });
   }
 
-  function resolveApproval(approvalId, { approved, reason } = {}) {
+  function resolveApproval(approvalId, { approved, reason, sessionId, clientToken } = {}) {
     const record = pending.get(String(approvalId ?? ""));
     if (!record) {
       return { found: false };
+    }
+    const reqSession = typeof sessionId === "string" ? sessionId.trim() : "";
+    const reqClient = typeof clientToken === "string" ? clientToken.trim() : "";
+    if (reqSession && record.sessionId && reqSession !== record.sessionId) {
+      return { found: true, forbidden: true, message: "无权审批其他会话的高危操作。" };
+    }
+    if (reqClient && record.clientToken && reqClient !== record.clientToken) {
+      return { found: true, forbidden: true, message: "无权审批其他页面的高危操作。" };
     }
     record.finish({
       approved: Boolean(approved),
@@ -107,28 +130,43 @@ export function createApprovalGate({ timeoutMs = APPROVAL_TIMEOUT_MS } = {}) {
           ? "用户已批准执行。"
           : "用户拒绝执行该操作。"
     });
-    return { found: true, approvalId: record.approvalId, toolName: record.toolName };
+    return {
+      found: true,
+      approvalId: record.approvalId,
+      runId: record.runId,
+      sessionId: record.sessionId,
+      toolName: record.toolName
+    };
   }
 
-  function listPending() {
-    return [...pending.values()].map(({ approvalId, toolName, toolTitle, riskLevel, args }) => ({
-      approvalId,
-      toolName,
-      toolTitle,
-      riskLevel,
-      args
-    }));
+  function listPending({ sessionId } = {}) {
+    const filterSession = typeof sessionId === "string" ? sessionId.trim() : "";
+    return [...pending.values()]
+      .filter((item) => !filterSession || item.sessionId === filterSession)
+      .map(({ approvalId, runId, sessionId: itemSessionId, toolName, toolTitle, riskLevel, args }) => ({
+        approvalId,
+        runId,
+        sessionId: itemSessionId,
+        toolName,
+        toolTitle,
+        riskLevel,
+        args
+      }));
   }
 
   return { requestApproval, resolveApproval, listPending };
 }
 
-/** 会话历史内存存储（滑窗裁剪，保证不破坏 assistant(tool_calls) → tool 消息配对）。 */
-export function createSessionStore() {
+/** 会话历史内存存储（支持 200 路多人独立会话、归属校验与滑窗裁剪）。 */
+export function createSessionStore({ maxSessions = MAX_SESSIONS } = {}) {
   const sessions = new Map();
 
   function get(sessionId) {
-    return sessions.get(sessionId) ?? [];
+    return sessions.get(sessionId)?.messages ?? [];
+  }
+
+  function getOwner(sessionId) {
+    return sessions.get(sessionId)?.ownerToken ?? "";
   }
 
   function trimMessages(messages) {
@@ -143,11 +181,17 @@ export function createSessionStore() {
     return start < messages.length ? messages.slice(start) : messages.slice(-2);
   }
 
-  function set(sessionId, messages) {
+  function set(sessionId, messages, { ownerToken = "" } = {}) {
+    const existing = sessions.get(sessionId);
+    const resolvedOwner = existing?.ownerToken || (typeof ownerToken === "string" ? ownerToken.trim() : "");
     const trimmed = trimMessages(messages);
     sessions.delete(sessionId);
-    sessions.set(sessionId, trimmed);
-    while (sessions.size > MAX_SESSIONS) {
+    sessions.set(sessionId, {
+      messages: trimmed,
+      ownerToken: resolvedOwner,
+      updatedAt: Date.now()
+    });
+    while (sessions.size > maxSessions) {
       const oldestKey = sessions.keys().next().value;
       sessions.delete(oldestKey);
     }
@@ -158,7 +202,163 @@ export function createSessionStore() {
     return sessions.delete(sessionId);
   }
 
-  return { get, set, clear };
+  function clearForOwner(sessionId, ownerToken = "") {
+    const existing = sessions.get(sessionId);
+    if (!existing) {
+      return { cleared: false, forbidden: false };
+    }
+    const reqOwner = typeof ownerToken === "string" ? ownerToken.trim() : "";
+    if (reqOwner && existing.ownerToken && existing.ownerToken !== reqOwner) {
+      return { cleared: false, forbidden: true };
+    }
+    sessions.delete(sessionId);
+    return { cleared: true, forbidden: false };
+  }
+
+  function size() {
+    return sessions.size;
+  }
+
+  return { get, getOwner, set, clear, clearForOwner, size };
+}
+
+/**
+ * 活跃执行注册表：
+ * 1. 支持至少 10 人以上（默认 64 路）独立用户真并发运行 AI Harness，不同 sessionId 互不阻塞；
+ * 2. 对同一 sessionId 做并发互斥保护，防止双击/重连写坏同一会话上下文；
+ * 3. 承载运行中动态插入指令（Steer）队列，并进行 sessionId / clientToken 归属校验。
+ */
+export function createActiveRunRegistry({ maxConcurrentRuns = DEFAULT_MAX_CONCURRENT_RUNS } = {}) {
+  const runsById = new Map();
+  const runIdBySession = new Map();
+
+  function canStartRun({ sessionId }) {
+    const sid = String(sessionId ?? "").trim();
+    if (sid && runIdBySession.has(sid)) {
+      return {
+        ok: false,
+        code: "session-busy",
+        activeRunId: runIdBySession.get(sid),
+        message: "当前会话已有指令正在执行，请等待完成、加入等候队列或使用「插入当前」。"
+      };
+    }
+    if (runsById.size >= maxConcurrentRuns) {
+      return {
+        ok: false,
+        code: "too-many-concurrent-runs",
+        message: `当前并发 AI 任务数已达上限（${maxConcurrentRuns}），请稍候重试。`
+      };
+    }
+    return { ok: true };
+  }
+
+  function registerRun({ runId, sessionId, clientToken = "", spaceId = "default", emit }) {
+    const check = canStartRun({ sessionId });
+    if (!check.ok) return check;
+    const entry = {
+      runId,
+      sessionId,
+      clientToken: String(clientToken ?? "").trim(),
+      spaceId: String(spaceId ?? "default"),
+      startedAt: Date.now(),
+      pendingSteers: [],
+      appliedSteers: [],
+      emit
+    };
+    runsById.set(runId, entry);
+    if (sessionId) {
+      runIdBySession.set(sessionId, runId);
+    }
+    return { ok: true, entry };
+  }
+
+  function unregisterRun(runId) {
+    const entry = runsById.get(runId);
+    if (!entry) return false;
+    runsById.delete(runId);
+    if (entry.sessionId && runIdBySession.get(entry.sessionId) === runId) {
+      runIdBySession.delete(entry.sessionId);
+    }
+    return true;
+  }
+
+  function enqueueSteer({ runId = "", sessionId = "", clientToken = "", content = "" }) {
+    const cleanContent = String(content ?? "").trim();
+    if (!cleanContent) {
+      return { ok: false, code: "bad-request", message: "插入指令内容不能为空。" };
+    }
+    const cleanRunId = String(runId ?? "").trim();
+    const cleanSessionId = String(sessionId ?? "").trim();
+    const cleanClientToken = String(clientToken ?? "").trim();
+
+    let entry = cleanRunId ? runsById.get(cleanRunId) : null;
+    if (!entry && cleanSessionId) {
+      const activeId = runIdBySession.get(cleanSessionId);
+      if (activeId) entry = runsById.get(activeId) ?? null;
+    }
+    if (!entry) {
+      return { ok: false, code: "not-found", message: "目标执行任务不存在或已结束。" };
+    }
+    if (cleanSessionId && entry.sessionId && cleanSessionId !== entry.sessionId) {
+      return { ok: false, code: "forbidden", message: "无权向其他会话的执行任务插入指令。" };
+    }
+    if (cleanClientToken && entry.clientToken && cleanClientToken !== entry.clientToken) {
+      return { ok: false, code: "forbidden", message: "无权向其他页面的执行任务插入指令。" };
+    }
+
+    const steer = {
+      steerId: `steer-${randomUUID().slice(0, 8)}`,
+      content: cleanContent,
+      createdAt: Date.now()
+    };
+    entry.pendingSteers.push(steer);
+    try {
+      entry.emit?.({
+        type: "steer_queued",
+        runId: entry.runId,
+        sessionId: entry.sessionId,
+        steerId: steer.steerId,
+        content: steer.content,
+        createdAt: steer.createdAt
+      });
+    } catch {
+      // 忽略推送异常
+    }
+    return {
+      ok: true,
+      runId: entry.runId,
+      sessionId: entry.sessionId,
+      steer
+    };
+  }
+
+  function drainSteers(runId) {
+    const entry = runsById.get(runId);
+    if (!entry || entry.pendingSteers.length === 0) {
+      return [];
+    }
+    const drained = entry.pendingSteers.splice(0, entry.pendingSteers.length);
+    entry.appliedSteers.push(...drained);
+    return drained;
+  }
+
+  function getStatus({ sessionId = "" } = {}) {
+    const sid = String(sessionId ?? "").trim();
+    return {
+      activeRunCount: runsById.size,
+      maxConcurrentRuns,
+      sessionActiveRunId: sid ? (runIdBySession.get(sid) ?? null) : null
+    };
+  }
+
+  return {
+    canStartRun,
+    registerRun,
+    unregisterRun,
+    enqueueSteer,
+    drainSteers,
+    getStatus
+  };
 }
 
 /** 构造 DeepSeek Chat Completions URL（自动兼容用户填 https://api.deepseek.com 或 .../v1）。 */
@@ -398,9 +598,10 @@ export async function testDeepSeekConnection({ apiKey, baseUrl, model, fetchImpl
 }
 
 /**
- * 执行一次完整的 DeepSeek Agent Harness 多轮任务。
+ * 执行一次完整的 DeepSeek Agent Harness 多轮任务（支持多人独立并发与运行中 Steer 指令动态注入）。
  */
 export async function runAgentHarness({
+  runId: requestedRunId,
   sessionId,
   userMessage,
   spaceId,
@@ -412,12 +613,14 @@ export async function runAgentHarness({
   config,
   sessionStore,
   approvalGate,
+  activeRunRegistry,
   emit,
   signal,
   fetchImpl = fetch
 }) {
-  const runId = randomUUID();
+  const runId = (typeof requestedRunId === "string" && requestedRunId.trim()) ? requestedRunId.trim() : randomUUID();
   const resolvedSessionId = sessionId || randomUUID();
+  const resolvedClientToken = typeof clientToken === "string" ? clientToken.trim() : "";
   const model = config.model;
   const maxSteps = config.maxSteps ?? 12;
   const approvalPolicy = config.approvalPolicy ?? "destructive-only";
@@ -426,10 +629,33 @@ export async function runAgentHarness({
     emit({
       type: "run_error",
       runId,
+      sessionId: resolvedSessionId,
       code: "missing-api-key",
       message: "尚未配置 DeepSeek API Key。请点击右上角齿轮图标填入 API Key（或在后端环境变量设置 DEEPSEEK_API_KEY）。"
     });
-    return { ok: false, runId, sessionId: resolvedSessionId };
+    return { ok: false, runId, sessionId: resolvedSessionId, error: { code: "missing-api-key" } };
+  }
+
+  let registered = false;
+  if (activeRunRegistry) {
+    const reg = activeRunRegistry.registerRun({
+      runId,
+      sessionId: resolvedSessionId,
+      clientToken: resolvedClientToken,
+      spaceId,
+      emit
+    });
+    if (!reg.ok) {
+      emit({
+        type: "run_error",
+        runId,
+        sessionId: resolvedSessionId,
+        code: reg.code,
+        message: reg.message
+      });
+      return { ok: false, runId, sessionId: resolvedSessionId, error: { code: reg.code, message: reg.message } };
+    }
+    registered = true;
   }
 
   const toolkit = createHarnessToolkit({
@@ -437,12 +663,12 @@ export async function runAgentHarness({
     paths,
     runtimeWs,
     services,
-    clientToken
+    clientToken: resolvedClientToken
   });
 
   const systemPrompt = buildHarnessSystemPrompt({
     spaceId,
-    clientToken,
+    clientToken: resolvedClientToken,
     activeModelSummary,
     approvalPolicy
   });
@@ -462,14 +688,42 @@ export async function runAgentHarness({
 
   let finalContent = "";
   let totalToolCalls = 0;
+  let appliedSteerCount = 0;
+
+  /** 取出并消费运行期间插入的 Steer 修正/补充指令。 */
+  const consumePendingSteers = (step) => {
+    const steers = activeRunRegistry ? activeRunRegistry.drainSteers(runId) : [];
+    if (steers.length === 0) return 0;
+    const summaryLines = steers.map((item, idx) => `${idx + 1}. ${item.content}`);
+    workingHistory.push({
+      role: "user",
+      content: `【用户在执行过程中插入了以下补充/修正指令，请立即结合当前已完成进度调整后续步骤并完整落实】：\n${summaryLines.join("\n")}`
+    });
+    for (const item of steers) {
+      appliedSteerCount += 1;
+      emit({
+        type: "steer_applied",
+        runId,
+        sessionId: resolvedSessionId,
+        step,
+        steerId: item.steerId,
+        content: item.content
+      });
+    }
+    return steers.length;
+  };
 
   try {
-    for (let step = 1; step <= maxSteps; step += 1) {
+    let dynamicMaxSteps = maxSteps;
+    for (let step = 1; step <= dynamicMaxSteps; step += 1) {
       if (signal?.aborted) {
         throw Object.assign(new Error("对话已由用户停止。"), { code: "aborted" });
       }
 
-      emit({ type: "step_start", runId, step, maxSteps });
+      // 调模型前检查是否有新的运行中插入指令
+      consumePendingSteers(step);
+
+      emit({ type: "step_start", runId, step, maxSteps: dynamicMaxSteps });
 
       const completion = await streamDeepSeekCompletion({
         apiKey: config.apiKey,
@@ -496,8 +750,15 @@ export async function runAgentHarness({
       }
       workingHistory.push(assistantMsg);
 
-      // 无工具调用 → 本次任务完成
+      // 无工具调用 → 检查期间是否有新插入的 Steer 指令；若有则续跑落实，否则完成任务
       if (completion.toolCalls.length === 0) {
+        const injectedBeforeExit = consumePendingSteers(step);
+        if (injectedBeforeExit > 0) {
+          if (step === dynamicMaxSteps && dynamicMaxSteps < maxSteps + MAX_STEER_EXTRA_STEPS) {
+            dynamicMaxSteps += 1;
+          }
+          continue;
+        }
         finalContent = completion.content;
         break;
       }
@@ -555,12 +816,13 @@ export async function runAgentHarness({
           continue;
         }
 
-        // 高危/写操作审批门控
+        // 高危/写操作审批门控（强绑定 runId / sessionId / clientToken，防止多人串审批）
         if (approvalGate && requiresApprovalForTool(riskLevel, approvalPolicy)) {
           const approvalId = randomUUID();
           emit({
             type: "approval_required",
             runId,
+            sessionId: resolvedSessionId,
             step,
             approvalId,
             callId: toolCall.id,
@@ -573,6 +835,9 @@ export async function runAgentHarness({
 
           const decision = await approvalGate.requestApproval({
             approvalId,
+            runId,
+            sessionId: resolvedSessionId,
+            clientToken: resolvedClientToken,
             toolName,
             toolTitle,
             riskLevel,
@@ -583,6 +848,7 @@ export async function runAgentHarness({
           emit({
             type: "approval_resolved",
             runId,
+            sessionId: resolvedSessionId,
             step,
             approvalId,
             callId: toolCall.id,
@@ -635,8 +901,8 @@ export async function runAgentHarness({
         });
       }
 
-      if (step === maxSteps) {
-        const notice = `\n\n（已达到单轮最大步数上限 ${maxSteps} 步，可继续发送“继续”推进剩余步骤。）`;
+      if (step === dynamicMaxSteps) {
+        const notice = `\n\n（已达到单轮最大步数上限 ${dynamicMaxSteps} 步，可继续发送“继续”推进剩余步骤。）`;
         finalContent = `${completion.content || ""}${notice}`;
         emit({ type: "content_delta", runId, step, delta: notice });
       }
@@ -650,16 +916,17 @@ export async function runAgentHarness({
       }
       return msg;
     });
-    sessionStore?.set(resolvedSessionId, sanitizedForHistory);
+    sessionStore?.set(resolvedSessionId, sanitizedForHistory, { ownerToken: resolvedClientToken });
 
     emit({
       type: "run_done",
       runId,
       sessionId: resolvedSessionId,
       totalToolCalls,
+      appliedSteerCount,
       content: finalContent
     });
-    return { ok: true, runId, sessionId: resolvedSessionId, content: finalContent, totalToolCalls };
+    return { ok: true, runId, sessionId: resolvedSessionId, content: finalContent, totalToolCalls, appliedSteerCount };
   } catch (error) {
     const aborted = signal?.aborted || error?.name === "AbortError" || error?.code === "aborted";
     const code = aborted ? "aborted" : (typeof error?.code === "string" ? error.code : "harness-error");
@@ -674,5 +941,9 @@ export async function runAgentHarness({
       message
     });
     return { ok: false, runId, sessionId: resolvedSessionId, error: { code, message } };
+  } finally {
+    if (registered) {
+      activeRunRegistry?.unregisterRun(runId);
+    }
   }
 }

@@ -1670,7 +1670,7 @@
                 </li>
                 <li>
                   <a href="#ch16-open-api-mcp">
-                    <span class="print-toc-text">16.7 内置「AI 建模助手」悬浮弹窗（DeepSeek + Agent Harness）手把手实操</span>
+                    <span class="print-toc-text">16.7 内置「AI 建模助手」工程控制台（DeepSeek + Agent Harness + 50+ 人并发）手把手实操</span>
                     <span class="print-toc-dots" aria-hidden="true"></span>
                   </a>
                 </li></ul>
@@ -3794,33 +3794,42 @@ curl -s -X POST &quot;http://127.0.0.1:5174/webgrp/v1/control/select&quot; \
     
 
       <section class="manual-subsection">
-        <h3>16.7 内置「AI 建模助手」悬浮弹窗（DeepSeek + Agent Harness）手把手实操</h3>
-        <p>除了供外部 Agent 接入的 MCP 协议外，平台工作台本身已内置一套<strong>开箱即用的「AI 建模助手」非模态悬浮弹窗</strong>。其后端由自研 <strong>Agent Harness（多轮 ReAct 执行引擎 + 人工高危审批门控）</strong> 驱动，原生接入 <strong>DeepSeek-V3（<code>deepseek-chat</code>）</strong> 与 <strong>DeepSeek-R1（<code>deepseek-reasoner</code>）</strong>，并与平台 59 项 MCP 工具完全同源、自动绑定当前浏览器画布的 <code>token</code> 与工作空间，不需要手工配置任何命令行或拷贝 <code>token</code>。</p>
-<p>弹窗采用<strong>非模态、可拖拽、可缩放、可一键收起为右下角浮条</strong>的紧凑工程设计：AI 助手在画布上摆放母线、断路器、变压器并自动连线时，画布全程不被遮罩阻挡，你能实时看着图纸一点点成形。</p>
+        <h3>16.7 内置「AI 建模助手」工程控制台（DeepSeek + Agent Harness + 50+ 人并发）手把手实操</h3>
+        <p>除了供外部 Agent 接入的 MCP 协议外，平台工作台本身已内置一套<strong>开箱即用的「AI 建模助手」工程级非模态控制台浮窗</strong>。其后端由自研 <strong>Agent Harness（多轮 ReAct 执行引擎 + 运行中 Steer 动态注入 + 人工高危审批门控）</strong> 驱动，原生接入 <strong>DeepSeek-V3（<code>deepseek-chat</code>）</strong> 与 <strong>DeepSeek-R1（<code>deepseek-reasoner</code>）</strong>，并与平台 59 项 MCP 工具完全同源、自动强绑定当前浏览器画布的 <code>token</code> 与工作空间，不需要手工配置任何命令行或拷贝 <code>token</code>。</p>
+<p>浮窗深度对齐主工作台视觉规范：<strong>支持四边+四角共 8 向自由拖拽缩放</strong>、标题栏拖拽移动、双击/按钮最大化还原与最小化悬浮胶囊（窗口几何位置与尺寸自动持久化）；并<strong>实时跟随主画面浅色 / 深色 / 自定义主题</strong>（内置 Antd 原生深浅算法与主题变量联动），无论在白底、黑底还是自定义深蓝大屏下都清晰协调。</p>
+<p><strong>后端 50+ 人独立并发架构</strong>：后端默认支持 <strong>128 路同时在途并发运行</strong>（可经 <code>AI_MAX_CONCURRENT_RUNS</code> 调整）与 <strong>500 路独立会话记忆</strong>（可经 <code>AI_MAX_SESSIONS</code> 调整），通过 <code>GET /webgrp/ai/status</code> 可随时查看并发容量；每位用户拥有独立 <code>sessionId</code>、本地独立模型/审批策略/最大步数偏好，画布类工具强制锁定发起者本人的 <code>clientToken</code>（阻止跨用户误改他人画布），高危审批与运行中插入指令均严格校验会话与页面归属，SSE 长连接每 15 秒自动保活，50 人以上团队在局域网或服务器上同时使用互不阻塞、绝不串台。</p>
         
           <div class="handson-box">
-            <div class="handson-title">手把手配置并使用内置 AI 建模助手</div>
+            <div class="handson-title">手把手掌握新版 AI 建模助手 7 大高频用法</div>
             <ol class="handson-list">
               
                   <li>
                     <span class="handson-idx">1</span>
-                    <div class="handson-text"><strong>打开 AI 助手浮窗</strong>：点击顶栏右侧（书本「软件说明书」按钮左侧）的 <strong>星芒图标 <code>✨</code>「AI 助手」</strong>（<code>#topbar-ai-assistant</code>），右下角立即浮出非模态 AI 助手窗口；按住窗口顶部标题栏可自由拖到任意位置，拖住右下角斜纹手柄可自由调整大小，点收起图标可折叠为迷你浮条。</div>
+                    <div class="handson-text"><strong>打开、8 向调节与主题跟随</strong>：点击顶栏右侧（书本「软件说明书」按钮左侧）的 <strong>星芒图标 <code>✨</code>「AI 助手」</strong>（<code>#topbar-ai-assistant</code>）打开浮窗；拖住窗口四边或四角任意手柄可自由缩放，按住标题栏可拖拽移动，双击标题栏或点最大化按钮可全屏铺开，点最小化可收起为右下角浮条（显示排队数与运行状态）；切换主画面浅色/深色/自定义主题时，AI 窗口自动同步变色。</div>
                   </li>
                   <li>
                     <span class="handson-idx">2</span>
-                    <div class="handson-text"><strong>配置 DeepSeek API Key 与安全策略（脱敏保护）</strong>：点击浮窗右上角的 <strong>齿轮图标</strong> 展开窗内设置抽屉 → 填入 <code>API Key</code>（本机保存在 <code>.gitignore</code> 忽略的 <code>data/ai-assistant.config.json</code> 中，也兼容后端环境变量 <code>DEEPSEEK_API_KEY</code>；读取接口永远只返回 <code>sk-**<strong>1234</code> 掩码，绝不暴露明文） → 按需修改 <code>Base URL</code>（默认 <code>https://api.deepseek.com</code>）、单轮最大步数（默认 12 步）与 </strong>审批策略<strong>（推荐保持 </strong><code>仅高危确认</code><strong>，也可切换为 <code>全部写操作确认</code> 或 <code>全自动执行</code>） → 点击 </strong>「测试」<strong> 验证连通延迟，确认绿字提示后点 </strong>「保存」**。</div>
+                    <div class="handson-text"><strong>配置共享接入与个人运行参数（脱敏不冲突）</strong>：点击右上角 <strong>齿轮图标</strong> 展开设置抽屉 → 填入服务端共享的 <code>DeepSeek API Key</code>（写入 <code>.gitignore</code> 忽略的 <code>data/ai-assistant.config.json</code>，支持进程内写锁防多人并发写冲突，亦兼容环境变量 <code>DEEPSEEK_API_KEY</code>；读取永远仅返回 <code>sk-**<strong>1234</code> 掩码）与 <code>API 地址</code> → 在下方设置</strong>个人审批策略<strong>（<code>仅高危确认</code> / <code>全部写操作确认</code> / <code>全自动执行</code>）与</strong>个人最大步数<strong>（保存在本地浏览器，随每次对话独立下发，多人同时修改互不覆盖） → 点击 </strong>「测通」<strong> 验证延迟后点 </strong>「保存」**。</div>
                   </li>
                   <li>
                     <span class="handson-idx">3</span>
-                    <div class="handson-text"><strong>一键切换推理模型</strong>：随时可在浮窗标题栏下拉框切换 <strong><code>DeepSeek-V3</code></strong>（响应迅捷、工具调用高效，日常建图首选）或 <strong><code>DeepSeek-R1</code></strong>（附带可折叠「深度思考」推理过程，适合复杂拓扑排错与电网方案分析）。</div>
+                    <div class="handson-text"><strong>日志 / 结果 / 分屏三态独立浏览</strong>：顶部单行分页栏支持一键切换 <strong><code>日志</code></strong>（完整对话流、DeepSeek-R1 深度思考链折叠框、工具调用时间线与高危审批卡）、<strong><code>结果</code></strong>（大视野独立结果阅读页，支持「上一份 / 下一份」翻阅、<code>渲染 / 原文</code> 视图切换、一键复制、下载 <code>.md</code> 文件、打印及折叠查看工具清单）与 <strong><code>分屏</code></strong>（左日志 + 右结果同屏联动，拖动中间分隔条自由调节比例）。</div>
                   </li>
                   <li>
                     <span class="handson-idx">4</span>
-                    <div class="handson-text"><strong>用快捷指令胶囊或自然语言指挥 AI 干活</strong>：空会话区提供 6 个高频工程快捷按钮——<strong>「诊断当前拓扑」</strong>、<strong>「绘制 110kV 间隔」</strong>、<strong>「整理并重绘连线」</strong>、<strong>「盘点当前设备」</strong>、<strong>「列出方案与模型」</strong>、<strong>「预览 E 文件摘要」</strong>；也可以直接在底部输入框输入具体要求按 <code>Enter</code> 发送（<code>Shift + Enter</code> 换行），执行中随时点红色 <strong>「停止」</strong> 中断，点 <strong>「新建对话」</strong> 清空上下文。</div>
+                    <div class="handson-text"><strong>浏览、检索、筛选与安全删除历史指令</strong>：点击标题栏左侧侧栏按钮可显隐「历史指令」侧栏（支持固定/悬浮模式切换与拖宽）；内置关键词实时检索高亮、按时间（全部/今天/近24h/近7天/近30天）和状态（全部/已完成/执行中/失败/已中止）组合筛选；单击定位、双击直达结果页；单条删除、批量删除筛选结果与清空全部均经二次模态确认保护（执行中的任务受保护不可删）；右键历史项支持快捷操作；在底部输入框按 <code>↑ / ↓</code> 方向键可快速翻阅复用历史指令。</div>
                   </li>
                   <li>
                     <span class="handson-idx">5</span>
-                    <div class="handson-text"><strong>实时审阅工具轨迹与高危操作审批卡片</strong>：AI 每调用一个工具，消息流里都会实时出现紧凑的执行卡片（显示工具名、安全徽标 <code>只读/画布/写入/高危</code>、执行状态与耗时，点击可展开完整入参与返回预览）。当 AI 试图执行删除图元/连线/模型/方案/空间或写盘修复拓扑等高危工具时，Harness 会自动挂起并弹出醒目的红色 <strong>「高危操作待确认」</strong> 卡片，展示即将执行的参数，待您点击 <strong>「确认执行」</strong> 后才放行，点击 <strong>「拒绝」</strong> 则立刻拦截并通知 AI 改走安全方案。</div>
+                    <div class="handson-text"><strong>指令排队（等候序列托盘）与顺序编辑</strong>：上一条指令正在执行时，继续在输入框输入新指令按 <code>Enter</code>（或点 <strong>「排队」</strong>）将自动加入输入框上方的可折叠 <strong>「等候序列」</strong> 托盘；每条排队指令均支持 <strong>拖拽排序、上移/下移、撤回到输入框编辑、单条删除</strong> 及 <strong>清空队列（二次确认）</strong>，当前任务结束或停止后系统自动按序出队执行下一条。</div>
+                  </li>
+                  <li>
+                    <span class="handson-idx">6</span>
+                    <div class="handson-text"><strong>运行中动态插入指令（Steer 修正与补充）</strong>：执行中途如果想临时修正坐标、补充参数或追加检查，无需打断当前进度——直接输入补充要求按 <code>Ctrl + Enter</code>（或点击 <strong>「插入」</strong>，也可点击等候队列中某条指令的 <strong>「插入」</strong>），前端经 <code>POST /webgrp/ai/steer</code> 将指令即时注入正在运行的 Agent Harness；日志中会以 <code>↳</code> 子条实时标注 <code>提交中 / 待注入 / 已落实</code>，模型将在下一轮工具返回后或收尾前完整吸收落实。</div>
+                  </li>
+                  <li>
+                    <span class="handson-idx">7</span>
+                    <div class="handson-text"><strong>审阅工具轨迹与高危操作人工审批</strong>：AI 每调用一次 MCP 工具都会在日志流生成可展开卡片（展示工具名、安全徽标 <code>只读/画布/写入/高危</code>、耗时、入参与返回预览）。遇到删除图元/连线/模型/方案/空间或写盘修复等高危工具时，Harness 自动挂起并弹出醒目的 <strong>「高危操作待确认」</strong> 卡片，由本人点击 <strong>「批准执行」</strong> 后放行，点 <strong>「拒绝」</strong> 则立即拦截并由 AI 改走安全方案。</div>
                   </li>
             </ol>
           </div>
@@ -3828,16 +3837,16 @@ curl -s -X POST &quot;http://127.0.0.1:5174/webgrp/v1/control/select&quot; \
         
         
         
-        <div class="manual-note"><strong>注意与窍门：</strong>安全边界说明：<code>/webgrp/ai/*</code> 全部接口强制启用本机 <code>Origin</code> 校验，拦截非本机网页跨站调用；如果只需要离线处理磁盘方案而不打开在线画布，AI 助手同样可以正常调用所有 <code>gmp_offline_*</code>、<code>gmp_batch_*</code>、<code>gmp_space_*</code> 等后端工具。</div>
+        <div class="manual-note"><strong>注意与窍门：</strong>并发与安全边界说明：<code>/webgrp/ai/*</code> 采用同站 + 本机 <code>Origin</code> 校验（放行本机及与请求 <code>Host / X-Forwarded-Host</code> 同主机的局域网/服务器多用户访问，拦截第三方跨站 CSRF，并支持 <code>AI_ALLOWED_ORIGINS</code> 白名单）；后端对 59 项 MCP 工具的 JSON Schema 做了静态缓存，50+ 人同时触发零事件循环卡顿；无需打开画布时亦可直接调用全部 <code>gmp_offline_*</code>、<code>gmp_batch_*</code>、<code>gmp_space_*</code> 离线工具。</div>
       </section>
     
 
       <figure class="manual-figure">
-        <div class="manual-img-frame" data-lightbox-src="./screenshots/41-ai-assistant-dialog.png" data-lightbox-caption="图 16-2 点击顶栏星芒按钮打开内置「AI 建模助手」非模态浮窗：不遮挡画布，内置 DeepSeek-V3/R1 切换、脱敏配置抽屉、6 项工程快捷指令与高危人工审批门控">
-          <img src="./screenshots/41-ai-assistant-dialog.png" alt="图 16-2 点击顶栏星芒按钮打开内置「AI 建模助手」非模态浮窗：不遮挡画布，内置 DeepSeek-V3/R1 切换、脱敏配置抽屉、6 项工程快捷指令与高危人工审批门控" loading="lazy" />
+        <div class="manual-img-frame" data-lightbox-src="./screenshots/41-ai-assistant-dialog.png" data-lightbox-caption="图 16-2 新版内置「AI 建模助手」工程控制台（分屏视图）：左侧可搜索/筛选/删除历史指令侧栏、中间执行日志与 6 项快捷指令、右侧独立结果页、支持 8 向自由缩放、主画面浅/深/自定义主题跟随及 50+ 人独立并发">
+          <img src="./screenshots/41-ai-assistant-dialog.png" alt="图 16-2 新版内置「AI 建模助手」工程控制台（分屏视图）：左侧可搜索/筛选/删除历史指令侧栏、中间执行日志与 6 项快捷指令、右侧独立结果页、支持 8 向自由缩放、主画面浅/深/自定义主题跟随及 50+ 人独立并发" loading="lazy" />
           <span class="zoom-badge" data-i18n="ui.clickZoom">点击放大</span>
         </div>
-        <figcaption>图 16-2 点击顶栏星芒按钮打开内置「AI 建模助手」非模态浮窗：不遮挡画布，内置 DeepSeek-V3/R1 切换、脱敏配置抽屉、6 项工程快捷指令与高危人工审批门控</figcaption>
+        <figcaption>图 16-2 新版内置「AI 建模助手」工程控制台（分屏视图）：左侧可搜索/筛选/删除历史指令侧栏、中间执行日志与 6 项快捷指令、右侧独立结果页、支持 8 向自由缩放、主画面浅/深/自定义主题跟随及 50+ 人独立并发</figcaption>
       </figure>
     
     </article>

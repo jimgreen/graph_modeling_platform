@@ -19,10 +19,12 @@ import {
 } from "../ai/toolSchemaAdapter.mjs";
 import {
   buildDeepSeekChatUrl,
+  createActiveRunRegistry,
   createApprovalGate,
   createSessionStore,
   runAgentHarness
 } from "../ai/harness.mjs";
+import { isAllowedAiOrigin } from "../ai/aiRoutes.mjs";
 import { spacePathsFor } from "../spaceStore.mjs";
 
 /** 构造模拟 DeepSeek SSE 流式响应。 */
@@ -313,5 +315,254 @@ describe("HTTP 路由 /webgrp/ai/* 集成与 Origin 安全守卫", () => {
     expect(chatRes.status).toBe(200);
     const sseText = await chatRes.text();
     expect(sseText).toContain("missing-api-key");
+
+    // /webgrp/ai/status 返回并发容量（支持 ≥ 50 人并发）
+    const statusRes = await fetch(`${baseUrl}/webgrp/ai/status`);
+    expect(statusRes.status).toBe(200);
+    const statusJson = await statusRes.json();
+    expect(statusJson.ok).toBe(true);
+    expect(statusJson.data.maxConcurrentRuns).toBeGreaterThanOrEqual(50);
+
+    // 不存在的运行插入指令返回 404
+    const steerRes = await fetch(`${baseUrl}/webgrp/ai/steer`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ runId: "non-existent", sessionId: "sess-x", content: "追加说明" })
+    });
+    expect(steerRes.status).toBe(404);
+  });
+
+  test("isAllowedAiOrigin 放行局域网同 Host 多机访问并继续拦截外部跨站 Origin", () => {
+    expect(isAllowedAiOrigin({ headers: { host: "192.168.10.88:5174", origin: "http://192.168.10.88:5173" } })).toBe(true);
+    expect(isAllowedAiOrigin({ headers: { "x-forwarded-host": "modeling.internal", origin: "https://modeling.internal" } })).toBe(true);
+    expect(isAllowedAiOrigin({ headers: { host: "192.168.10.88:5174", origin: "https://evil.example" } })).toBe(false);
+    expect(isAllowedAiOrigin({ headers: { host: "192.168.10.88:5174", origin: "http://localhost:5173" } })).toBe(true);
+  });
+});
+
+describe("60 人同时并发独立 AI 交互隔离、画布防串台与运行中 Steer 动态注入", () => {
+  let dir;
+  let paths;
+
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), "gmp-ai-60users-"));
+    const schemeDir = join(dir, "schemes", "files", "并发测试方案");
+    mkdirSync(schemeDir, { recursive: true });
+    writeFileSync(join(schemeDir, "scheme.json"), JSON.stringify({ schemeId: 60 }), "utf8");
+    writeFileSync(join(schemeDir, "主站.json"), JSON.stringify({ name: "主站", idx: 1, nodes: [], edges: [] }), "utf8");
+    paths = spacePathsFor(dir, "default");
+  });
+
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("画布工具强制锁定发起者 clientToken，阻止模型越权画到他人画布且离线时不回退他人画布", async () => {
+    const commandCalls = [];
+    const fakeRuntimeWs = {
+      listClients: () => [
+        { clientId: "user-A", workspaceId: "default" },
+        { clientId: "user-B", workspaceId: "default" }
+      ],
+      sendCommandToClient: async (clientId, name, params) => {
+        commandCalls.push({ clientId, name, params });
+        return { ok: true, id: `node-${clientId}` };
+      }
+    };
+
+    // 即使模型在入参里恶意或误填 token="user-B"，也必须被强锁为发起者 "user-A"
+    const toolkitA = createHarnessToolkit({
+      spaceId: "default",
+      paths,
+      runtimeWs: fakeRuntimeWs,
+      clientToken: "user-A"
+    });
+    const resA = await toolkitA.executeTool("gmp_add_device", { kind: "ac-bus", x: 100, y: 120, token: "user-B" });
+    expect(resA.ok).toBe(true);
+    expect(commandCalls).toHaveLength(1);
+    expect(commandCalls[0].clientId).toBe("user-A");
+
+    // 离线页面（无 clientToken）调用画布工具不得静默操作其他在线用户的画布
+    const toolkitOffline = createHarnessToolkit({
+      spaceId: "default",
+      paths,
+      runtimeWs: fakeRuntimeWs,
+      clientToken: ""
+    });
+    const resOffline = await toolkitOffline.executeTool("gmp_add_device", { kind: "ac-bus", x: 100, y: 120 });
+    expect(resOffline.ok).toBe(false);
+    expect(resOffline.modelText).toContain("no-client-token");
+    expect(commandCalls).toHaveLength(1);
+  });
+
+  test("60 个独立用户同时并发流式对话、画布操作、各自 Steer 注入与高危审批，互不冲突且零串台", async () => {
+    const USER_COUNT = 60;
+    const sessionStore = createSessionStore({ maxSessions: 500 });
+    const approvalGate = createApprovalGate();
+    const activeRunRegistry = createActiveRunRegistry({ maxConcurrentRuns: 128 });
+    const commandByClient = new Map();
+    const steerResults = [];
+
+    const fakeRuntimeWs = {
+      listClients: () => Array.from({ length: USER_COUNT }, (_, i) => ({ clientId: `client-${i}`, workspaceId: "default" })),
+      sendCommandToClient: async (clientId, name, params) => {
+        // 模拟微小异步耗时以放大并发交错
+        await new Promise((r) => setTimeout(r, 5));
+        const list = commandByClient.get(clientId) ?? [];
+        list.push({ name, params });
+        commandByClient.set(clientId, list);
+        return { id: `dev-${clientId}`, name };
+      }
+    };
+
+    const runs = Array.from({ length: USER_COUNT }, (_, idx) => {
+      const userId = `user-${idx}`;
+      const sessionId = `sess-${idx}`;
+      const clientToken = `client-${idx}`;
+      const events = [];
+      let round = 0;
+      let steerInjected = false;
+
+      const mockFetch = async (_url, init) => {
+        round += 1;
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        const messages = Array.isArray(body.messages) ? body.messages : [];
+        // 模拟网络延迟，确保 60 路真实重叠并发在途
+        await new Promise((r) => setTimeout(r, 8 + (idx % 5) * 3));
+
+        if (round === 1) {
+          // 刻意在工具入参里填其他人的 token，验证强隔离是否强制锁回本用户
+          const wrongTarget = `client-${(idx + 1) % USER_COUNT}`;
+          return makeSseResponse([
+            {
+              choices: [{
+                delta: {
+                  tool_calls: [{
+                    index: 0,
+                    id: `call_${idx}_1`,
+                    type: "function",
+                    function: {
+                      name: "gmp_add_device",
+                      arguments: JSON.stringify({ kind: "ac-bus", x: 100 + idx, y: 200, token: wrongTarget })
+                    }
+                  }]
+                }
+              }]
+            }
+          ]);
+        }
+        // 第 2 轮检查是否收到本用户的专属 Steer 插入指令
+        const combinedUserText = messages.filter((m) => m.role === "user").map((m) => m.content).join("\n");
+        const hasMySteer = combinedUserText.includes(`STEER-FOR-${userId}`);
+        return makeSseResponse([
+          { choices: [{ delta: { content: `DONE:${userId}:STEER=${hasMySteer ? "YES" : "NO"}` } }] }
+        ]);
+      };
+
+      return runAgentHarness({
+        sessionId,
+        userMessage: `我是 ${userId}，帮我放一条母线`,
+        spaceId: "default",
+        paths,
+        runtimeWs: fakeRuntimeWs,
+        clientToken,
+        config: {
+          apiKey: "sk-concurrent-test",
+          baseUrl: "https://api.deepseek.com",
+          model: idx % 2 === 0 ? "deepseek-chat" : "deepseek-reasoner",
+          maxSteps: 6,
+          approvalPolicy: "destructive-only"
+        },
+        sessionStore,
+        approvalGate,
+        activeRunRegistry,
+        emit: (ev) => {
+          events.push(ev);
+          if (ev.type === "tool_call_start" && !steerInjected) {
+            steerInjected = true;
+            // 验证他人跨会话插入被 403 拒绝
+            const hijack = activeRunRegistry.enqueueSteer({
+              runId: ev.runId,
+              sessionId: `sess-${(idx + 1) % USER_COUNT}`,
+              clientToken: `client-${(idx + 1) % USER_COUNT}`,
+              content: "恶意越权插入"
+            });
+            expect(hijack.ok).toBe(false);
+            expect(hijack.code).toBe("forbidden");
+
+            // 本人插入指令应成功入队并落实
+            const own = activeRunRegistry.enqueueSteer({
+              runId: ev.runId,
+              sessionId,
+              clientToken,
+              content: `STEER-FOR-${userId}`
+            });
+            steerResults.push(own.ok);
+          }
+        },
+        fetchImpl: mockFetch
+      }).then((outcome) => ({ idx, userId, sessionId, clientToken, outcome, events }));
+    });
+
+    // 同时验证同会话重入被互斥拦截（不破坏已运行会话）
+    await new Promise((r) => setTimeout(r, 4));
+    const reentrant = activeRunRegistry.canStartRun({ sessionId: "sess-0" });
+    expect(reentrant.ok).toBe(false);
+    expect(reentrant.code).toBe("session-busy");
+
+    const results = await Promise.all(runs);
+    expect(results).toHaveLength(USER_COUNT);
+    expect(steerResults.filter(Boolean)).toHaveLength(USER_COUNT);
+
+    for (const r of results) {
+      expect(r.outcome.ok).toBe(true);
+      expect(r.outcome.appliedSteerCount).toBe(1);
+      // 断言每个用户都精准拿到自己的结果和自己的 Steer，绝无串台
+      expect(r.outcome.content).toBe(`DONE:${r.userId}:STEER=YES`);
+      // 断言每个用户的画布工具都只落到自己的 clientToken，且 x 坐标与自己匹配
+      const calls = commandByClient.get(r.clientToken) ?? [];
+      expect(calls).toHaveLength(1);
+      expect(calls[0].params.x).toBe(100 + r.idx);
+      // 会话记忆完整保存且包含自己消息
+      const hist = sessionStore.get(r.sessionId);
+      expect(hist.some((m) => typeof m.content === "string" && m.content.includes(r.userId))).toBe(true);
+      // 他人无法清空本人会话
+      const crossClear = sessionStore.clearForOwner(r.sessionId, `client-${(r.idx + 1) % USER_COUNT}`);
+      expect(crossClear.forbidden).toBe(true);
+    }
+
+    // 全部结束后活跃并发归零
+    expect(activeRunRegistry.getStatus().activeRunCount).toBe(0);
+    expect(sessionStore.size()).toBe(USER_COUNT);
+  });
+
+  test("高危审批强绑定 sessionId 与 clientToken，拦截跨用户越权审批", async () => {
+    const approvalGate = createApprovalGate();
+    const pendingPromise = approvalGate.requestApproval({
+      approvalId: "ap-1",
+      runId: "run-1",
+      sessionId: "sess-owner",
+      clientToken: "client-owner",
+      toolName: "gmp_offline_delete_scheme",
+      toolTitle: "删除方案",
+      riskLevel: "destructive",
+      args: {}
+    });
+
+    const badSession = approvalGate.resolveApproval("ap-1", { approved: true, sessionId: "sess-other" });
+    expect(badSession.forbidden).toBe(true);
+
+    const badClient = approvalGate.resolveApproval("ap-1", { approved: true, clientToken: "client-other" });
+    expect(badClient.forbidden).toBe(true);
+
+    const good = approvalGate.resolveApproval("ap-1", {
+      approved: true,
+      sessionId: "sess-owner",
+      clientToken: "client-owner"
+    });
+    expect(good.found).toBe(true);
+    expect(good.forbidden).toBeUndefined();
+    const decision = await pendingPromise;
+    expect(decision.approved).toBe(true);
   });
 });
