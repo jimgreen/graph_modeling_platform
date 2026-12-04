@@ -1366,7 +1366,7 @@ export function renderManualHtmlDocument({
           <span class="cover-eyebrow" data-i18n="ui.heroBadge">零基础手把手实操手册 · A4 标准图文印刷版</span>
           <h1 class="cover-title" data-i18n="ui.heroTitle">电力能源系统图上建模平台<br/>软件使用说明书</h1>
           <p class="cover-subtitle">全平台 ${totalChaptersCount} 章逐按钮拆解 · ${totalScreenshots} 幅真实界面截图 · ${totalTutorialsCount} 套共 ${totalTutStepsCount} 步实战教学</p>
-          <p class="cover-desc" data-i18n="ui.heroDesc">面向电网规划设计、调度自动化与电-直-氢-热综合能源仿真的浏览器端图形化拓扑建模平台手把手指南。对顶栏 22 个按钮、全部右键菜单、弹窗每个字段、多空间隔离、分类图标库、自定义元件多状态绘制、正交布线、背景页叠加、静态跳转按钮、电压基值批量设置、交流容器、跨站全局线路、量测查重、E 格式/CIM 导出发送及 REST/WS/MCP 开放接口均给出分步操作细则。</p>
+          <p class="cover-desc" data-i18n="ui.heroDesc">面向电网规划设计、调度自动化与电-直-氢-热综合能源仿真的浏览器端图形化拓扑建模平台手把手指南。对顶栏全部按钮、全部右键菜单、弹窗每个字段、多空间隔离、分类图标库、自定义元件多状态绘制、正交布线、背景页叠加、静态跳转按钮、电压基值批量设置、交流容器、跨站全局线路、量测查重、E 格式/CIM 导出发送、REST/WS/全量 MCP 服务及内置 DeepSeek + Agent Harness AI 建模助手均给出分步操作细则。</p>
         </div>
         <table class="cover-specs-table" aria-label="手册基本信息">
           <tbody>

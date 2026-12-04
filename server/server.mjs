@@ -2636,6 +2636,20 @@ export async function createImageServer({
     const { handleMcpPost } = await import("./mcp/httpHandler.mjs");
     await handleMcpPost({ request, response, paths, spaceId, runtimeWs, services: mcpServices });
   };
+  let aiHandlersPromise = null;
+  const getAiHandlers = async () => {
+    if (!aiHandlersPromise) {
+      aiHandlersPromise = import("./ai/aiRoutes.mjs").then(({ createAiAssistantHandlers }) =>
+        createAiAssistantHandlers({
+          getDataRoot: () => dataRoot,
+          readJsonBody,
+          getRuntimeWs: () => runtimeWs,
+          mcpServices
+        })
+      );
+    }
+    return aiHandlersPromise;
+  };
   const exactRouteHandlers = new Map([
     ["GET /swigger", async ({ response }) => {
       const { renderSwaggerHtml } = await import("./swaggerPage.mjs");
@@ -3037,7 +3051,14 @@ export async function createImageServer({
     ["POST /mcp", handleMcpPostRoute],
     ["GET /api/mcp", handleMcpNotAllowedRoute],
     ["DELETE /api/mcp", handleMcpNotAllowedRoute],
-    ["POST /api/mcp", handleMcpPostRoute]
+    ["POST /api/mcp", handleMcpPostRoute],
+    // ── 内置 DeepSeek + Agent Harness AI 助手端点 ──
+    [routeKey("GET", "/ai/config"), async (ctx) => (await getAiHandlers()).handleGetAiConfig(ctx)],
+    [routeKey("PUT", "/ai/config"), async (ctx) => (await getAiHandlers()).handlePutAiConfig(ctx)],
+    [routeKey("POST", "/ai/test"), async (ctx) => (await getAiHandlers()).handleTestAiConnection(ctx)],
+    [routeKey("POST", "/ai/chat"), async (ctx) => (await getAiHandlers()).handleAiChat(ctx)],
+    [routeKey("POST", "/ai/approvals"), async (ctx) => (await getAiHandlers()).handleAiApproval(ctx)],
+    [routeKey("POST", "/ai/sessions/clear"), async (ctx) => (await getAiHandlers()).handleClearAiSession(ctx)]
   ]);
   const dynAssetPattern = (sub) => new RegExp(`^${escapeRegExp(apiPath(sub))}/([^/]+)$`, "u");
   // 路径段来自 URL，畸形百分号转义（如 /image-folders/100%）会让 decodeURIComponent 抛 URIError，
@@ -3119,7 +3140,11 @@ export async function createImageServer({
         || url.pathname === apiPath("/spaces")
         || url.pathname === apiPath("/spaces/initialize")
         || url.pathname === apiPath("/v1/receive")
-        || url.pathname === apiPath("/user-manual/download");
+        || url.pathname === apiPath("/user-manual/download")
+        || url.pathname === apiPath("/ai/config")
+        || url.pathname === apiPath("/ai/test")
+        || url.pathname === apiPath("/ai/approvals")
+        || url.pathname === apiPath("/ai/sessions/clear");
       let spaceCtx = {};
       const isStandardMcpAlias = url.pathname === "/mcp" || url.pathname === "/api/mcp";
       const isApiRequest = url.pathname === apiPrefix || url.pathname.startsWith(`${apiPrefix}/`) || isStandardMcpAlias;

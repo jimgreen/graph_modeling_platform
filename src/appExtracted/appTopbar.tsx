@@ -20,7 +20,7 @@ import {
 import { currentQiankunUser, filterSpacesForCurrentUser } from "../qiankunUserSpace";
 import { startAppTour } from "../appTour";
 import { getExportProgressState, saveLazyBlobFile, subscribeExportProgress, type SavedExportFile } from "../fileIO";
-import { BookOpen, ChevronDown, Download, ExternalLink, FileCode2, FileText, Loader2, Menu, Moon, Palette, Pencil, Redo2, Send, Sun, Trash2, Undo2, Upload } from "lucide-react";
+import { BookOpen, ChevronDown, Download, ExternalLink, FileCode2, FileText, Loader2, Menu, Moon, Palette, Pencil, Redo2, Send, Sparkles, Sun, Trash2, Undo2, Upload } from "lucide-react";
 import { apiPath, frontendPath } from "../config";
 import { isInterfaceCustomizationVisible } from "../interfaceCustomization";
 import { useRuntimeWsIndicatorSnapshot } from "../runtimeWsIndicatorStore";
@@ -32,6 +32,10 @@ function TopbarExportTriggerIcon() {
 
 const SendModelDialog = lazy(() =>
   import("../SendModelDialog").then((module) => ({ default: module.SendModelDialog }))
+);
+
+const AiAssistantDialog = lazy(() =>
+  import("../AiAssistantDialog").then((module) => ({ default: module.AiAssistantDialog }))
 );
 
 type AppTopbarProps = {
@@ -695,6 +699,7 @@ function SpaceSwitcher({ scope }: { scope: Record<string, any> }) {
 
 function AppTopbarContent({ scope }: { scope: Record<string, any> }) {
   const [sendModelDialogOpen, setSendModelDialogOpen] = useState(false);
+  const [aiAssistantDialogOpen, setAiAssistantDialogOpen] = useState(false);
   const [electricFlowSettingsDialogOpen, setElectricFlowSettingsDialogOpen] = useState(false);
   const {
     Bell, Cable, ChevronDown, ChevronRight, Download, FileJson, FolderOpen,
@@ -869,6 +874,19 @@ function AppTopbarContent({ scope }: { scope: Record<string, any> }) {
         </div>}
       </div>
       <SpaceSwitcher scope={scope}/>
+      {/* AI 助手入口：打开非模态 DeepSeek + Agent Harness 建模助手悬浮窗 */}
+      {visible("topbar.aiAssistant") && T("AI 建模助手（DeepSeek + Harness）", (
+        <button
+          type="button"
+          id="topbar-ai-assistant"
+          className={`topbar-primary-button topbar-ai-assistant-btn${aiAssistantDialogOpen ? " active" : ""}`}
+          aria-label="AI 助手"
+          aria-pressed={aiAssistantDialogOpen}
+          onClick={() => setAiAssistantDialogOpen((prev) => !prev)}
+        >
+          <Sparkles size={16} />
+        </button>
+      ))}
       {/* 软件说明书入口：点击直接新标签页打开在线说明书，悬浮下拉可直接下载 HTML 或 PDF */}
       {visible("topbar.userManual") && (
         <div id="topbar-user-manual-group" className="topbar-dropdown user-manual-dropdown">
@@ -960,6 +978,11 @@ function AppTopbarContent({ scope }: { scope: Record<string, any> }) {
       {sendModelDialogOpen && (
         <Suspense fallback={null}>
           <SendModelDialog open={sendModelDialogOpen} onClose={() => setSendModelDialogOpen(false)} scope={scope}/>
+        </Suspense>
+      )}
+      {aiAssistantDialogOpen && (
+        <Suspense fallback={null}>
+          <AiAssistantDialog open={aiAssistantDialogOpen} onClose={() => setAiAssistantDialogOpen(false)} scope={scope}/>
         </Suspense>
       )}
       <ElectricFlowSettingsDialog open={electricFlowSettingsDialogOpen} onClose={() => setElectricFlowSettingsDialogOpen(false)} scope={scope}/>

@@ -46,6 +46,8 @@ describe("软件说明书静态访问与 HTML/PDF 附件下载接口", () => {
       expect(html).toContain("gmp_canvas_connect_devices");
       expect(html).toContain("gmp://spaces");
       expect(html).toContain("stdio.mjs");
+      expect(html).toContain("DeepSeek + Agent Harness");
+      expect(html).toContain("41-ai-assistant-dialog.png");
       expect(html).toContain("download?format=html");
       expect(html).toContain("download?format=pdf");
     }

@@ -196,10 +196,10 @@ export const CHAPTERS_PART_3 = [
   {
     id: "ch16-open-api-mcp",
     num: "第 16 章",
-    title: "开放接口与 AI 集成手把手：/swigger、v1 REST、WS 订阅与 MCP",
-    enTitle: "16. Open Integration Guide: /swigger, v1 REST, WS Subscriptions & MCP",
-    ruTitle: "16. Руководство по интеграции: /swigger, REST v1, подписки WS и MCP",
-    lead: "当需要让外部潮流计算后台自动拉取最新 E 文件、在宿主系统里远程操控画布高亮某台故障开关，或者让支持 MCP 的大模型助手直接帮你建图查错时，照着本章的现成命令与配置直接连即可。",
+    title: "开放接口、MCP 服务与内置 DeepSeek AI 助手手把手指南",
+    enTitle: "16. Open Integration, MCP Service & Built-in DeepSeek AI Assistant",
+    ruTitle: "16. Интеграция API, сервис MCP и встроенный ИИ-помощник DeepSeek",
+    lead: "既可以让外部潮流计算后台经 `/webgrp/v1` REST 与 WS 自动拉取 E 文件、让外部大模型客户端经 MCP 操控画布，也可以直接点开平台顶栏内置的 **「DeepSeek + Agent Harness AI 建模助手」** 非模态悬浮窗，边看画布边用自然语言指挥 AI 查错、摆图、连线和导出。",
     blocks: [
       {
         type: "section",
@@ -351,6 +351,28 @@ curl -s -X POST "http://127.0.0.1:5174/webgrp/v1/control/select" \\
           "**落盘保存并导出交付件**：AI 调 `gmp_save_model`（`scope=\"currentModel\"`）写盘，随后调 `gmp_export_model` 或 `gmp_batch_export_models`（带 `mergeE=true`）生成标准 E 文件、SVG 与 CIM/XML。",
           "**无人值守批量离线模式**：若只是后台批量巡检、修改大量模型 JSON 或全空间导出，AI 无需打开任何浏览器页面，直接调用 `gmp_offline_*`、`gmp_batch_export_models` 与 `gmp_space_export_artifacts` 即可全自动跑完。"
         ]
+      },
+      {
+        type: "section",
+        title: "16.7 内置「AI 建模助手」悬浮弹窗（DeepSeek + Agent Harness）手把手实操",
+        paragraphs: [
+          "除了供外部 Agent 接入的 MCP 协议外，平台工作台本身已内置一套**开箱即用的「AI 建模助手」非模态悬浮弹窗**。其后端由自研 **Agent Harness（多轮 ReAct 执行引擎 + 人工高危审批门控）** 驱动，原生接入 **DeepSeek-V3（`deepseek-chat`）** 与 **DeepSeek-R1（`deepseek-reasoner`）**，并与平台 59 项 MCP 工具完全同源、自动绑定当前浏览器画布的 `token` 与工作空间，不需要手工配置任何命令行或拷贝 `token`。",
+          "弹窗采用**非模态、可拖拽、可缩放、可一键收起为右下角浮条**的紧凑工程设计：AI 助手在画布上摆放母线、断路器、变压器并自动连线时，画布全程不被遮罩阻挡，你能实时看着图纸一点点成形。"
+        ],
+        stepsTitle: "手把手配置并使用内置 AI 建模助手",
+        steps: [
+          "**打开 AI 助手浮窗**：点击顶栏右侧（书本「软件说明书」按钮左侧）的 **星芒图标 `✨`「AI 助手」**（`#topbar-ai-assistant`），右下角立即浮出非模态 AI 助手窗口；按住窗口顶部标题栏可自由拖到任意位置，拖住右下角斜纹手柄可自由调整大小，点收起图标可折叠为迷你浮条。",
+          "**配置 DeepSeek API Key 与安全策略（脱敏保护）**：点击浮窗右上角的 **齿轮图标** 展开窗内设置抽屉 → 填入 `API Key`（本机保存在 `.gitignore` 忽略的 `data/ai-assistant.config.json` 中，也兼容后端环境变量 `DEEPSEEK_API_KEY`；读取接口永远只返回 `sk-****1234` 掩码，绝不暴露明文） → 按需修改 `Base URL`（默认 `https://api.deepseek.com`）、单轮最大步数（默认 12 步）与 **审批策略**（推荐保持 **`仅高危确认`**，也可切换为 `全部写操作确认` 或 `全自动执行`） → 点击 **「测试」** 验证连通延迟，确认绿字提示后点 **「保存」**。",
+          "**一键切换推理模型**：随时可在浮窗标题栏下拉框切换 **`DeepSeek-V3`**（响应迅捷、工具调用高效，日常建图首选）或 **`DeepSeek-R1`**（附带可折叠「深度思考」推理过程，适合复杂拓扑排错与电网方案分析）。",
+          "**用快捷指令胶囊或自然语言指挥 AI 干活**：空会话区提供 6 个高频工程快捷按钮——**「诊断当前拓扑」**、**「绘制 110kV 间隔」**、**「整理并重绘连线」**、**「盘点当前设备」**、**「列出方案与模型」**、**「预览 E 文件摘要」**；也可以直接在底部输入框输入具体要求按 `Enter` 发送（`Shift + Enter` 换行），执行中随时点红色 **「停止」** 中断，点 **「新建对话」** 清空上下文。",
+          "**实时审阅工具轨迹与高危操作审批卡片**：AI 每调用一个工具，消息流里都会实时出现紧凑的执行卡片（显示工具名、安全徽标 `只读/画布/写入/高危`、执行状态与耗时，点击可展开完整入参与返回预览）。当 AI 试图执行删除图元/连线/模型/方案/空间或写盘修复拓扑等高危工具时，Harness 会自动挂起并弹出醒目的红色 **「高危操作待确认」** 卡片，展示即将执行的参数，待您点击 **「确认执行」** 后才放行，点击 **「拒绝」** 则立刻拦截并通知 AI 改走安全方案。"
+        ],
+        note: "安全边界说明：`/webgrp/ai/*` 全部接口强制启用本机 `Origin` 校验，拦截非本机网页跨站调用；如果只需要离线处理磁盘方案而不打开在线画布，AI 助手同样可以正常调用所有 `gmp_offline_*`、`gmp_batch_*`、`gmp_space_*` 等后端工具。"
+      },
+      {
+        type: "figure",
+        src: "screenshots/41-ai-assistant-dialog.png",
+        caption: "图 16-2 点击顶栏星芒按钮打开内置「AI 建模助手」非模态浮窗：不遮挡画布，内置 DeepSeek-V3/R1 切换、脱敏配置抽屉、6 项工程快捷指令与高危人工审批门控"
       }
     ]
   }

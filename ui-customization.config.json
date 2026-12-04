@@ -32,6 +32,7 @@
     "topbar.eInterface": true,
     "topbar.export": true,
     "topbar.sendModel": true,
+    "topbar.aiAssistant": true,
     "topbar.userManual": true,
     "topbar.tour": true,
     "topbar.theme": true,
