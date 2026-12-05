@@ -1691,6 +1691,20 @@ export const CANVAS_LOD_NODE_SCREEN_SAMPLE_LIMIT = 96;
 
 export const CANVAS_LOD_SELECTED_DETAIL_LIMIT = 12;
 
+// 详情态渲染上限：超过这个节点数就保持 LOD，避免大模型在中等缩放时又退化成
+// 上万个 React 组件（LOD 层仍可点选，选中节点会单独用详情态渲染）。
+export const CANVAS_LOD_MAX_DETAIL_NODES = 800;
+
+// LOD 分片按空间分桶：视口只进出边缘分桶时，其余分片 key 不变、可整块复用，
+// 避免「剔除一个图元 → 下标分片整体错位 → 全部替换」的整帧抖动。
+export const CANVAS_LOD_BUCKET_SIZE = 640;
+
+export function canvasLodBucketKey(x: number, y: number) {
+  const column = Math.floor(x / CANVAS_LOD_BUCKET_SIZE) + 1000;
+  const row = Math.floor(y / CANVAS_LOD_BUCKET_SIZE) + 1000;
+  return `${String(column).padStart(5, "0")}:${String(row).padStart(5, "0")}`;
+}
+
 export const CANVAS_LOD_MARKUP_CHUNK_SIZE = 64;
 
 export const CANVAS_INITIAL_LOD_DETAIL_CHUNK_SIZE = 192;

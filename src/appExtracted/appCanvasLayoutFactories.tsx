@@ -547,81 +547,124 @@ function findSchemeForProjectInList(
   return undefined;
 }
 
-export function createLoadSavedProject(__appScope: ProjectCanvasScope) {
-  return (project: SavedProjectRecord, schemeId?: string) => {
-    modelTrace("load-project-commit-start", {
-      projectId: project.id,
-      projectName: project.name,
-      schemeId,
-      previousActiveProjectKey: __appScope.activeProjectKey,
-      previousProjectName: __appScope.projectName,
-      nodeCount: project.project?.nodes?.length ?? 0
+const PREPARE_SLICE_SIZE = 400;
+
+interface PreparedSavedProject {
+  project: SavedProjectRecord;
+  schemeId: string;
+  nextProjectIdx: number;
+  nextCanvasBounds: { width: number; height: number };
+  nextViewBox: unknown;
+  containerSafeNodes: ModelNode[];
+  containerExemptedEdges: Edge[];
+  reconciledMeasurements: unknown;
+  layeredProject: { layers?: unknown; activeLayerId?: string; groups?: unknown; edges: Edge[] };
+  indexed: { nodes: ModelNode[]; counters: unknown };
+}
+
+function prepareYieldToBrowser(): Promise<void> {
+  if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+    return new Promise<void>((resolve) => {
+      window.requestAnimationFrame(() => resolve());
     });
-  const { CANVAS_INITIAL_LOD_NODE_DETAIL_LIMIT, DEFAULT_CANVAS_HEIGHT, DEFAULT_CANVAS_WIDTH, DEFAULT_CURRENT_UNIT, DEFAULT_MODEL_LAYER_ID, DEFAULT_POWER_BASE_VALUE, DEFAULT_POWER_UNIT, DEFAULT_VOLTAGE_UNIT, EMPTY_TOPOLOGY, INITIAL_TOPOLOGY_STATUS, assignMissingDeviceIndexes, cachedRoutedEdgesRef, canvasFrameRef, clearNodeDragMoveSchedule, clearRefreshRecoveryProject, currentModelSelectionRef, deferredMoveOptimizationCancelRef, deferredRoutableLineRouteRepairCancelRef, dragUndoCapturedRef, draggingRef, findSchemeForProject, fitWholeCanvasViewBox, hideImperativeMultiNodeDragOverlay, isLineSegmentBusNode, isRoutableLineDeviceKind, lastBusTerminalSyncEndpointRevisionRef, libraryTemplateByKind, lockProjectEdgeTerminals, measurementConfig, normalizeModelGroups, normalizeNodeTerminalsByTemplate, normalizeNodeTerminalsWithTemplate, normalizeProjectLayers, normalizeProjectMeasurements, pendingBusTerminalSyncNodeIdsRef, pendingRouteEdgeIdsRef, pendingStoredRouteEdgeIdsRef, rebuildRoutableLineDeviceRouteUpdates, reconcileNodeWithDefinition, reconcileProjectMeasurementsWithConfig, requestCanvasFrameCenter, resetConnectPreviewState, resolveConfiguredBackgroundLayerIds, selectSingleProject, setActiveLayerId, setActiveProjectKey, setActiveSchemeKey, setAllowAutoExpandCanvas, setBackgroundLayerIds, setBackgroundProjectId, setCanvasBackgroundColor, setCanvasBackgroundImage, setCanvasBackgroundImageAssetId, setCanvasHeight, setCanvasPanning, setCanvasSelectionScope, setCanvasVisibleViewBox, setCanvasWidth, setConnectSource, setCurrentUnit, setDeviceIndexCounters, setDragging, setElectricFlowSettings, setElectricFlowVisible, setFeeder, setGraphArrays, setGroups, setHasUnsavedChanges, setInitialCanvasDetailHydrationLimit, setInitialCanvasLodActive, setLayers, setManualPathDrag, setMarquee, setModelType, setModifierSelectionPress, setPowerBaseValue, setPowerUnit, setProjectIdx, setProjectMeasurements, setProjectName, setRewiring, setRouteRenderingReady, setSelectedEdgeId, setSelectedEdgeIds, setSelectedNodeIds, setSubcontrolarea, setSubstation, setTaiqu, setTerminalPress, setTopology, setTopologyErrors, setTopologyStatus, setTransformDrag, setUndoStack, setViewBox, setVoltageUnit, suppressNextGraphDirtyRef, writeOperationLog } = __appScope;
-    const latestScope = (__appScope.__appScopeRef?.current as ProjectCanvasScope | undefined) ?? __appScope;
-    if (!schemeId) {
-      schemeId =
-        findSchemeForProjectInList(latestScope.schemes ?? __appScope.schemes, project.id)?.id ??
-        findSchemeForProject(project.id)?.id ??
-        "";
+  }
+  return new Promise<void>((resolve) => {
+    if (typeof setTimeout === "function") setTimeout(resolve, 0);
+    else resolve();
+  });
+}
+
+// 只做归一/修复/量测这些纯计算，不碰 React 状态。按时间片 yield：超长算例（数万图元、
+// 几十 MB JSON）归一化要好几秒，分片后「取消」的点击能在提交前被派发并生效。
+function* prepareSavedProjectSteps(__appScope: ProjectCanvasScope, project: SavedProjectRecord, schemeId: string): Generator<number, PreparedSavedProject, void> {
+  const { CANVAS_INITIAL_LOD_NODE_DETAIL_LIMIT, DEFAULT_CANVAS_HEIGHT, DEFAULT_CANVAS_WIDTH, assignMissingDeviceIndexes, canvasFrameRef, fitWholeCanvasViewBox, isLineSegmentBusNode, isRoutableLineDeviceKind, libraryTemplateByKind, lockProjectEdgeTerminals, measurementConfig, normalizeNodeTerminalsByTemplate, normalizeNodeTerminalsWithTemplate, normalizeProjectLayers, normalizeProjectMeasurements, rebuildRoutableLineDeviceRouteUpdates, reconcileNodeWithDefinition, reconcileProjectMeasurementsWithConfig } = __appScope;
+  yield 0;
+  // 存量数据修复：分侧电压参数与端子 vbase 曾因侧位表写错而分叉（右侧面板读参数、
+  // 【设置电压基值】与着色读端子），以**端子为准**对齐一次；不修则那对值永不收敛。
+  const sourceNodes: ModelNode[] = project.project.nodes;
+  const mappedNodes: ModelNode[] = [];
+  for (let index = 0; index < sourceNodes.length; index += 1) {
+    const node = sourceNodes[index];
+    const template = libraryTemplateByKind?.get(node.kind);
+    // 交流容器:几何恒在 size —— 存量/导入数据里遗留的 scale(改造前的拖角写的就是它)折算进 size。
+    // 矩形不变(不跳变),但从此「所见矩形 == eject/入组所用矩形」,不必等用户再拖一次
+    if (template) {
+      const normalized = normalizeNodeTerminalsWithTemplate(node, template);
+      const reconciled = reconcileNodeWithDefinition(normalized, template);
+      // Line-segment bus dragging changes instance geometry rather than transform scale.
+      // Keep that persisted geometry while still applying parameter/terminal definition updates.
+      mappedNodes.push(normalizeInboundContainerNode(isLineSegmentBusNode(node) && (
+        reconciled.size.width !== node.size.width || reconciled.size.height !== node.size.height
+      )
+        ? { ...reconciled, size: { ...node.size } }
+        : reconciled));
+    } else {
+      mappedNodes.push(normalizeInboundContainerNode(libraryTemplateByKind ? node : normalizeNodeTerminalsByTemplate(node)));
     }
-    clearRefreshRecoveryProject();
-    // 存量数据修复：分侧电压参数与端子 vbase 曾因侧位表写错而分叉（右侧面板读参数、
-    // 【设置电压基值】与着色读端子），以**端子为准**对齐一次；不修则那对值永不收敛。
-    const normalizedNodes = reconcileTransformerSideVoltageParamsWithTerminals(project.project.nodes.map((node) => {
-      const template = libraryTemplateByKind?.get(node.kind);
-      // 交流容器:几何恒在 size —— 存量/导入数据里遗留的 scale(改造前的拖角写的就是它)折算进 size。
-      // 矩形不变(不跳变),但从此「所见矩形 == eject/入组所用矩形」,不必等用户再拖一次
-      if (template) {
-        const normalized = normalizeNodeTerminalsWithTemplate(node, template);
-        const reconciled = reconcileNodeWithDefinition(normalized, template);
-        // Line-segment bus dragging changes instance geometry rather than transform scale.
-        // Keep that persisted geometry while still applying parameter/terminal definition updates.
-        return normalizeInboundContainerNode(isLineSegmentBusNode(node) && (
-          reconciled.size.width !== node.size.width || reconciled.size.height !== node.size.height
-        )
-          ? { ...reconciled, size: { ...node.size } }
-          : reconciled);
-      }
-      return normalizeInboundContainerNode(libraryTemplateByKind ? node : normalizeNodeTerminalsByTemplate(node));
-    }));
-    const indexed = assignMissingDeviceIndexes(normalizedNodes, project.project.deviceIndexCounters);
-    const lockedProject = lockProjectEdgeTerminals({
-      ...project.project,
-      nodes: indexed.nodes
-    });
-    const layeredProject = normalizeProjectLayers(lockedProject);
-    const nextCanvasBounds = {
-      width: project.project.canvasWidth ?? DEFAULT_CANVAS_WIDTH,
-      height: project.project.canvasHeight ?? DEFAULT_CANVAS_HEIGHT
-    };
-    const nextProjectIdx = Number(project.project.idx) || 0;
-    const routableLineNodeIds = layeredProject.nodes
-      .filter((node: ModelNode) => isRoutableLineDeviceKind(node.kind))
-      .map((node: ModelNode) => node.id);
-    const shouldRepairStoredRoutesSynchronously =
-      routableLineNodeIds.length > 0 &&
-      layeredProject.nodes.length <= CANVAS_INITIAL_LOD_NODE_DETAIL_LIMIT;
-    const repairedLineNodes = shouldRepairStoredRoutesSynchronously
-      ? rebuildRoutableLineDeviceRouteUpdates(layeredProject.nodes, routableLineNodeIds, nextCanvasBounds)
-      : [];
-    const repairedLineNodeById = new Map(repairedLineNodes.map((node: ModelNode) => [node.id, node]));
-    const routeSafeNodes = repairedLineNodes.length > 0
-      ? layeredProject.nodes.map((node: ModelNode) => repairedLineNodeById.get(node.id) ?? node)
-      : layeredProject.nodes;
-    // 容器豁免存量回填(设备型线路):端点 refs 连容器内设备的线路设备,存量路径按豁免口径重算(同不写盘,随保存落盘)
-    const containerExemptedLineNodes = rebuildContainerExemptRoutableLineDeviceRoutes(routeSafeNodes, nextCanvasBounds);
-    const containerSafeNodes = containerExemptedLineNodes.length > 0
-      ? withNodeUpdates(routeSafeNodes, containerExemptedLineNodes)
-      : routeSafeNodes;
-    // 容器豁免存量回填:端点连容器内设备的连线按豁免口径重算(不写盘,随保存落盘)
-    const containerExemptedEdges = rebuildContainerExemptConnectionRoutes(containerSafeNodes, layeredProject.edges, nextCanvasBounds);
-    const normalizedMeasurements = normalizeProjectMeasurements(layeredProject.measurements, containerSafeNodes);
-    const runtimeMeasurementConfig = __appScope.runtimeMeasurementConfig ?? measurementConfig;
-    const reconciledMeasurements = typeof reconcileProjectMeasurementsWithConfig === "function" && runtimeMeasurementConfig
-      ? reconcileProjectMeasurementsWithConfig(normalizedMeasurements, containerSafeNodes, runtimeMeasurementConfig)
-      : normalizedMeasurements;
-    const nextViewBox = fitWholeCanvasViewBox(nextCanvasBounds, canvasFrameRef.current);
+    if ((index + 1) % PREPARE_SLICE_SIZE === 0) {
+      yield 3 + Math.round(((index + 1) / Math.max(sourceNodes.length, 1)) * 27);
+    }
+  }
+  const normalizedNodes = reconcileTransformerSideVoltageParamsWithTerminals(mappedNodes);
+  const indexed = assignMissingDeviceIndexes(normalizedNodes, project.project.deviceIndexCounters);
+  yield 32;
+  const lockedProject = lockProjectEdgeTerminals({
+    ...project.project,
+    nodes: indexed.nodes
+  });
+  yield 42;
+  const layeredProject = normalizeProjectLayers(lockedProject);
+  const nextCanvasBounds = {
+    width: project.project.canvasWidth ?? DEFAULT_CANVAS_WIDTH,
+    height: project.project.canvasHeight ?? DEFAULT_CANVAS_HEIGHT
+  };
+  const nextProjectIdx = Number(project.project.idx) || 0;
+  const routableLineNodeIds = layeredProject.nodes
+    .filter((node: ModelNode) => isRoutableLineDeviceKind(node.kind))
+    .map((node: ModelNode) => node.id);
+  const shouldRepairStoredRoutesSynchronously =
+    routableLineNodeIds.length > 0 &&
+    layeredProject.nodes.length <= CANVAS_INITIAL_LOD_NODE_DETAIL_LIMIT;
+  const repairedLineNodes = shouldRepairStoredRoutesSynchronously
+    ? rebuildRoutableLineDeviceRouteUpdates(layeredProject.nodes, routableLineNodeIds, nextCanvasBounds)
+    : [];
+  const repairedLineNodeById = new Map(repairedLineNodes.map((node: ModelNode) => [node.id, node]));
+  const routeSafeNodes = repairedLineNodes.length > 0
+    ? layeredProject.nodes.map((node: ModelNode) => repairedLineNodeById.get(node.id) ?? node)
+    : layeredProject.nodes;
+  // 容器豁免存量回填(设备型线路):端点 refs 连容器内设备的线路设备,存量路径按豁免口径重算(同不写盘,随保存落盘)
+  const containerExemptedLineNodes = rebuildContainerExemptRoutableLineDeviceRoutes(routeSafeNodes, nextCanvasBounds);
+  const containerSafeNodes = containerExemptedLineNodes.length > 0
+    ? withNodeUpdates(routeSafeNodes, containerExemptedLineNodes)
+    : routeSafeNodes;
+  // 容器豁免存量回填:端点连容器内设备的连线按豁免口径重算(不写盘,随保存落盘)
+  const containerExemptedEdges = rebuildContainerExemptConnectionRoutes(containerSafeNodes, layeredProject.edges, nextCanvasBounds);
+  yield 55;
+  const normalizedMeasurements = normalizeProjectMeasurements(layeredProject.measurements, containerSafeNodes);
+  const runtimeMeasurementConfig = __appScope.runtimeMeasurementConfig ?? measurementConfig;
+  const reconciledMeasurements = typeof reconcileProjectMeasurementsWithConfig === "function" && runtimeMeasurementConfig
+    ? reconcileProjectMeasurementsWithConfig(normalizedMeasurements, containerSafeNodes, runtimeMeasurementConfig)
+    : normalizedMeasurements;
+  const nextViewBox = fitWholeCanvasViewBox(nextCanvasBounds, canvasFrameRef.current);
+  yield 60;
+  return {
+    project,
+    schemeId,
+    nextProjectIdx,
+    nextCanvasBounds,
+    nextViewBox,
+    containerSafeNodes,
+    containerExemptedEdges,
+    reconciledMeasurements,
+    layeredProject,
+    indexed
+  };
+}
+
+export function createCommitSavedProject(__appScope: ProjectCanvasScope) {
+  return (prepared: PreparedSavedProject) => {
+    const { project, schemeId, nextProjectIdx, nextCanvasBounds, nextViewBox, containerSafeNodes, containerExemptedEdges, reconciledMeasurements, layeredProject, indexed } = prepared;
+    const { CANVAS_INITIAL_LOD_NODE_DETAIL_LIMIT, DEFAULT_CURRENT_UNIT, DEFAULT_MODEL_LAYER_ID, DEFAULT_POWER_BASE_VALUE, DEFAULT_POWER_UNIT, DEFAULT_VOLTAGE_UNIT, EMPTY_TOPOLOGY, INITIAL_TOPOLOGY_STATUS, cachedRoutedEdgesRef, clearNodeDragMoveSchedule, currentModelSelectionRef, deferredMoveOptimizationCancelRef, deferredRoutableLineRouteRepairCancelRef, dragUndoCapturedRef, draggingRef, hideImperativeMultiNodeDragOverlay, lastBusTerminalSyncEndpointRevisionRef, normalizeModelGroups, pendingBusTerminalSyncNodeIdsRef, pendingRouteEdgeIdsRef, pendingStoredRouteEdgeIdsRef, requestCanvasFrameCenter, resetConnectPreviewState, resolveConfiguredBackgroundLayerIds, selectSingleProject, setActiveLayerId, setActiveProjectKey, setActiveSchemeKey, setAllowAutoExpandCanvas, setBackgroundLayerIds, setBackgroundProjectId, setCanvasBackgroundColor, setCanvasBackgroundImage, setCanvasBackgroundImageAssetId, setCanvasHeight, setCanvasPanning, setCanvasSelectionScope, setCanvasVisibleViewBox, setCanvasWidth, setConnectSource, setCurrentUnit, setDeviceIndexCounters, setDragging, setElectricFlowSettings, setElectricFlowVisible, setFeeder, setGraphArrays, setGroups, setHasUnsavedChanges, setInitialCanvasDetailHydrationLimit, setInitialCanvasLodActive, setLayers, setManualPathDrag, setMarquee, setModelType, setModifierSelectionPress, setPowerBaseValue, setPowerUnit, setProjectIdx, setProjectMeasurements, setProjectName, setRewiring, setRouteRenderingReady, setSelectedEdgeId, setSelectedEdgeIds, setSelectedNodeIds, setSubcontrolarea, setSubstation, setTaiqu, setTerminalPress, setTopology, setTopologyErrors, setTopologyStatus, setTransformDrag, setUndoStack, setViewBox, setVoltageUnit, suppressNextGraphDirtyRef, writeOperationLog } = __appScope;
     clearNodeDragMoveSchedule();
     draggingRef.current = null;
     hideImperativeMultiNodeDragOverlay();
@@ -678,6 +721,7 @@ export function createLoadSavedProject(__appScope: ProjectCanvasScope) {
     setRouteRenderingReady(false);
     setInitialCanvasLodActive(containerSafeNodes.length > CANVAS_INITIAL_LOD_NODE_DETAIL_LIMIT);
     setInitialCanvasDetailHydrationLimit(0);
+    const latestScope = (__appScope.__appScopeRef?.current as ProjectCanvasScope | undefined) ?? __appScope;
     const previousActiveProjectKey = latestScope.activeProjectKey ?? __appScope.activeProjectKey;
     const previousActiveSchemeKey = latestScope.activeSchemeKey ?? __appScope.activeSchemeKey;
     setActiveProjectKey(project.id);
@@ -723,29 +767,120 @@ export function createLoadSavedProject(__appScope: ProjectCanvasScope) {
   };
 }
 
+export function createLoadSavedProject(__appScope: ProjectCanvasScope) {
+  const commit = createCommitSavedProject(__appScope);
+  return (project: SavedProjectRecord, schemeId?: string) => {
+    modelTrace("load-project-commit-start", {
+      projectId: project.id,
+      projectName: project.name,
+      schemeId,
+      previousActiveProjectKey: __appScope.activeProjectKey,
+      previousProjectName: __appScope.projectName,
+      nodeCount: project.project?.nodes?.length ?? 0
+    });
+    const latestScope = (__appScope.__appScopeRef?.current as ProjectCanvasScope | undefined) ?? __appScope;
+    const resolvedSchemeId = schemeId ||
+      findSchemeForProjectInList(latestScope.schemes ?? __appScope.schemes, project.id)?.id ||
+      __appScope.findSchemeForProject?.(project.id)?.id ||
+      "";
+    __appScope.clearRefreshRecoveryProject?.();
+    const iterator = prepareSavedProjectSteps(__appScope, project, resolvedSchemeId);
+    let step = iterator.next();
+    while (!step.done) step = iterator.next();
+    commit(step.value);
+  };
+}
+
+// 可取消的加载路径专用：归一化按时间片让出主线程，提交前再让一次，让排队的「取消」
+// 点击先被派发；被判作废就一个状态都不写 —— 画布此时仍是原模型，取消方什么也不用恢复。
+// onCommitStart 只用于区分「预计算阶段失败」（画布没动）与「提交阶段抛异常」（可能写了一半）。
+export async function loadSavedProjectCooperatively(
+  __appScope: ProjectCanvasScope,
+  project: SavedProjectRecord,
+  schemeId: string,
+  isAllowed: () => boolean,
+  onCommitStart?: () => void
+): Promise<boolean> {
+  const iterator = prepareSavedProjectSteps(__appScope, project, schemeId);
+  type LoadingState = { progress: number; phase?: "prepare" | "commit" };
+  const loadingTools = __appScope as unknown as {
+    setLoadingModel?: (next: LoadingState) => void;
+    loadingModel?: LoadingState | null;
+  };
+  const notifyPrepareProgress = (value: number) => {
+    const current = loadingTools.loadingModel;
+    if (typeof loadingTools.setLoadingModel !== "function" || !current || current.progress >= 90) return;
+    const progress = Math.min(98, Math.max(current.progress + 1, 15 + Math.round(value * 1.3)));
+    if (progress > current.progress) loadingTools.setLoadingModel({ ...current, progress });
+  };
+
+  let step = iterator.next();
+  while (!step.done) {
+    await prepareYieldToBrowser();
+    if (!isAllowed()) return false;
+    notifyPrepareProgress(step.value);
+
+    step = iterator.next();
+  }
+  await prepareYieldToBrowser();
+  if (!isAllowed()) return false;
+  // 提交这一步是把上万个图元塞进 React，主线程会长时间不可中断；先把遮罩刷成
+  // 「正在渲染模型」，用户看到的最后一帧就不会停在 98% 的假进度上。
+  // rAF 之后紧接 setTimeout：只等 rAF 的话，提交会在同一帧的微任务里跑掉，浏览器
+  // 来不及把新文案画出去；让出一个宏任务才能确保上一帧已经上屏。
+  if (loadingTools.loadingModel && typeof loadingTools.setLoadingModel === "function") {
+    loadingTools.setLoadingModel({ ...loadingTools.loadingModel, progress: 100, phase: "commit" });
+    await prepareYieldToBrowser();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    if (!isAllowed()) return false;
+  }
+
+  onCommitStart?.();
+  createCommitSavedProject(__appScope)(step.value);
+
+  return true;
+}
+
 export function createLoadSavedProjectRecord(__appScope: ProjectCanvasScope) {
   return async (
     project: SavedProjectRecord,
     schemeId?: string,
-    sourceSchemes?: SavedSchemeRecord[]
+    sourceSchemes?: SavedSchemeRecord[],
+    options?: { restoring?: boolean }
   ) => {
-  const { fetchBackendProjectRecord, findSchemeForProject, loadSavedProject, savedProjectRecordIsSummary, schemePathForProject, schemePathForScheme, schemes, setSchemes, suppressNextBackendSchemeSyncRef, upsertSavedProjectInScheme, writeOperationLog } = __appScope;
+  const { fetchBackendProjectRecord, findSavedProjectRecordInSchemes, findSchemeForProject, loadSavedProject, savedProjectRecordIsSummary, schemePathForProject, schemePathForScheme, schemes, setSchemes, suppressNextBackendSchemeSyncRef, upsertSavedProjectInScheme, writeOperationLog } = __appScope;
+    const isRestoring = Boolean(options?.restoring);
     const projectLoadTokenRef = __appScope.projectLoadTokenRef as { current: number } | undefined;
     const currentModelSelectionRef = __appScope.currentModelSelectionRef as
       | { current: { projectKey: string; schemeKey: string; loading: boolean } }
       | undefined;
+    const modelLoadPreviousRef = __appScope.modelLoadPreviousRef as
+      | { current: { project: SavedProjectRecord; schemeId?: string } | null }
+      | undefined;
     const loadToken = projectLoadTokenRef ? ++projectLoadTokenRef.current : 0;
     const isCurrentLoad = () => !projectLoadTokenRef || projectLoadTokenRef.current === loadToken;
     const setLoadingModel = __appScope.setLoadingModel as
-      ((value: { projectId: string; progress: number } | null) => void)
+      ((value: { projectId: string; name: string; progress: number; restoring?: boolean } | null) => void)
       | undefined;
+    // 卡片进度只属于「切换模型」这一次动作：先记下上一个模型（提交失败时按它回滚），
+    // 但**不清画布** —— 新模型完全加载完之前，画布上保持原样；取消只是撤掉这次加载。
+    // 恢复加载（restoring）不再覆盖目标，否则恢复失败会把自己从回滚链里摘掉。
+    if (!isRestoring && modelLoadPreviousRef) {
+      const activeKey = String(__appScope.activeProjectKey ?? "");
+      const found = activeKey ? findSavedProjectRecordInSchemes?.(schemes, activeKey) : null;
+      // 兼容两种返回形状：{ record, scheme } 与 { project, scheme }。
+      const foundRecord = savedProjectRecordOf(found);
+      modelLoadPreviousRef.current = foundRecord && foundRecord.id !== project.id
+        ? { project: foundRecord, schemeId: savedProjectSchemeIdOf(found) }
+        : null;
+    }
     let lastProgress: number | null = null;
     const reportProgress = (progress: number) => {
       if (!isCurrentLoad() || progress === lastProgress) {
         return;
       }
       lastProgress = progress;
-      setLoadingModel?.({ projectId: project.id, progress });
+      setLoadingModel?.({ projectId: project.id, name: project.name, progress, restoring: isRestoring || undefined });
     };
     const yieldAtProgress = async (progress: number) => {
       reportProgress(progress);
@@ -791,6 +926,7 @@ export function createLoadSavedProjectRecord(__appScope: ProjectCanvasScope) {
     const isSummaryRecord = savedProjectRecordIsSummary(project);
     reportProgress(0);
     let loadCompleted = false;
+    let commitStarted = false;
     try {
       if (!await yieldAtProgress(0)) {
         return false;
@@ -850,9 +986,22 @@ export function createLoadSavedProjectRecord(__appScope: ProjectCanvasScope) {
         return false;
       }
       modelTrace("load-record-apply", { projectId: projectToLoad.id, projectName: projectToLoad.name, schemeId: resolvedSchemeId, loadToken, nodeCount: projectToLoad.project?.nodes?.length ?? 0 });
-      loadSavedProject(projectToLoad, resolvedSchemeId);
+      // 数万图元 / 几十 MB 的模型，归一化要好几秒：分片预计算让「取消」在提交前就能生效。
+      type CooperativeLoader = typeof loadSavedProjectCooperatively;
+      const applyLoadedProject = (__appScope as unknown as { cooperativeLoadSavedProject?: CooperativeLoader }).cooperativeLoadSavedProject ?? loadSavedProjectCooperatively;
+      if (!await applyLoadedProject(__appScope, projectToLoad, resolvedSchemeId, isCurrentLoad, () => { commitStarted = true; })) {
+        return false;
+      }
       loadCompleted = true;
       return true;
+    } catch (error) {
+      if (!isCurrentLoad()) {
+        return false;
+      }
+      const message = error instanceof Error ? error.message : `读取模型失败：${project.name}`;
+      showGlobalMessage(message);
+      writeOperationLog(`读取模型失败：${project.name}`);
+      return false;
     } finally {
       if (isCurrentLoad()) {
         if (loadCompleted) {
@@ -880,10 +1029,22 @@ export function createLoadSavedProjectRecord(__appScope: ProjectCanvasScope) {
             clearCompletedProgress();
           }
         } else {
-          if (currentModelSelectionRef) {
-            currentModelSelectionRef.current.loading = false;
+          const previous = modelLoadPreviousRef?.current ?? null;
+          if (isRestoring) {
+            setLoadingModel?.(null);
+            __appScope.clearActiveProjectDisplay?.(`模型恢复失败：${project.name}`);
+          } else if (commitStarted && previous && previous.project.id !== project.id) {
+            // 提交这一步抛出异常才会走到这里：状态可能写了一半，只能按上一个模型重建。
+            // 预计算阶段失败/取消不动画布，原模型还在，直接收起遮罩即可。
+            void __appScope.loadSavedProjectRecord?.(previous.project, previous.schemeId, undefined, { restoring: true });
+          } else {
+            if (currentModelSelectionRef) {
+              currentModelSelectionRef.current.loading = false;
+            }
+            setLoadingModel?.(null);
+            // 失败时画布停在原模型，左树却已高亮到新模型：把选中态一起退回去。
+            restoreModelSelectionAfterAbort(__appScope);
           }
-          setLoadingModel?.(null);
         }
       }
     }
@@ -1015,6 +1176,61 @@ export function createRequestLoadSavedProject(__appScope: ProjectCanvasScope) {
     });
   };
 }
+
+export function createCancelProjectLoad(__appScope: ProjectCanvasScope) {
+  return () => {
+    const tokenRef = __appScope.projectLoadTokenRef as { current: number } | undefined;
+    // 令牌自增让在飞的加载在下一个检查点返回 false（fetch 之后的阶段都能立刻停住）。
+    if (tokenRef) {
+      tokenRef.current += 1;
+    }
+    if (__appScope.currentModelSelectionRef) {
+      __appScope.currentModelSelectionRef.current.loading = false;
+    }
+    const loading = __appScope.loadingModel as { restoring?: boolean } | null;
+    // 取消只是撤掉「新模型」这次加载：画布从头到尾没被动过，收起遮罩就是原模型。
+    // 唯一的例外是「恢复加载」——它本来就是清空后的补救动作，取消等同于放弃打开。
+    __appScope.setLoadingModel?.(null);
+    if (loading?.restoring) {
+      __appScope.clearActiveProjectDisplay?.("已取消加载模型");
+      return;
+    }
+    restoreModelSelectionAfterAbort(__appScope);
+  };
+}
+
+/**
+ * 点模型行时选中态已经跳到新模型；加载被取消（或失败）后画布停在原模型，
+ * 必须把左树高亮一起退回去，否则「树上是 B、画布是 A」会让人以为打开的是 B。
+ * 没有上一个模型（首次打开）就把高亮收回，别留一个没打开的选中行。
+ */
+function restoreModelSelectionAfterAbort(__appScope: ProjectCanvasScope) {
+  const previous = (__appScope.modelLoadPreviousRef as
+    | { current: { project: { id?: string }; schemeId?: string } | null }
+    | undefined)?.current ?? null;
+  const previousId = String(previous?.project?.id ?? "");
+  if (previousId) {
+    __appScope.selectSingleProject?.(previous?.schemeId ?? "", previousId);
+    return;
+  }
+  if (!String(__appScope.activeProjectKey ?? "")) {
+    __appScope.clearRecordSelection?.();
+  }
+}
+
+/** 兼容 `findSavedProjectRecordInSchemes` 的两种返回形状：{ record, scheme } 与 { project, scheme }。 */
+function savedProjectRecordOf(found: unknown): SavedProjectRecord | null {
+  if (!found || typeof found !== "object") return null;
+  const bag = found as { record?: SavedProjectRecord; project?: SavedProjectRecord };
+  return bag.record ?? bag.project ?? null;
+}
+
+function savedProjectSchemeIdOf(found: unknown): string {
+  if (!found || typeof found !== "object") return "";
+  const bag = found as { scheme?: { id?: unknown } };
+  return String(bag.scheme?.id ?? "");
+}
+
 
 export function createResolveUnsavedChangeAction(__appScope: ProjectCanvasScope) {
   return async (resolution: "discard" | "save" | "cancel") => {
@@ -1992,3 +2208,13 @@ export function createSetAllModelLayersVisibility(__appScope: ProjectCanvasScope
     writeOperationLog(visible ? "显示全部图层" : "隐藏全部非激活图层");
   };
 }
+
+
+
+
+
+
+
+
+
+

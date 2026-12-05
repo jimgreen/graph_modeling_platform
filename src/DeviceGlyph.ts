@@ -323,14 +323,31 @@ export function DeviceGlyph({ node, miniature = false, mode = "full", colorDispl
       );
     }
     if (isStaticGlyph) {
-    const staticStroke = themeGlyphColor(node.params.strokeColor, themeMode, "stroke") || deviceStroke;
-    const staticFill = themeGlyphColor(node.params.fillColor, themeMode, "fill") || "transparent";
-    // 文字图元默认 fillColor 为 transparent；用户显式配置背景色时直接按配置着色，不被主题透明化吞掉。
     const rawStaticFill = typeof node.params.fillColor === "string" ? node.params.fillColor.trim() : "";
+    const rawStaticStroke = typeof node.params.strokeColor === "string" ? node.params.strokeColor.trim() : "";
+    // 基本图形缩略图不能沿用“白色填充 + 透明描边 + 0 线宽”的画布默认值，否则卡片上会完全不可见。
+    const basicShapeThumbnail = miniature && [
+      "static-circle",
+      "static-ellipse",
+      "static-rect",
+      "static-point",
+      "static-ring",
+      "static-hexagon",
+      "static-parallelogram",
+      "static-triangle"
+    ].includes(staticRenderKind);
+    const staticStroke = basicShapeThumbnail && (!rawStaticStroke || rawStaticStroke === "transparent" || rawStaticStroke === "none")
+      ? themeGlyphColor("#64748b", themeMode, "stroke")
+      : themeGlyphColor(node.params.strokeColor, themeMode, "stroke") || deviceStroke;
+    const staticFill = basicShapeThumbnail
+      ? (rawStaticFill && rawStaticFill !== "transparent" && rawStaticFill !== "none" ? rawStaticFill : "transparent")
+      : themeGlyphColor(node.params.fillColor, themeMode, "fill") || "transparent";
+    // 文字图元默认 fillColor 为 transparent；用户显式配置背景色时直接按配置着色，不被主题透明化吞掉。
     const staticTextFill = rawStaticFill && rawStaticFill.toLowerCase() !== "transparent" && rawStaticFill.toLowerCase() !== "none"
       ? rawStaticFill
       : "transparent";
-    const lineWidth = Number(node.params.lineWidth || 2);
+    const rawLineWidth = Number(node.params.lineWidth || 2);
+    const lineWidth = basicShapeThumbnail && rawLineWidth <= 0 ? 1.5 : rawLineWidth;
     const dashArray = svgStrokeDashArray(node.params.strokeStyle);
     const cornerRadius = staticNumericParam(node, "cornerRadius", 8, 0);
     const accentColor = themeGlyphColor(node.params.accentColor, themeMode, "stroke") || staticStroke;
@@ -1430,8 +1447,13 @@ export function DeviceGlyph({ node, miniature = false, mode = "full", colorDispl
     const windingColors = node.terminals.slice(0, 2).map((t) =>
       terminalPaint(t, getTerminalDisplayColor(node, t, colorDisplayMode, colorPalette, themeMode))
     );
+    const windingScale = miniature ? 0.75 : 1;
+    const windingCenterX = 14 * windingScale;
+    const windingRadius = 18 * windingScale;
     return (
-      createElement("g", { fill: themeGlyphColor(fill, themeMode, "fill"), strokeWidth: "2.5" }, createElement("circle", { cx: "-14", cy: "0", r: miniature ? 11 : 18, stroke: windingColors[0] ?? stroke }), createElement("circle", { cx: "14", cy: "0", r: miniature ? 11 : 18, stroke: windingColors[1] ?? stroke }))
+      // 缩略图只改变外层视口尺寸，绕组相对圆心距必须与画布保持一致；
+      // 否则缩略图会把两个绕组画成分离的圆。
+      createElement("g", { fill: themeGlyphColor(fill, themeMode, "fill"), strokeWidth: "2.5" }, createElement("circle", { cx: -windingCenterX, cy: "0", r: windingRadius, stroke: windingColors[0] ?? stroke }), createElement("circle", { cx: windingCenterX, cy: "0", r: windingRadius, stroke: windingColors[1] ?? stroke }))
     );
   }
 

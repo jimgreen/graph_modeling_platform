@@ -250,3 +250,47 @@ describe("stableSvgMarkupChunks", () => {
     expect(cache.chunks[1].key).toBe("p-1-i2-i3");
   });
 });
+
+describe("stableSvgMarkupChunks 空间分桶", () => {
+  const item = (id: string, bucket: string, label = id) => ({ id, bucket, label });
+  const render = (items: Array<{ id: string; bucket: string; label: string }>, cache: { chunks: any[] }, calls: string[]) =>
+    stableSvgMarkupChunks(items, cache as any, {
+      chunkSize: 64,
+      keyPrefix: "lod-node",
+      bucketKey: (entry) => entry.bucket,
+      itemKey: (entry) => entry.id,
+      itemTokens: (entry) => [entry.label],
+      itemMarkup: (entry) => {
+        calls.push(entry.id);
+        return `<g id="${entry.id}"/>`;
+      }
+    });
+
+  test("同桶聚成一片，未受影响的桶整片复用", () => {
+    const cache = { chunks: [] };
+    const calls: string[] = [];
+    const first = render([item("a1", "A"), item("a2", "A"), item("b1", "B"), item("b2", "B")], cache, calls);
+
+    expect(first).toHaveLength(2);
+    expect(first[0]?.key).toBe("lod-node-A");
+    expect(first[1]?.key).toBe("lod-node-B");
+
+    calls.length = 0;
+    const second = render([item("a1", "A"), item("a2", "A"), item("b1", "B")], cache, calls);
+
+    expect(second[0]?.markup).toBe(first[0]?.markup);
+    expect(second[1]?.markup).toBe('<g id="b1"/>');
+    expect(calls).toEqual([]);
+  });
+
+  test("内容变化的桶只重算变化的图元", () => {
+    const cache = { chunks: [] };
+    const calls: string[] = [];
+    render([item("a1", "A"), item("b1", "B")], cache, calls);
+
+    calls.length = 0;
+    render([item("a1", "A"), item("b1", "B", "changed")], cache, calls);
+
+    expect(calls).toEqual(["b1"]);
+  });
+});

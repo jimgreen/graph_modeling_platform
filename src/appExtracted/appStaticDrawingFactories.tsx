@@ -920,7 +920,7 @@ export function createComputeNodeDragDelta(__appScope: CanvasInteractionScope) {
 
 export function createApplyNodeDragMove(__appScope: CanvasInteractionScope) {
   return (point: Point, ctrlKey: boolean, shiftKey: boolean, renderPreview = true) => {
-  const { applyNodeTerminalSnap, boundedDeltaForMultiNodeInteractiveMove, boundedDeltaForNodes, canvasBoundsForMovedNodeDelta, computeNodeDragDelta, computeNodeDragPreviewDelta, draggingRef, findMultiNodeDragSnapTargetAtDelta, isMultiNodeMoveState, nodeTerminalSnapTargetRef, updateImperativeNodeDragDropHint, updateMultiNodeDragOverlayTransform, updateSingleNodeDragImperativePreview } = __appScope;
+  const { applyNodeTerminalSnap, boundedDeltaForMultiNodeInteractiveMove, boundedDeltaForNodes, canvasBoundsForMovedNodeDelta, computeNodeDragDelta, computeNodeDragPreviewDelta, draggingRef, findMultiNodeDragSnapTargetAtDelta, findSingleNodeDragSnapTargetAtDelta, isMultiNodeMoveState, nodeTerminalSnapTargetRef, updateImperativeNodeDragDropHint, updateMultiNodeDragOverlayTransform, updateSingleNodeDragImperativePreview } = __appScope;
     const currentDrag = draggingRef.current;
     if (!currentDrag) {
       return;
@@ -938,12 +938,26 @@ export function createApplyNodeDragMove(__appScope: CanvasInteractionScope) {
         : computeNodeDragDelta(currentDrag, point, ctrlKey, shiftKey);
     const multiNodeMove = isMultiNodeMoveState(currentDrag);
     const multiNodeSnapTarget = multiNodeMove && renderPreview ? findMultiNodeDragSnapTargetAtDelta(currentDrag, boundedDelta) : null;
+    const singleNodeSnapTarget = !multiNodeMove && renderPreview
+      ? findSingleNodeDragSnapTargetAtDelta(currentDrag, boundedDelta)
+      : null;
+    const snapTarget = multiNodeSnapTarget ?? singleNodeSnapTarget;
+    const snappedBoundedDelta = snapTarget ? applyNodeTerminalSnap(boundedDelta, snapTarget) : boundedDelta;
     const effectiveBoundedDelta = multiNodeSnapTarget
-      ? boundedDeltaForMultiNodeInteractiveMove(currentDrag, applyNodeTerminalSnap(boundedDelta, multiNodeSnapTarget))
-      : boundedDelta;
+      ? boundedDeltaForMultiNodeInteractiveMove(currentDrag, snappedBoundedDelta)
+      : singleNodeSnapTarget
+        ? boundedDeltaForNodes(
+            currentDrag.nodeIds,
+            currentDrag.originalPositions,
+            snappedBoundedDelta.x,
+            snappedBoundedDelta.y,
+            canvasBoundsForMovedNodeDelta(currentDrag.nodeIds, currentDrag.originalPositions, snappedBoundedDelta.x, snappedBoundedDelta.y)
+          )
+        : boundedDelta;
+    const snappedPreviewDelta = snapTarget ? applyNodeTerminalSnap(previewDelta, snapTarget) : previewDelta;
     const effectivePreviewDelta = multiNodeSnapTarget
-      ? boundedDeltaForMultiNodeInteractiveMove(currentDrag, applyNodeTerminalSnap(previewDelta, multiNodeSnapTarget))
-      : previewDelta;
+      ? boundedDeltaForMultiNodeInteractiveMove(currentDrag, snappedPreviewDelta)
+      : snappedPreviewDelta;
     if (
       currentDrag.historyCaptured &&
       currentDrag.currentDelta?.x === effectiveBoundedDelta.x &&
@@ -973,8 +987,8 @@ export function createApplyNodeDragMove(__appScope: CanvasInteractionScope) {
     }
     const nextDragState = {
       ...currentDrag,
-      currentDelta: boundedDelta,
-      previewDelta,
+      currentDelta: effectiveBoundedDelta,
+      previewDelta: effectivePreviewDelta,
       historyCaptured: true
     };
     draggingRef.current = nextDragState;
@@ -982,7 +996,7 @@ export function createApplyNodeDragMove(__appScope: CanvasInteractionScope) {
       nodeTerminalSnapTargetRef.current = null;
       return;
     }
-    updateSingleNodeDragImperativePreview(nextDragState, previewDelta);
+    updateSingleNodeDragImperativePreview(nextDragState, effectivePreviewDelta);
   };
 }
 

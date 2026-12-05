@@ -268,6 +268,17 @@ describe("深层运行时缺陷静态与行为守卫 (Runtime Bug Guards)", () =
     expect(css).toContain("animation-play-state: paused !important");
   });
 
+  // antd 把弹层宽度写在内联 style 上；styles.css 再强制 width: auto !important 会覆盖它。
+  // 选项多时下拉走 rc-virtual-list 虚拟滚动（inner 绝对定位，不贡献固有宽度），
+  // 于是整个弹层塌成 padding 宽度（实测 6px），文字被裁光。见 IEEE 预设面板「方案」下拉。
+  test("全局 .ant-select-dropdown 规则不得覆盖 antd 下发的弹层宽度", () => {
+    const css = readFileSync(resolve(SRC_ROOT, "styles.css"), "utf8");
+    const ruleStart = css.indexOf(".ant-select-dropdown {");
+    expect(ruleStart).toBeGreaterThan(-1);
+    const rule = css.slice(ruleStart, css.indexOf("}", ruleStart));
+    expect(rule).not.toMatch(/(^|[;{\s])width\s*:/);
+  });
+
   test("首屏核心入口不得顶层静态 import 低频重型导入器 (svgModelImport / dotImport)", () => {
     const entryFiles = [
       "App.tsx",

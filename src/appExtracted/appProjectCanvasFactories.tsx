@@ -1512,7 +1512,10 @@ export function createRunTopologyCalculation(
       capacityFixScopeKey: `${activeSchemeKey ?? ""}:${activeProjectKey ?? ""}`,
       modelAssociationProjectIndexes: modelAssociationProjectIndexesForSchemes(schemes ?? [])
     });
-    const displayedErrors = [...result.errors, ...result.warnings];
+    const customErrors = typeof __appScope.runPluginValidation === "function"
+      ? __appScope.runPluginValidation({ nodes, edges, models: schemes ?? [] })
+      : [];
+    const displayedErrors = [...result.errors, ...result.warnings, ...customErrors];
     setTopologyErrors(displayedErrors);
     if (result.errors.length === 0) {
       pushUndoSnapshot(true, false, undefined, "拓扑计算");

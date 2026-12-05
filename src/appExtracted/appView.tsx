@@ -1,4 +1,4 @@
-import { useCallback, lazy, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, createElement, lazy, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { MemoizedCanvasArea } from "./appCanvasArea";
 import { predefinedEDeviceTemplateByFile } from "../predefinedEDeviceTemplates";
 import { AppLeftPanel } from "./appLeftPanel";
@@ -8,6 +8,8 @@ import { AppTopbar, RecentGlyphsToolbar } from "./appTopbar";
 import { AppResourceDialogs } from "./appResourceDialogs";
 import { MemoizedViewSection } from "./appViewRenderBoundary";
 import { ErrorBoundary } from "../components/ErrorBoundary";
+import { PluginFloatingToolbar } from "../plugins/PluginFloatingToolbar";
+import { PluginPanelModal } from "../plugins/PluginPanelModal";
 import { CommandPaletteHost } from "../components/CommandPaletteHost";
 import { confirmAction } from "../globalDialogs";
 import { IMAGE_FIT_MODE_OPTIONS, normalizeImageFitMode } from "../imageFit";
@@ -626,6 +628,20 @@ export function ExportCompletionViewButton({ file }: { file: SavedExportFile }) 
   </>);
 }
 
+function PluginExtensionSlot({ point, scope }: { point: import("../plugins/extensionRegistry").UiExtensionPoint; scope: Record<string, any> }) {
+  const registry = scope.pluginRegistry;
+  if (!registry) return null;
+  return <>{registry.getUi(point).map((extension: import("../plugins/extensionRegistry").UiExtension) => {
+    try {
+      if (extension.visible && !extension.visible(scope)) return null;
+      return <span key={`${extension.pluginId}:${extension.id}`} data-plugin-extension={`${extension.pluginId}:${extension.id}`}>{createElement(extension.render as any, { scope })}</span>;
+    } catch (error) {
+      console.error(`[plugin:${extension.pluginId}] UI extension failed`, error);
+      return null;
+    }
+  })}</>;
+}
+
 export function renderAppView(__appScope: Record<string, any>) {
   const Network = __appScope.Network;
   const { confirmLibraryPackageDialog, closeLibraryPackageDialog, libraryPackageDialogMode, libraryPackageDialogOpen, libraryPackageDialogScope, libraryPackageDialogScopeOptions, openLibraryPackageDialog, requestCloseCustomDeviceDialog, setExpandedDefinitionGroups, setCollapsedDefinitionComponentLibraries, setLibraryPackageDialogMode, setLibraryPackageDialogScope } = __appScope;
@@ -634,6 +650,8 @@ export function renderAppView(__appScope: Record<string, any>) {
   // 【添加到容器】受控对话框状态:画布对话框层门控 + 余下 Object.assign 复发布都要读它(同 voltageLevelDialogOpen 惯例)
   const { addToContainerDialog } = __appScope;
   const { measurementConfigDialogOpen, closeMeasurementConfigDialog, userCustomizationManagerOpen, setUserCustomizationManagerOpen } = __appScope;
+  const { pluginLoaded = [], activePluginId = null, setActivePluginId = () => {}, pluginManagerOpen, setPluginManagerOpen } = __appScope;
+
   const { eFileEditorDialogOpen, setEFileEditorDialogOpen } = __appScope;
   const { symbolExportDialogOpen } = __appScope;
   const {
@@ -2892,5 +2910,8 @@ export function renderAppView(__appScope: Record<string, any>) {
       />
       <AppTour scope={__appScope} />
       <CommandPaletteHost scope={__appScope} />
+      <PluginFloatingToolbar plugins={pluginLoaded} activePluginId={activePluginId} onOpen={setActivePluginId} />
+      <PluginPanelModal plugin={pluginLoaded.find((item: { manifest: { id: string } }) => item.manifest.id === activePluginId)} open={Boolean(activePluginId)} scope={__appScope} onClose={() => setActivePluginId(null)} />
     </div></>);
 }
+

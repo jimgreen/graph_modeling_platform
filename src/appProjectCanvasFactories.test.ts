@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
 
 import {
   createApplySelectedNodeLayout,
+  createCancelProjectLoad,
   createAutoAlignCanvasGraphics,
   createAutoSpreadCanvasGraphics,
   createCommitRoutableLineDevice,
@@ -12,6 +13,7 @@ import {
   createFinishRoutableLineEndpointDrag,
   createHandlePointerMove,
   createLoadSavedProject,
+  loadSavedProjectCooperatively,
   createRequestUnsavedChangeAction,
   createResolveUnsavedChangeAction,
   createRunTopologyCalculation,
@@ -23,7 +25,6 @@ import {
 import { createMergeNodeUpdateLists } from "./appExtracted/appSelectionDragFactories";
 import { reconcileNodeWithDefinition as reconcileNodeWithDefinitionReal } from "./definitionInstanceSync";
 import { clampCanvasNoScrollOffset } from "./canvasViewport";
-import { apiPath } from "./config";
 import { savedSchemePathForId } from "./appExtracted/appCoreCanvasUtilities";
 import { findSavedProjectRecordInSchemes, findSavedSchemeById, replaceSavedSchemeById } from "./model-routing";
 import { DEVICE_LIBRARY, DEVICE_LIBRARY_BY_KIND, calculateNodeVisualBounds, canConnectTerminals, createDefaultNode, getNodeScaleX, getNodeScaleY, getTerminalPoint, isBusNode, isCanvasNodeMovable, isLineSegmentBusNode, isRoutableLineDeviceKind, type ModelNode } from "./model";
@@ -864,7 +865,7 @@ describe("普通连接线手势和全局线路边界", () => {
 
 function createLoadScope(overrides: Record<string, unknown> = {}) {
   const noop = vi.fn();
-  return {
+  const scope: Record<string, unknown> = {
     CANVAS_INITIAL_LOD_NODE_DETAIL_LIMIT: 500,
     DEFAULT_CANVAS_BACKGROUND: "#ffffff",
     DEFAULT_CANVAS_HEIGHT: 800,
@@ -966,6 +967,12 @@ function createLoadScope(overrides: Record<string, unknown> = {}) {
     writeOperationLog: noop,
     ...overrides
   };
+  // 记录加载器优先走注入的协同加载器；夹具里默认退回同步 mock，保持既有断言不变。
+  scope.cooperativeLoadSavedProject = overrides.cooperativeLoadSavedProject ?? (async (targetScope: any, project: any, schemeId: string) => {
+    targetScope.loadSavedProject?.(project, schemeId);
+    return true;
+  });
+  return scope;
 }
 
 describe("模型行加载进度状态", () => {
@@ -1048,6 +1055,174 @@ describe("模型行加载进度状态", () => {
     await expect(loadSavedProjectRecord(summaryProject("model-failed"))).resolves.toBe(false);
 
     expect(progressCalls(setLoadingModel)).toEqual([["model-failed", 0], ["model-failed", 15], null]);
+  });
+
+  test("切换模型时画布保持原样，只记住上一个模型以便提交失败时重建", async () => {
+    const setGraphArrays = vi.fn();
+    const setLoadingModel = vi.fn();
+    const previousRecord = { id: "model-old", name: "旧模型" };
+    const scope = createLoadScope({
+      projectLoadTokenRef: { current: 0 },
+      currentModelSelectionRef: { current: { projectKey: "model-old", schemeKey: "s1", loading: false } },
+      activeProjectKey: "model-old",
+      modelLoadPreviousRef: { current: null },
+      findSavedProjectRecordInSchemes: () => ({ project: previousRecord, scheme: { id: "s1" } }),
+      savedProjectRecordIsSummary: () => true,
+      schemePathForProject: () => ["方案"],
+      schemePathForScheme: () => [],
+      fetchBackendProjectRecord: () => new Promise(() => {}),
+      setLoadingModel,
+      setGraphArrays,
+      showGlobalMessage: vi.fn()
+    });
+    const loadSavedProjectRecord = await createLoadRecord(scope);
+
+    void loadSavedProjectRecord(summaryProject("model-big"));
+
+    // 新模型没有完全加载完之前，画布上还是原模型：不清空、不写任何图状态。
+    expect(setGraphArrays).not.toHaveBeenCalled();
+    expect(setLoadingModel).toHaveBeenCalledWith(expect.objectContaining({
+      projectId: "model-big",
+      name: "model-big",
+      progress: 0
+    }));
+    expect((scope as any).modelLoadPreviousRef.current).toEqual({ project: previousRecord, schemeId: "s1" });
+  });
+
+  test("取消加载只是撤掉这次加载：不重载原模型，也不写画布状态", async () => {
+    const tokenRef = { current: 0 };
+    const selectionRef = { current: { projectKey: "model-old", schemeKey: "s1", loading: false } };
+    const previousRecord = { id: "model-old", name: "旧模型" };
+    const loadSavedProject = vi.fn();
+    const loadSavedProjectRecordMock = vi.fn().mockResolvedValue(true);
+    const setGraphArrays = vi.fn();
+    const setLoadingModel = vi.fn();
+    const selectSingleProject = vi.fn();
+    let resolveFetch: (value: unknown) => void = () => {};
+    const scope = createLoadScope({
+      projectLoadTokenRef: tokenRef,
+      currentModelSelectionRef: selectionRef,
+      activeProjectKey: "model-old",
+      modelLoadPreviousRef: { current: null },
+      findSavedProjectRecordInSchemes: () => ({ project: previousRecord, scheme: { id: "s1" } }),
+      savedProjectRecordIsSummary: () => true,
+      schemePathForProject: () => ["方案"],
+      schemePathForScheme: () => [],
+      fetchBackendProjectRecord: () => new Promise((resolve) => { resolveFetch = resolve; }),
+      loadSavedProject,
+      loadSavedProjectRecord: loadSavedProjectRecordMock,
+      selectSingleProject,
+      setLoadingModel,
+      setGraphArrays,
+      showGlobalMessage: vi.fn()
+    });
+    (scope as any).loadingModel = { projectId: "model-new", name: "新模型", progress: 40 };
+    const loadSavedProjectRecord = await createLoadRecord(scope);
+
+    const pending = loadSavedProjectRecord(summaryProject("model-new"));
+    await Promise.resolve();
+    createCancelProjectLoad(scope as never)();
+
+    // 取消 = 令牌自增 + 收起遮罩；画布本来就还是原模型，不需要（也不允许）再加载一次。
+    expect(tokenRef.current).toBe(2);
+    expect(selectionRef.current.loading).toBe(false);
+    expect(setLoadingModel).toHaveBeenCalledWith(null);
+    expect(loadSavedProjectRecordMock).not.toHaveBeenCalled();
+    expect(setGraphArrays).not.toHaveBeenCalled();
+    // 左树的选中态跟着回到原模型，不能高亮着一个没打开的新模型。
+    expect(selectSingleProject).toHaveBeenCalledWith("s1", "model-old");
+
+    resolveFetch({ version: 1, name: "model-new", nodes: [], edges: [] });
+    await expect(pending).resolves.toBe(false);
+    expect(loadSavedProject).not.toHaveBeenCalled();
+  });
+  test("首次打开就取消时收回左树高亮", async () => {
+    const tokenRef = { current: 0 };
+    const clearRecordSelection = vi.fn();
+    const setLoadingModel = vi.fn();
+    let resolveFetch: (value: unknown) => void = () => {};
+    const scope = createLoadScope({
+      projectLoadTokenRef: tokenRef,
+      currentModelSelectionRef: { current: { projectKey: "", schemeKey: "", loading: false } },
+      activeProjectKey: "",
+      modelLoadPreviousRef: { current: null },
+      savedProjectRecordIsSummary: () => true,
+      schemePathForProject: () => ["方案"],
+      schemePathForScheme: () => [],
+      fetchBackendProjectRecord: () => new Promise((resolve) => { resolveFetch = resolve; }),
+      clearRecordSelection,
+      setLoadingModel,
+      showGlobalMessage: vi.fn()
+    });
+    (scope as any).loadingModel = { projectId: "model-first", name: "首个模型", progress: 20 };
+    const loadSavedProjectRecord = await createLoadRecord(scope);
+
+    const pending = loadSavedProjectRecord(summaryProject("model-first"));
+    await Promise.resolve();
+    createCancelProjectLoad(scope as never)();
+
+    expect(setLoadingModel).toHaveBeenCalledWith(null);
+    expect(clearRecordSelection).toHaveBeenCalled();
+
+    resolveFetch({ version: 1, name: "model-first", nodes: [], edges: [] });
+    await expect(pending).resolves.toBe(false);
+  });
+
+  test("加载失败时保留原模型，只收起遮罩并提示", async () => {
+    const setGraphArrays = vi.fn();
+    const setLoadingModel = vi.fn();
+    const loadSavedProjectRecordMock = vi.fn().mockResolvedValue(true);
+    const previousRecord = { id: "model-old", name: "旧模型" };
+    const scope = createLoadScope({
+      projectLoadTokenRef: { current: 0 },
+      currentModelSelectionRef: { current: { projectKey: "model-old", schemeKey: "s1", loading: false } },
+      activeProjectKey: "model-old",
+      modelLoadPreviousRef: { current: null },
+      findSavedProjectRecordInSchemes: () => ({ project: previousRecord, scheme: { id: "s1" } }),
+      savedProjectRecordIsSummary: () => true,
+      schemePathForProject: () => ["方案"],
+      schemePathForScheme: () => [],
+      fetchBackendProjectRecord: vi.fn().mockRejectedValue(new Error("读取失败")),
+      loadSavedProjectRecord: loadSavedProjectRecordMock,
+      setLoadingModel,
+      setGraphArrays,
+      showGlobalMessage: vi.fn()
+    });
+    const loadSavedProjectRecord = await createLoadRecord(scope);
+
+    await expect(loadSavedProjectRecord(summaryProject("model-bad"))).resolves.toBe(false);
+
+    // 预计算阶段失败：画布没被动过，原模型还在，直接收起遮罩。
+    expect(loadSavedProjectRecordMock).not.toHaveBeenCalled();
+    expect(setLoadingModel).toHaveBeenCalledWith(null);
+    expect(setGraphArrays).not.toHaveBeenCalled();
+  });
+  test("恢复加载失败时清空模型身份，避免停留在空画布", async () => {
+    const clearActiveProjectDisplay = vi.fn();
+    const setLoadingModel = vi.fn();
+    const previousRecord = { id: "model-old", name: "旧模型" };
+    const scope = createLoadScope({
+      projectLoadTokenRef: { current: 0 },
+      currentModelSelectionRef: { current: { projectKey: "model-old", schemeKey: "s1", loading: false } },
+      activeProjectKey: "model-old",
+      modelLoadPreviousRef: { current: { project: previousRecord, schemeId: "s1" } },
+      findSavedProjectRecordInSchemes: () => ({ project: previousRecord, scheme: { id: "s1" } }),
+      savedProjectRecordIsSummary: () => true,
+      schemePathForProject: () => ["方案"],
+      schemePathForScheme: () => [],
+      fetchBackendProjectRecord: vi.fn().mockRejectedValue(new Error("读取失败")),
+      clearActiveProjectDisplay,
+      setLoadingModel,
+      showGlobalMessage: vi.fn()
+    });
+    const loadSavedProjectRecord = await createLoadRecord(scope);
+
+    await expect(loadSavedProjectRecord(summaryProject("model-old"), "s1", undefined, { restoring: true })).resolves.toBe(false);
+
+    expect(setLoadingModel).toHaveBeenCalledWith(null);
+    expect(clearActiveProjectDisplay).toHaveBeenCalledWith("模型恢复失败：model-old");
+    // 恢复加载不再改写回滚目标
+    expect((scope as any).modelLoadPreviousRef.current).toEqual({ project: previousRecord, schemeId: "s1" });
   });
 
   test("完整缓存模型提交前让浏览器绘制进度行", async () => {
@@ -1246,6 +1421,67 @@ describe("模型行加载进度状态", () => {
   });
 });
 
+describe("大模型协同加载", () => {
+  const buildProject = (nodeCount: number) => ({
+    version: 1,
+    name: "大模型",
+    nodes: Array.from({ length: nodeCount }, (_, index) => ({
+      id: `n${index}`,
+      kind: "ac-bus",
+      name: `母线${index}`,
+      nodeNumber: index + 1,
+      acTopologyNode: index + 1,
+      position: { x: (index % 40) * 200, y: Math.floor(index / 40) * 120 },
+      size: { width: 150, height: 36 },
+      rotation: 0,
+      scale: 1,
+      terminals: [],
+      params: {}
+    })),
+    edges: []
+  }) as any;
+
+  test("分片预计算在取消后不再提交任何状态", async () => {
+    const tokenRef = { current: 0 };
+    const setGraphArrays = vi.fn();
+    const setProjectName = vi.fn();
+    const scope = createLoadScope({ projectLoadTokenRef: tokenRef, setGraphArrays, setProjectName });
+    const loading = loadSavedProjectCooperatively(scope as never, { project: buildProject(1200) } as any, "s1", () => tokenRef.current === 0);
+    tokenRef.current = 1;
+    await expect(loading).resolves.toBe(false);
+    expect(setGraphArrays).not.toHaveBeenCalled();
+    expect(setProjectName).not.toHaveBeenCalled();
+  });
+
+  test("未取消时完成预计算并一次性提交", async () => {
+    const tokenRef = { current: 0 };
+    const setGraphArrays = vi.fn();
+    const scope = createLoadScope({ projectLoadTokenRef: tokenRef, setGraphArrays });
+    await expect(
+      loadSavedProjectCooperatively(scope as never, { project: buildProject(900) } as any, "s1", () => tokenRef.current === 0)
+    ).resolves.toBe(true);
+    expect(setGraphArrays).toHaveBeenCalledTimes(1);
+  });
+
+  test("提交前把遮罩刷成渲染阶段，避免停在分片阶段的假进度", async () => {
+    const setGraphArrays = vi.fn();
+    const setLoadingModel = vi.fn();
+    const scope = createLoadScope({
+      setGraphArrays,
+      setLoadingModel,
+      loadingModel: { projectId: "model-big", name: "大模型", progress: 90 }
+    });
+    await expect(
+      loadSavedProjectCooperatively(scope as never, { project: buildProject(900) } as any, "s1", () => true)
+    ).resolves.toBe(true);
+    const commitCall = setLoadingModel.mock.calls.find(([state]) => state?.phase === "commit");
+    expect(commitCall?.[0]).toMatchObject({ projectId: "model-big", name: "大模型", progress: 100, phase: "commit" });
+    expect(setGraphArrays).toHaveBeenCalledTimes(1);
+    // 遮罩必须在提交（一次性 setState）之前刷新，否则浏览器在 17 秒渲染期间拿不到新的文案。
+    expect(setLoadingModel.mock.invocationCallOrder.at(-1)).toBeLessThan(setGraphArrays.mock.invocationCallOrder[0]);
+  });
+});
+
 describe("保存模型不再上传 SVG/E 产物", () => {
   test("保存只发 json：不计算产物，也不给保存请求带第 4 个产物实参", async () => {
     const noop = vi.fn();
@@ -1347,9 +1583,9 @@ describe("保存模型不再上传 SVG/E 产物", () => {
       await expect(saveCurrentProject()).resolves.toBe(true);
       expect(fetchMock).toHaveBeenCalledTimes(3);
       expect(new Set((fetchMock.mock.calls as unknown as Array<[string, RequestInit]>).map(([url]) => String(url)))).toEqual(new Set([
-        `https://receiver.example${apiPath("/export/cim")}`,
-        `https://receiver.example${apiPath("/export/e")}`,
-        `https://receiver.example${apiPath("/export/svg")}`
+        "https://receiver.example/export/cim",
+        "https://receiver.example/export/e",
+        "https://receiver.example/export/svg"
       ]));
     } finally {
       vi.unstubAllGlobals();
@@ -3202,3 +3438,6 @@ describe("createCreateSchemeRecord 方案编号回执", () => {
     }
   });
 });
+
+
+

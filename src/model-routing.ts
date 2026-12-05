@@ -2961,6 +2961,102 @@ export function deserializeProject(json: string): ProjectFile {
   return normalizeProjectLayers(lockProjectEdgeTerminals(parsed));
 }
 
+/**
+ * 存量模型修复：历史保存流程会把母线的 anchor 按模板重置成固定锚点表，
+ * 而 routePoints/sourcePoint 是在重置前生成的 —— 端子圆点因此从线路端点上移开，
+ * 画面上看起来「锚点没有连接线路」，拖动设备触发重算后才接上。
+ * 这里反其道而行：端子圆点按已保存的落点回位，既修好旧模型，也不改动手工排布的走线。
+ */
+/**
+ * 母线画面上是一条厚度 `max(8, height/3)` 的横条（staticRenderUtils.renderBusGlyphRect）。
+ * 端点落在节点外框上下边（anchor.y = ±0.5）时，离看得见的母排还有 6~12px，
+ * 画面上就是「线路在母线附近断开了」。这里统一把端点与端子压回母排范围内。
+ */
+function busBarHalfThickness(node: ModelNode): number {
+  return Math.max(8, (Math.abs(node.size.height) || 0) / 3) / 2;
+}
+
+function clampPointToBusBar(node: ModelNode, point: Point): Point {
+  const halfWidth = Math.abs(node.size.width) / 2;
+  const barHalf = busBarHalfThickness(node);
+  return {
+    x: Math.max(node.position.x - halfWidth, Math.min(node.position.x + halfWidth, point.x)),
+    y: Math.max(node.position.y - barHalf, Math.min(node.position.y + barHalf, point.y))
+  };
+}
+
+/**
+ * 端点要挪到母排上时不能直接改端点坐标：相邻折点不动，线段就成了斜线（画布禁止非正交走线）。
+ * 这里在端点外侧补一段正交短桩，让端点落在母排上，整条折线仍然只有横竖两段。
+ */
+function attachRouteEndpointToPoint(edge: Edge, original: Point, next: Point): void {
+  const points = edge.routePoints;
+  if (!points || points.length < 2) {
+    return;
+  }
+  const first = points[0];
+  const last = points[points.length - 1];
+  const atStart =
+    Math.hypot(first.x - original.x, first.y - original.y) <= Math.hypot(last.x - original.x, last.y - original.y);
+  const snapped = points.map((point) => ({ ...point }));
+  const end = atStart ? snapped[0] : snapped[snapped.length - 1];
+  if (Math.abs(end.x - next.x) <= 0.01 && Math.abs(end.y - next.y) <= 0.01) {
+    return;
+  }
+  const stub: Point[] = [];
+  if (Math.abs(end.x - next.x) > 0.01 && Math.abs(end.y - next.y) > 0.01) {
+    stub.push({ x: next.x, y: end.y });
+  }
+  stub.push({ x: next.x, y: next.y });
+  if (atStart) {
+    snapped.unshift(...stub.reverse());
+  } else {
+    snapped.push(...stub);
+  }
+  edge.routePoints = snapped;
+}
+
+function alignBusTerminalsWithLandingPoints(edge: Edge, nodeById: Map<string, ModelNode>): void {
+  const align = (
+    node: ModelNode | undefined,
+    terminalId: string | undefined,
+    point: Point | undefined,
+    applyEndpoint: (next: Point) => void
+  ) => {
+    if (!node || !point || !isBusNode(node)) {
+      return;
+    }
+    const terminal = node.terminals.find((candidate) => candidate.id === terminalId) ?? node.terminals[0];
+    if (!terminal) {
+      return;
+    }
+    const snapped = clampPointToBusBar(node, point);
+    if (Math.abs(snapped.x - point.x) > 0.01 || Math.abs(snapped.y - point.y) > 0.01) {
+      applyEndpoint(snapped);
+    }
+    const anchorX = (snapped.x - node.position.x) / (node.size.width || 1);
+    const anchorY = (snapped.y - node.position.y) / (node.size.height || 1);
+    terminal.anchor = {
+      x: Math.max(-0.5, Math.min(0.5, anchorX)),
+      y: Math.max(-0.5, Math.min(0.5, anchorY))
+    };
+  };
+  const sourceLanding = edge.sourcePoint;
+  const targetLanding = edge.targetPoint;
+  align(nodeById.get(edge.sourceId), edge.sourceTerminalId, sourceLanding, (next) => {
+    edge.sourcePoint = next;
+    if (sourceLanding) {
+      attachRouteEndpointToPoint(edge, sourceLanding, next);
+    }
+  });
+  align(nodeById.get(edge.targetId), edge.targetTerminalId, targetLanding, (next) => {
+    edge.targetPoint = next;
+    if (targetLanding) {
+      attachRouteEndpointToPoint(edge, targetLanding, next);
+    }
+  });
+}
+
 export function lockProjectEdgeTerminals(project: ProjectFile): ProjectFile {
   const synchronized = synchronizeBusTerminalsWithEdges(project.nodes.map(normalizeNodeTerminalsByTemplate), project.edges);
   const nodes = synchronized.nodes;
@@ -2994,9 +3090,14 @@ export function lockProjectEdgeTerminals(project: ProjectFile): ProjectFile {
       }];
     })
   };
+  const repairedEdges = locked.edges;
+  for (const edge of repairedEdges) {
+    alignBusTerminalsWithLandingPoints(edge, nodeById);
+  }
   return {
     ...locked,
-    groups: normalizeModelGroups(project.groups, nodes, locked.edges),
+    edges: repairedEdges,
+    groups: normalizeModelGroups(project.groups, nodes, repairedEdges),
     measurements: normalizeProjectMeasurements(project.measurements, nodes)
   };
 }
@@ -4112,7 +4213,7 @@ export function repairInteractiveRoutableLineDeviceRoute(
   points: Point[],
   bounds?: CanvasBounds
 ): ModelNode {
-  const candidate = setRoutableLineDeviceCanvasPoints(lineNode, points);
+  const candidate = setRoutableLineDeviceCanvasPoints(lineNode, points, { nodeById: new Map(nodes.map((node) => [node.id, node])), bounds });
   const routingNodes = nodes.map((node) => node.id === candidate.id ? candidate : node);
   if (!routableLineStoredPathSafety(candidate, routingNodes).unsafe) {
     return candidate;

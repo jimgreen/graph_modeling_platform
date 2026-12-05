@@ -19,7 +19,7 @@ import { backendExportSchemePath } from "../backendExportPath";
 import { isFrontendExportMode, sendFrontendExportArtifact, sendFrontendExportArtifacts } from "../frontendExport";
 import { backendErrorMessage, type BackendSchemeArchiveImportResponse, type ImageAsset } from "./appCoreCanvasUtilities";
 import { safeFilePart as sharedSafeFilePart } from "./appInlineUtilityFunctions";
-import { decodeGbk } from "../encoding/gbk";
+import { decodeGbk, encodeGbk } from "../encoding/gbk";
 import { E_DEVICE_TEMPLATE_ALLOWED_MODEL_TYPES } from "../eDeviceTemplateTypePolicy";
 import {
   canUseNativeExportBundleDialog,
@@ -802,6 +802,10 @@ export function createExportEFile(__appScope: ExportImportScope) {
   };
 }
 
+export async function generateStateEstimationEFile(__appScope: ExportImportScope): Promise<Uint8Array> {
+  const generated = await fetchBackendModelEFile(__appScope, "gbk", "状态估计 E 文件生成失败。");
+  return encodeGbk(generated.text);
+}
 export function createExportEDeviceDefinitionFile(__appScope: ExportImportScope) {
   return async () => {
     const { libraryTemplates, PARAM_LABELS, eDeviceDefinitionLabels, eDeviceDefinitionClassExportEnabled, eDeviceDefinitionFieldOrder, eDeviceDefinitionTableIds, eDeviceDefinitionTemplateFields, resolveTemplateComponentLibrary, saveTextFile, writeOperationLog } = __appScope;

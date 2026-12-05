@@ -36,6 +36,15 @@ import {
 
 export * from "./appTransformDragFactories";
 
+/**
+ * ponytail: 超过这个图元数就不再为每帧拖动预览做全图避障。
+ *
+ * 拖动预览每帧最多 24 条边，`repairInteractiveConnectionRoute` 每条边都要建一遍全模型 Map 并扫描挡路图元，
+ * 万级图元时单帧会被放大到上百毫秒（实测 16 帧拖动累计 39–68 s）。松手提交时会按完整模型重算路径，
+ * 所以这里只影响拖动过程中的预览精度。要提升大模型拖动时的避障精度，改成「按需取样局部挡路图元」再加回。
+ */
+const DRAG_PREVIEW_ROUTE_REPAIR_NODE_LIMIT = 1200;
+
 export function createLocalRouteOptimizationCandidateEdges(__appScope: SelectionDragScope) {
   return (
     previousNodes: ModelNode[],
@@ -2487,9 +2496,12 @@ export function createBuildLightweightNodeDragPreviewRoutes(__appScope: Selectio
     const dragCache = dragState.singleNodeDragCache;
     const overlayPreviewCache = multiNodeMove ? dragState.overlayPreview : undefined;
     const movedNodeIds = dragCache?.movedNodeIds ?? overlayPreviewCache?.movedNodeIds ?? new Set(dragState.nodeIds);
-    const previewNodes = (Array.from(nodeById.values()) as ModelNode[]).map((node) =>
-      singleNodeDragPreviewNodeFor(dragState, node.id, delta) ?? node
-    );
+    // 大模型只跳过一次避障取样，不再每帧复制全模型节点给 repairInteractiveConnectionRoute 扫描
+    const previewNodes = nodeById.size <= DRAG_PREVIEW_ROUTE_REPAIR_NODE_LIMIT
+      ? (Array.from(nodeById.values()) as ModelNode[]).map((node) =>
+          singleNodeDragPreviewNodeFor(dragState, node.id, delta) ?? node
+        )
+      : [];
     const cachedSingleNodePreviewRoutes = !multiNodeMove
       ? buildCachedSingleNodeDragPreviewRoutes(dragCache, delta, previewEdges, previewNodes)
       : null;
@@ -2543,7 +2555,9 @@ export function createBuildLightweightNodeDragPreviewRoutes(__appScope: Selectio
         sourcePoint: isBusNode(endpoints.source) ? endpoints.start : edge.sourcePoint,
         targetPoint: isBusNode(endpoints.target) ? endpoints.end : edge.targetPoint
       };
-      const safePreviewPoints = repairInteractiveConnectionRoute(previewNodes, previewEdge, previewPoints, canvasBounds);
+      const safePreviewPoints = previewNodes.length > 0
+        ? repairInteractiveConnectionRoute(previewNodes, previewEdge, previewPoints, canvasBounds)
+        : previewPoints;
       return [{
         edgeId: edge.id,
         path: pointsToPreviewPath(safePreviewPoints),

@@ -28,6 +28,14 @@ import type {
 } from "../model";
 import { MODEL_TYPE_META } from "../model";
 
+/** 模型行只剩这一处的加载进度来源：命中 projectId 时返回 0-100 的进度，否则 null。 */
+export function projectLoadingProgress(
+  loadingModel: { projectId: string; progress: number } | null | undefined,
+  projectId: string
+): number | null {
+  return loadingModel && loadingModel.projectId === projectId ? loadingModel.progress : null;
+}
+
 // 图层管理面板
 export function createRenderLayerManager(__appScope: Record<string, any>) {
   const {
@@ -333,6 +341,7 @@ export function createRenderProjectPanel(__appScope: Record<string, any>) {
     }
 
     const project = nodeData.project as SavedProjectRecord;
+    const loadingProgress = projectLoadingProgress(scope.loadingModel, project.id);
     const rawProjectModelType = project.project?.modelType;
     const projectModelType = typeof rawProjectModelType === "string" && ["微网", "厂站", "馈线", "台区"].includes(rawProjectModelType)
       ? rawProjectModelType
@@ -355,6 +364,7 @@ export function createRenderProjectPanel(__appScope: Record<string, any>) {
       <span
         className={`project-tree-node-title project-tree-node-title-model${selected ? " selected" : ""}${active ? " active" : ""}`}
         aria-label={`模型：${project.name}`}
+        aria-busy={loadingProgress !== null ? "true" : undefined}
         title={projectIdTooltip}
       >
         <ProjectModelTypeIcon
@@ -367,6 +377,14 @@ export function createRenderProjectPanel(__appScope: Record<string, any>) {
         <span className="project-model-type-tag" style={{ background: MODEL_TYPE_META[projectModelType]?.color ?? "#94a3b8" }}>
           {projectModelType}
         </span>
+        {loadingProgress !== null ? (
+          <progress
+            className="project-option-loading-progress"
+            aria-label={`正在加载模型：${project.name}`}
+            max={100}
+            value={loadingProgress}
+          />
+        ) : null}
       </span>
     );
   };

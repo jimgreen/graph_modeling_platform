@@ -1635,7 +1635,7 @@ export function createDeleteGraphTemplateType(__appScope: SelectionDragScope) {
 }
 
 export function createDropGraphTemplate(__appScope: SelectionDragScope) {
-  return (template: GraphTemplate, pointerPosition: Point) => {
+  return (template: GraphTemplate, pointerPosition: Point, options?: { keepNames?: boolean }) => {
   const { CANVAS_AUTO_EXPAND_PADDING, activateInspectorFromCanvas, activeLayerId, applyCanvasBounds, assignPermanentDeviceIndex, canvasBounds, canvasBoundsForAutoExpandedGraphContent, canvasBoundsWithOriginShift, clampNodePositionToBounds, clampPointToBounds, cloneCanvasClipboard, deviceIndexCounters, edges, hasCanvasOriginShift, lastCanvasPointerRef, lastRawCanvasPointerRef, leftTopCanvasOriginShiftForContent, markBusTerminalSyncDirtyForEdges, markStoredRouteEdgesDirty, modelType, nodes, normalizeDeviceIndexCounters, normalizeModelGroups, pushUndoSnapshot, rejectAutoCanvasExpansionForContent, resetConnectPreviewState, setCanvasSelectionScope, setConnectSource, setDeviceIndexCounters, setGraphArrays, setGroups, setRewiring, setSelectedEdgeId, setSelectedEdgeIds, setSelectedNodeIds, shiftCachedRoutesForCanvasOrigin, translateEdgeBy, translateNodeBy, translatePointBy, writeOperationLog } = __appScope;
     const modelTypeFailureMessage = modelAssociationDevicesModelTypeFailureMessage(modelType, template.clipboard.nodes);
     if (modelTypeFailureMessage) {
@@ -1653,7 +1653,8 @@ export function createDropGraphTemplate(__appScope: SelectionDragScope) {
       targetTopLeft,
       () => createCanvasNodeId(dropIdRandom),
       () => createCanvasEdgeId(dropIdRandom),
-      () => createCanvasGroupId(dropIdRandom)
+      () => createCanvasGroupId(dropIdRandom),
+      options?.keepNames ? "" : undefined
     );
     if (cloned.nodes.length === 0 && cloned.edges.length === 0) {
       showGlobalMessage("模板内容为空或包含悬空联络线，无法生成。");

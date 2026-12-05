@@ -99,6 +99,21 @@ describe("DeviceGlyph 缩略图基准尺寸", () => {
     expect(mini?.[0]).toBe(String(-58 / 2));
     expect(mini?.[1]).toBe(String(-38 / 2));
   });
+
+  test("双绕组变压器缩略图保持画布绕组的重叠比例", () => {
+    const transformer = createDefaultNode("ac-transformer", { x: 0, y: 0 });
+    const windingGeometry = (miniature: boolean) => Array.from(
+      renderGlyph(transformer, { miniature, mode: "geometry" }).matchAll(/<circle cx="(-?[\d.]+)" cy="0" r="([\d.]+)"/gu),
+      (match) => ({ centerX: Number(match[1]), radius: Number(match[2]) })
+    );
+    const full = windingGeometry(false);
+    const mini = windingGeometry(true);
+    expect(full).toHaveLength(2);
+    expect(mini).toHaveLength(2);
+    const fullCenterDistance = Math.abs(full[1].centerX - full[0].centerX);
+    const miniCenterDistance = Math.abs(mini[1].centerX - mini[0].centerX);
+    expect(miniCenterDistance / mini[0].radius).toBeCloseTo(fullCenterDistance / full[0].radius, 6);
+  });
 });
 
 describe("DeviceGlyph 端子槽取色 terminalPaint", () => {

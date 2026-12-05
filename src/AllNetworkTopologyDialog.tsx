@@ -854,12 +854,32 @@ export function AllNetworkTopologyDialog({ scope }: AllNetworkTopologyDialogProp
         loadedModels,
         referenceModels
       );
+      const pluginValidation = scope.runPluginValidation?.({
+        nodes: loadedModels.flatMap((model) => model.record.project.nodes),
+        edges: loadedModels.flatMap((model) => model.record.project.edges),
+        models: loadedModels
+      }) ?? [];
+      const pluginAlerts = pluginValidation.map((item: any) => {
+        const model = loadedModels.find((candidate) => candidate.projectId === item.modelId) ?? loadedModels[0];
+        return {
+          id: `plugin:${item.id}`,
+          projectId: model?.projectId ?? "",
+          schemeId: model?.schemeId ?? "",
+          modelName: model?.name ?? "插件校验",
+          deviceName: item.relatedNodeIds?.[0] ?? "",
+          message: item.message,
+          severity: item.severity,
+          nodeId: item.relatedNodeIds?.[0],
+          relatedNodeIds: item.relatedNodeIds ?? []
+        };
+      });
       const nextResult = {
-        errors: [...loadErrors, ...result.errors, ...globalLineResult.errors],
+        errors: [...loadErrors, ...result.errors, ...globalLineResult.errors, ...pluginAlerts.filter((item: any) => item.severity !== "warning")],
         warnings: [
           ...result.warnings,
           ...globalLineResult.warnings,
-          ...loadCoverageResult.warnings
+          ...loadCoverageResult.warnings,
+          ...pluginAlerts.filter((item: any) => item.severity === "warning")
         ]
       };
       // 审查 T23-P0：models 已在执行期间变化 → 丢弃本代结果，避免 UI 状态不一致

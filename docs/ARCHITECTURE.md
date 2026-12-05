@@ -173,6 +173,23 @@ React 19 + Vite 7 + TypeScript 的前端图形建模平台，支持电力/氢能
 - 全局消息提示系统（globalMessage），替代 alert/confirm
 - Toast 自动消失 + 手动关闭
 
+## 内部插件系统
+
+- 插件契约与内置清单：`src/plugins/types.ts`、`src/plugins/builtinPlugins.ts`
+- 生命周期与卸载：`src/plugins/pluginManager.ts`
+- UI 扩展注册表：`src/plugins/extensionRegistry.ts`
+- HTTP 请求/响应管线：`src/httpPipeline.ts`
+- 插件启用偏好与管理窗口：`src/plugins/pluginPreferences.ts`、`src/plugins/PluginManagerDialog.tsx`
+- 已加载插件悬浮工具栏与独立面板容器：`src/plugins/PluginFloatingToolbar.tsx`、`src/plugins/PluginPanelModal.tsx`；仅展示 `pluginManager.listLoadedPlugins()`，面板错误由边界隔离
+- 内置状态估计业务插件：`src/plugins/state-estimation/`（`manifest.ts`、`plugin.tsx`、`Panel.tsx`、`api.ts`、解析器）
+- 内置拓扑校验业务插件：`src/plugins/topology-validation/`（`manifest.ts`、`plugin.tsx`、`Panel.tsx`、规则）
+- 内置 IEEE 预设模型插件：`src/plugins/ieee-presets/`（`manifest.ts`、`plugin.tsx`、`Panel.tsx`、`build.ts`、`presets/`）；面板按「主网 / 配网」分 tab，可把预设新建为方案下的模型，也可把预设卡片拖到画布按模板落图。算例：主网 IEEE 39/118/300、配网 IEEE 13/34/123/8500，数据由 `scripts/generate-ieee-presets.mjs` 从 MATPOWER `case39/118/300.m` 与 OpenDSS IEEE 34/123/8500 节点算例转换。带地理坐标的算例按坐标铺开，大算例用直角折线近似路由（宿主路由约 10 ms/条，仅 ≤160 条边时使用）
+- 状态估计响应适配：`src/plugins/state-estimation/stateEstimation.ts`
+- 自定义拓扑校验：`src/plugins/topology-validation/rules.ts`
+- 制作规范：`FRONTEND-PLUGIN-DEVELOPMENT.md`
+
+插件只通过 `PluginHost` 获取宿主能力；`__appScope` 仅由宿主内部使用。当前内置插件随主应用启动加载，启用状态按插件 ID 持久化；不支持热启用的插件需要重启后生效。
+
 ## 代码映射
 
 | 符号 | 类型 | 位置 | 职责 |

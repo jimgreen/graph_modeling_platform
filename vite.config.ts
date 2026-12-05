@@ -13,7 +13,7 @@ import {
 } from "./server/config.mjs";
 import { name } from "./package.json";
 
-declare const process: { env: Record<string, string | undefined> };
+declare const process: { env: Record<string, string | undefined>; cwd(): string };
 
 const normalizeModuleId = (id: string) => id.replace(/\\/g, "/");
 
@@ -99,16 +99,22 @@ const backendProxy = {
   }
 };
 
+// 只在「主检出」里忽略 worktree：worktree 自己也跑 dev 时，`**/.worktrees/**` 会命中它自己的
+// 全部源码路径，导致文件监听失效 —— 改代码后页面一直返回旧模块，只有重启才生效。
+const insideWorktree = process.cwd().includes(".worktrees");
 const serverWatchIgnored = [
   "**/data/**",
   "**/dist/**",
   "**/logs/**",
   "**/output/**",
   "**/tmp/**",
+  // 编辑器的原子写会在源码目录留下临时目录/文件，Windows 上 watcher 抓到已删除的临时文件会 EBUSY 崩掉 dev server
+  "**/.*.tmpdir/**",
+  "**/*.tmp",
   "**/.codex/**",
   "**/.codex-logs/**",
   "**/.superpowers/**",
-  "**/.worktrees/**"
+  ...(insideWorktree ? [] : ["**/.worktrees/**"])
 ];
 
 // qiankun 子应用需要使用相对路径加载资源

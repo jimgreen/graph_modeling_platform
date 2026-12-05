@@ -1,6 +1,6 @@
 import type { ToolbarHookScope } from "./appScopeTypes";
 import { canvasFitCenterOffsetX, clampNumber } from "../canvasViewport";
-import { canvasFitSideInsetsFromDom, resolveContainerModelPanelParamKeys } from "./appCoreCanvasUtilities";
+import { canvasFitSideInsetsFromDom, canvasLodBucketKey, resolveContainerModelPanelParamKeys } from "./appCoreCanvasUtilities";
 import { mergeBuiltinSharedIconAssets } from "../sharedIconLibrary";
 import { themedMeasurementTextColor } from "../themedColors";
 import { shouldPromptBeforeUnload } from "../spaceSwitch";
@@ -4394,6 +4394,10 @@ export function createAppHookCallback128(__appScope: ToolbarHookScope) {
       return;
     }
     if (initialCanvasDetailHydrationTarget <= 0) {
+      if (initialCanvasDetailHydrationLimit > 0) {
+        setInitialCanvasDetailHydrationLimit(0);
+      }
+      setInitialCanvasLodActive(false);
       return;
     }
     if (initialCanvasDetailHydrationLimit >= initialCanvasDetailHydrationTarget) {
@@ -4492,7 +4496,7 @@ export function createAppHookCallback132(__appScope: ToolbarHookScope) {
 
 export function createAppHookCallback133(__appScope: ToolbarHookScope) {
   return () => {
-  const { CANVAS_LOD_MARKUP_CHUNK_SIZE, activeLayerEdgeIdSet, activeSelectedEdgeSet, cachedConnectionStrokeColor, detailedSelectedEdgeIdSet, dragGhostEdgeIdSet, dragOverlayEdgeIdSet, edgeById, escapeXml, groupTransformPreviewEdgeIdSet, initialCanvasDetailedEdgeIdSet, isEditMode, lodCanvasRouteChunkCacheRef, multiNodeDragging, stableSvgMarkupChunks, terminalPressPreviewEdgeIdSet, useSimplifiedCanvasRoutes, viewportRoutedEdges } = __appScope;
+  const { CANVAS_LOD_MARKUP_CHUNK_SIZE, activeLayerEdgeIdSet, activeSelectedEdgeSet, cachedConnectionStrokeColor, detailedSelectedEdgeIdSet, dragGhostEdgeIdSet, dragOverlayEdgeIdSet, edgeById, escapeXml, groupTransformPreviewEdgeIdSet, initialCanvasDetailedEdgeIdSet, isEditMode, lodCanvasRouteChunkCacheRef, nodeById, multiNodeDragging, stableSvgMarkupChunks, terminalPressPreviewEdgeIdSet, useSimplifiedCanvasRoutes, viewportRoutedEdges } = __appScope;
     if (!useSimplifiedCanvasRoutes) {
       lodCanvasRouteChunkCacheRef.current.chunks = [];
       return [];
@@ -4519,6 +4523,11 @@ export function createAppHookCallback133(__appScope: ToolbarHookScope) {
     return stableSvgMarkupChunks(items, lodCanvasRouteChunkCacheRef.current, {
       chunkSize: CANVAS_LOD_MARKUP_CHUNK_SIZE,
       keyPrefix: "lod-route",
+      bucketKey: (item: LodRouteChunkItem) => {
+        const source = nodeById?.get(item.edge.sourceId);
+        const point = source?.position ?? item.edge.sourcePoint ?? { x: 0, y: 0 };
+        return canvasLodBucketKey(point.x, point.y);
+      },
       itemKey: (item: LodRouteChunkItem) => item.edge.id,
       itemTokens: (item: LodRouteChunkItem) => item.hidden ? [false] : [true, item.route, item.edge, item.selected, item.color, item.inactiveLayerGraphic],
       itemMarkup: (item: LodRouteChunkItem) =>
@@ -4546,6 +4555,7 @@ export function createAppHookCallback134(__appScope: ToolbarHookScope) {
     return stableSvgMarkupChunks(items, lodCanvasNodeChunkCacheRef.current, {
       chunkSize: CANVAS_LOD_MARKUP_CHUNK_SIZE,
       keyPrefix: "lod-node",
+      bucketKey: (node: ModelNode) => canvasLodBucketKey(node.position.x, node.position.y),
       itemKey: (node: ModelNode) => node.id,
       itemTokens: (node: ModelNode) => [
         node,
@@ -4597,7 +4607,8 @@ export function createAppHookCallback134(__appScope: ToolbarHookScope) {
       }
       const glyphMarkup = renderSvgElementMarkup(DeviceGlyph({ node, mode: "geometry", colorDisplayMode, colorPalette, themeMode, stateVisual }));
       const glyphTextMarkup = renderSvgElementMarkup(DeviceGlyph({ node, mode: "text", colorDisplayMode, colorPalette, themeMode, stateVisual }));
-      return `<g class="${className}" ${dataNodeAttributes} transform="${escapeXml(transform)}"><title>${escapeXml(node.name)}</title>${glyphMarkup}${stateImageMarkup}${glyphTextMarkup}</g>`;
+      const glyphTerminalMarkup = buildSvgTerminalMarkup(node, colorDisplayMode, colorPalette);
+      return `<g class="${className}" ${dataNodeAttributes} transform="${escapeXml(transform)}"><title>${escapeXml(node.name)}</title>${glyphMarkup}${stateImageMarkup}${glyphTextMarkup}${glyphTerminalMarkup ? `<g class="node-terminal-layer lod-terminal-layer">${glyphTerminalMarkup}</g>` : ""}</g>`;
       }
     });
   };

@@ -1543,6 +1543,11 @@ export function normalizeNodeTerminalsWithTemplate(node: ModelNode, template: De
   const expectedTypes = templateTerminalTypes(effectiveTemplate);
   const shouldNormalizeTerminalAnchors = expectedTypes.length > 1 || isEndpointContainerKind(effectiveTemplate.kind);
   const expectedTerminals = createTemplateTerminals(effectiveTemplate);
+  // 模板不声明端子（母线等「端子由边同步出来」的设备）时不能清空：
+  // 清空后宿主会按固定锚点表重建，丢掉按出线方向排布、与 routePoints 对齐的 anchor。
+  if (expectedTerminals.length === 0) {
+    return normalizedNode;
+  }
   if (expectedTerminals.length !== normalizedNode.terminals.length) {
     changed = true;
   }
@@ -1577,7 +1582,12 @@ export function normalizeNodeTerminalsWithTemplate(node: ModelNode, template: De
         label: expectedLabel
       };
     }
-    if (expectedAnchor && !samePoint(nextTerminal.anchor, expectedAnchor)) {
+    // 模板锚点只补「不可用」的默认值：母线端子是按出线方向排布的布局状态，
+    // 每次加载都按模板覆盖会让存量 routePoints 的端点与端子脱开（画面上线路没接上锚点，拖动后才接上）。
+    const keepLayoutAnchor =
+      isBusNode(normalizedNode) &&
+      (Math.abs(nextTerminal.anchor.x) >= 0.5 - 1e-3 || Math.abs(nextTerminal.anchor.y) >= 0.5 - 1e-3);
+    if (expectedAnchor && !samePoint(nextTerminal.anchor, expectedAnchor) && !keepLayoutAnchor) {
       changed = true;
       nextTerminal = {
         ...nextTerminal,

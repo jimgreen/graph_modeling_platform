@@ -12,6 +12,25 @@ import { createStateIconDrawingElement, stateIconDrawingToImage } from "./stateI
 import { staticConnectorDrawingPath } from "./staticConnectorCurves";
 
 describe("DeviceGlyph static nodes", () => {
+  it("基本图形缩略图不应为空白", () => {
+    const basicShapeKinds = [
+      "static-circle",
+      "static-ellipse",
+      "static-rect",
+      "static-point",
+      "static-ring",
+      "static-hexagon",
+      "static-parallelogram",
+      "static-triangle"
+    ] as const;
+
+    for (const kind of basicShapeKinds) {
+      const node = createDefaultNode(kind, { x: 0, y: 0 });
+      const markup = renderToStaticMarkup(<svg><DeviceGlyph node={node} miniature mode="geometry" /></svg>);
+      expect(markup, kind).toMatch(/(?:fill|stroke)="(?!(?:transparent|none|#ffffff|#fff)")[^"]+"/u);
+    }
+  });
+
   it("renders every saved landing point for the three interactive curve kinds", () => {
     const points = [
       { x: -90, y: -40 },

@@ -421,6 +421,7 @@ import {
   measurementProfileItemsForNodePosition,
   normalizeMeasurementConfig,
   normalizeProjectMeasurements,
+  updateMeasurementValuesById,
   removeMeasurementGroupForNode,
   resolveMeasurementItemDisplay,
   upsertMeasurementGroup,
@@ -583,6 +584,16 @@ import {
 import { finishBoot } from "./startupProgress";
 import { modelTrace } from "./modelTrace";
 import { createRuntimeSnapshotHandler } from "./runtimeSnapshot";
+import { PluginManagerDialog } from "./plugins/PluginManagerDialog";
+import { PluginFloatingToolbar } from "./plugins/PluginFloatingToolbar";
+import { PluginPanelModal } from "./plugins/PluginPanelModal";
+import { createPluginManager } from "./plugins/pluginManager";
+import { builtinPlugins } from "./plugins/builtinPlugins";
+import { readPluginPreferences, writePluginPreference } from "./plugins/pluginPreferences";
+import type { PluginManifest } from "./plugins/types";
+
+const BUILTIN_PLUGIN_MANIFESTS: readonly PluginManifest[] = builtinPlugins.map(({ manifest }) => manifest);
+
 import { createRuntimeScreenshotHandler } from "./runtimeScreenshot";
 import {
   bumpRuntimeWsBlinkSeq,
@@ -777,6 +788,20 @@ const libraryPackageImportScopeRef = useRef<LibraryPackageScope>("device-library
 const userCustomizationImportInputRef = useRef<HTMLInputElement | null>(null); Object.assign(__appScope, { userCustomizationImportInputRef });
 const lastPlacedNodeIdRef = useRef<string | null>(null); Object.assign(__appScope, { lastPlacedNodeIdRef });
 const [libraryPackageDialogOpen, setLibraryPackageDialogOpen] = useState(false);
+const [pluginManagerOpen, setPluginManagerOpen] = useState(false);
+const [activePluginId, setActivePluginId] = useState<string | null>(null);
+const [pluginEnabled, setPluginEnabled] = useState<Record<string, boolean>>(() => readPluginPreferences());
+const [pluginLoaded, setPluginLoaded] = useState<ReturnType<ReturnType<typeof createPluginManager>["listLoadedPlugins"]>>([]);
+const pluginManagerRef = useRef<ReturnType<typeof createPluginManager> | null>(null);
+if (!pluginManagerRef.current) pluginManagerRef.current = createPluginManager(() => __appScopeRef.current);
+useEffect(() => {
+  const manager = pluginManagerRef.current!;
+  const enabled = { ...pluginEnabled };
+  const active = builtinPlugins.filter((plugin) => enabled[plugin.manifest.id] ?? plugin.manifest.enabledByDefault !== false);
+  manager.loadAll(active);
+  setPluginLoaded(manager.listLoadedPlugins());
+  return () => { manager.dispose(); setPluginLoaded([]); };
+}, []);
 const [libraryPackageDialogMode, setLibraryPackageDialogMode] = useState<LibraryPackageDialogMode>("export");
 const [libraryPackageDialogScope, setLibraryPackageDialogScope] = useState<LibraryPackageScope>("all");
 const [userCustomizationManagerOpen, setUserCustomizationManagerOpen] = useState(false);
@@ -791,6 +816,8 @@ const [interfaceCustomizationDialogOpen, setInterfaceCustomizationDialogOpen] = 
 const [deviceLibraryDisplayDialogOpen, setDeviceLibraryDisplayDialogOpen] = useState(false);
 const [interfaceCustomizationBusy, setInterfaceCustomizationBusy] = useState(false);
 const [interfaceCustomizationStatus, setInterfaceCustomizationStatus] = useState("");
+const pluginManager = pluginManagerRef.current;
+Object.assign(__appScope, { pluginManagerOpen, setPluginManagerOpen, pluginEnabled, activePluginId, setActivePluginId, pluginLoaded, pluginManifests: BUILTIN_PLUGIN_MANIFESTS, pluginRegistry: pluginManager.registry, pluginValidation: pluginManager.validation, runPluginValidation: (context: unknown) => pluginManager.runValidation(context as never), pluginDiagnostics: pluginManager.diagnostics(), setPluginEnabled: (id: string, enabled: boolean) => { writePluginPreference(id, enabled); setPluginEnabled((current) => ({ ...current, [id]: enabled })); } });
 Object.assign(__appScope, {
   libraryPackageDialogOpen,
   libraryPackageDialogMode,
@@ -886,6 +913,10 @@ const latestSchemesRef = useRef<SavedSchemeRecord[]>([]); Object.assign(__appSco
 const latestActiveProjectPointerRef = useRef<ActiveProjectPointer | null>(readActiveProjectPointer()); Object.assign(__appScope, { latestActiveProjectPointerRef });
 // 模型详情读取代际：切换模型后，旧模型的慢响应不得再覆盖当前模型。
 const projectLoadTokenRef = useRef(0); Object.assign(__appScope, { projectLoadTokenRef });
+// 模型切换前的「上一个模型」：只有提交阶段抛异常时才按它重建（预计算阶段失败/取消不动画布）。
+// 只在真正发起切换时写（restoring 的恢复加载不覆盖），否则恢复失败会把恢复目标换成空值。
+const modelLoadPreviousRef = useRef<{ project: unknown; schemeId?: string } | null>(null);
+Object.assign(__appScope, { modelLoadPreviousRef });
 // React state 提交前的短窗口也必须有确定的当前模型，Ctrl+S 不能读回上一模型。
 const currentModelSelectionRef = useRef({
   projectKey: String(initialDraft?.activeProjectKey ?? ""),
@@ -1035,7 +1066,7 @@ Object.assign(__appScope, { measurementConfig, setMeasurementConfig });
 const [projectMeasurements, setProjectMeasurements] = useState<ProjectMeasurementConfig>(() =>
     normalizeProjectMeasurements(initialLayeredProject.measurements ?? EMPTY_PROJECT_MEASUREMENTS, initialIndexedNodes.nodes)
   );
-Object.assign(__appScope, { projectMeasurements, setProjectMeasurements });
+Object.assign(__appScope, { projectMeasurements, setProjectMeasurements, applyStateEstimation: (updates: readonly { id: string; value: number }[]) => setProjectMeasurements((current) => updateMeasurementValuesById(current, updates)) });
 const [lastCanvasClickTarget, setLastCanvasClickTarget] = useState<"device" | "measurement" | null>(null);
 Object.assign(__appScope, { lastCanvasClickTarget, setLastCanvasClickTarget });
 const [layers, setLayers] = useState<ModelLayer[]>(() => initialLayeredProject.layers ?? []);
@@ -1113,7 +1144,7 @@ const [projectModelTypeFilter, setProjectModelTypeFilter] = useState<string[]>([
 Object.assign(__appScope, { projectModelTypeFilter, setProjectModelTypeFilter });
 const [activeProjectKey, setActiveProjectKey] = useState<string>(() => initialDraft?.activeProjectKey ?? "");
 Object.assign(__appScope, { activeProjectKey, setActiveProjectKey });
-const [loadingModel, setLoadingModel] = useState<{ projectId: string; progress: number } | null>(null);
+const [loadingModel, setLoadingModel] = useState<{ projectId: string; name: string; progress: number; restoring?: boolean; phase?: "prepare" | "commit" } | null>(null);
 Object.assign(__appScope, { loadingModel, setLoadingModel });
 const [activeSchemeKey, setActiveSchemeKey] = useState<string>(() => initialDraft?.activeSchemeKey ?? "");
 Object.assign(__appScope, { activeSchemeKey, setActiveSchemeKey });
@@ -2197,6 +2228,15 @@ return (
       onOrderChange={updateDeviceLibraryOrder}
       onClose={() => setDeviceLibraryDisplayDialogOpen(false)}
     />
+    <PluginManagerDialog
+      open={pluginManagerOpen}
+      plugins={BUILTIN_PLUGIN_MANIFESTS}
+      enabled={pluginEnabled}
+       diagnostics={pluginManagerRef.current?.diagnostics() ?? []}
+       onChange={(id, value) => { writePluginPreference(id, value); setPluginEnabled((current) => ({ ...current, [id]: value })); }}
+      onClose={() => setPluginManagerOpen(false)}
+    />
   </>
 );
 }
+

@@ -4603,6 +4603,25 @@ export type StableSvgMarkupChunkCache = {
   chunks: CachedStableSvgMarkupChunk[];
 };
 
+type MemoizedItemMarkup = {
+  tokens: readonly unknown[];
+  markup: string;
+};
+
+// 视口变化会让分片成员整体错位（chunk 按下标切），导致每个分片都要重建标记。
+// 这里按 itemKey 缓存单条图元的标记：重建时只做字符串拼接，不再重新构造
+// DeviceGlyph 的 React 元素（11k 图元一次重建约 2 秒）。
+const itemMarkupMemos = new WeakMap<StableSvgMarkupChunkCache, Map<string, MemoizedItemMarkup>>();
+
+function itemMarkupMemoFor(cache: StableSvgMarkupChunkCache) {
+  let memo = itemMarkupMemos.get(cache);
+  if (!memo) {
+    memo = new Map<string, MemoizedItemMarkup>();
+    itemMarkupMemos.set(cache, memo);
+  }
+  return memo;
+}
+
 export type ConnectionStrokeColorCache = {
   nodeById: ReadonlyMap<string, Pick<ModelNode, "kind" | "terminals" | "params">> | null;
   token: string;
@@ -4648,25 +4667,65 @@ export function stableSvgMarkupChunks<T>(
     itemKey: (item: T, index: number) => string;
     itemTokens: (item: T, index: number) => readonly unknown[];
     itemMarkup: (item: T, index: number) => string;
+    // 按空间分组时每个分组一个分片：视口变化只影响进出视口的分组，
+    // 其余分片 key 不变、可整块复用，避免下标分片「删一个图元全量换片」。
+    bucketKey?: (item: T, index: number) => string;
   }
 ): StableSvgMarkupChunk[] {
   if (items.length === 0) {
     cache.chunks = [];
     return [];
   }
+  const groups: Array<{ key: string; items: T[]; indexes: number[] }> = [];
+  if (options.bucketKey) {
+    const bucketKeyFor = options.bucketKey;
+    const buckets = new Map<string, { items: T[]; indexes: number[] }>();
+    for (let index = 0; index < items.length; index += 1) {
+      const item = items[index];
+      const key = `${options.keyPrefix}-${bucketKeyFor(item, index)}`;
+      const bucket = buckets.get(key);
+      if (bucket) {
+        bucket.items.push(item);
+        bucket.indexes.push(index);
+      } else {
+        buckets.set(key, { items: [item], indexes: [index] });
+      }
+    }
+    for (const key of [...buckets.keys()].sort()) {
+      const bucket = buckets.get(key);
+      if (bucket) {
+        groups.push({ key, items: bucket.items, indexes: bucket.indexes });
+      }
+    }
+  } else {
+    for (let start = 0; start < items.length; start += options.chunkSize) {
+      const end = Math.min(items.length, start + options.chunkSize);
+      const indexes: number[] = [];
+      for (let index = start; index < end; index += 1) {
+        indexes.push(index);
+      }
+      groups.push({ key: "", items: items.slice(start, end), indexes });
+    }
+  }
+  const itemMarkupMemo = itemMarkupMemoFor(cache);
+  const previousByKey = new Map(cache.chunks.map((chunk) => [chunk.key, chunk] as const));
   const nextChunks: CachedStableSvgMarkupChunk[] = [];
-  for (let start = 0; start < items.length; start += options.chunkSize) {
-    const end = Math.min(items.length, start + options.chunkSize);
-    const chunkIndex = nextChunks.length;
+  groups.forEach((group, groupIndex) => {
     const itemKeys: string[] = [];
     const tokens: unknown[] = [];
-    for (let index = start; index < end; index += 1) {
-      const item = items[index];
+    const groupTokens: Array<readonly unknown[]> = [];
+    for (let offset = 0; offset < group.items.length; offset += 1) {
+      const index = group.indexes[offset];
+      const item = group.items[offset];
       itemKeys.push(options.itemKey(item, index));
-      tokens.push(...options.itemTokens(item, index));
+      const nextTokens = options.itemTokens(item, index);
+      groupTokens.push(nextTokens);
+      tokens.push(...nextTokens);
     }
-    const key = `${options.keyPrefix}-${chunkIndex}-${itemKeys[0] ?? "empty"}-${itemKeys[itemKeys.length - 1] ?? "empty"}`;
-    const previous = cache.chunks[chunkIndex];
+    const key = options.bucketKey
+      ? group.key
+      : `${options.keyPrefix}-${groupIndex}-${itemKeys[0] ?? "empty"}-${itemKeys[itemKeys.length - 1] ?? "empty"}`;
+    const previous = options.bucketKey ? previousByKey.get(key) : cache.chunks[groupIndex];
     if (
       previous &&
       previous.key === key &&
@@ -4674,13 +4733,23 @@ export function stableSvgMarkupChunks<T>(
       tokenArraysEqual(previous.tokens, tokens)
     ) {
       nextChunks.push(previous);
-      continue;
+      return;
     }
     let markup = "";
-    for (let index = start; index < end; index += 1) {
-      markup += options.itemMarkup(items[index], index);
+    for (let offset = 0; offset < group.items.length; offset += 1) {
+      const cachedItem = itemMarkupMemo.get(itemKeys[offset]);
+      if (cachedItem && tokenArraysEqual(cachedItem.tokens, groupTokens[offset])) {
+        markup += cachedItem.markup;
+        continue;
+      }
+      const nextMarkup = options.itemMarkup(group.items[offset], group.indexes[offset]);
+      itemMarkupMemo.set(itemKeys[offset], { tokens: groupTokens[offset], markup: nextMarkup });
+      markup += nextMarkup;
     }
     nextChunks.push({ key, itemKeys, tokens, markup });
+  });
+  if (itemMarkupMemo.size > 200000) {
+    itemMarkupMemo.clear();
   }
   cache.chunks = nextChunks;
   return nextChunks.map(({ key, markup }) => ({ key, markup }));

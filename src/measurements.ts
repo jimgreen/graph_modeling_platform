@@ -1252,12 +1252,17 @@ export function measurementGroupForNodeTerminal(
   return measurements.groups.find((group) => group.nodeId === nodeId && group.terminalId === terminalId);
 }
 
+export function updateMeasurementValuesById(measurements: ProjectMeasurementConfig, updates: readonly { id: string; value: number }[]): ProjectMeasurementConfig {
+  const values = new Map(updates.map((update) => [update.id, update.value]));
+  return { version: 1, groups: measurements.groups.map((group) => ({ ...group, items: group.items.map((item) => values.has(item.id) ? { ...item, defaultValue: values.get(item.id) } : item) })) };
+}
 export function upsertMeasurementGroup(measurements: ProjectMeasurementConfig, group: MeasurementGroup): ProjectMeasurementConfig {
   const groups = measurements.groups.some((item) => item.id === group.id)
     ? measurements.groups.map((item) => (item.id === group.id ? group : item))
     : [...measurements.groups, group];
   return { version: 1, groups };
 }
+
 
 export function upsertMeasurementGroups(measurements: ProjectMeasurementConfig, incomingGroups: readonly MeasurementGroup[]): ProjectMeasurementConfig {
   const groupById = new Map(measurements.groups.map((group) => [group.id, group]));

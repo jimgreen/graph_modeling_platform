@@ -5,7 +5,7 @@ import { buildEFileExport } from "./model-eexport.ts";
 import { buildEFileExportOptionsFromLibrary } from "./export/e-file.ts";
 import { buildSvgDocument } from "./export/svg.ts";
 import { backendExportSchemePath } from "./backendExportPath.ts";
-import { apiPath, BACKEND_ORIGIN, FRONTEND_EXPORT_MODE } from "./config.ts";
+import { BACKEND_ORIGIN, FRONTEND_EXPORT_MODE } from "./config.ts";
 
 export type FrontendExportFormat = "cim" | "e" | "svg";
 
@@ -192,7 +192,7 @@ function exportUrlForScope(scope: FrontendExportScope, format: FrontendExportFor
   if (!origin) {
     return "";
   }
-  return `${origin}${apiPath(`/export/${format}`)}`;
+  return `${origin.replace(/\/$/u, "")}/export/${format}`;
 }
 
 function artifactField(format: FrontendExportFormat): string {

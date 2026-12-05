@@ -683,7 +683,8 @@ export function cloneCanvasClipboard(
   targetTopLeft: Point,
   createNodeId: () => string,
   createEdgeId: () => string,
-  createGroupId: () => string = defaultCanvasGroupId
+  createGroupId: () => string = defaultCanvasGroupId,
+  nameSuffix: string = " 副本"
 ) {
   const bounds = canvasClipboardBounds(clipboard);
   if (!bounds) {
@@ -700,7 +701,7 @@ export function cloneCanvasClipboard(
     const copy: ModelNode = resetDeviceIndexesForPaste({
       ...node,
       id: nextId,
-      name: `${node.name} 副本`,
+      name: `${node.name}${nameSuffix}`,
       position: { x: Math.round(node.position.x + dx), y: Math.round(node.position.y + dy) },
       params: remapRoutableLineEndpointNodeRefs(node.params, idMap),
       terminals: node.terminals.map((terminal) => ({ ...terminal, anchor: { ...terminal.anchor } }))

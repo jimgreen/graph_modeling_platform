@@ -1,4 +1,4 @@
-import { Suspense, lazy, memo, useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, createElement, lazy, memo, useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Input, InputNumber, Modal, Select, Tooltip } from "antd";
 import { ELECTRIC_FLOW_ARROW_STYLES, ELECTRIC_FLOW_DEFAULTS, type ElectricFlowSettings } from "../model";
 import { normalizeElectricFlowSettings } from "../export/electric-flow-markup";
@@ -20,7 +20,7 @@ import {
 import { currentQiankunUser, filterSpacesForCurrentUser } from "../qiankunUserSpace";
 import { startAppTour } from "../appTour";
 import { getExportProgressState, saveLazyBlobFile, subscribeExportProgress, type SavedExportFile } from "../fileIO";
-import { BookOpen, ChevronDown, Download, ExternalLink, FileCode2, FileText, Loader2, Menu, Moon, Palette, Pencil, Redo2, Send, Sparkles, Sun, Trash2, Undo2, Upload } from "lucide-react";
+import { BookOpen, ChevronDown, Download, ExternalLink, FileCode2, FileText, Loader2, Menu, Moon, Palette, Pencil, Puzzle, Redo2, Send, Sparkles, Sun, Trash2, Undo2, Upload } from "lucide-react";
 import { apiPath, frontendPath } from "../config";
 import { isInterfaceCustomizationVisible } from "../interfaceCustomization";
 import { useRuntimeWsIndicatorSnapshot } from "../runtimeWsIndicatorStore";
@@ -697,6 +697,19 @@ function SpaceSwitcher({ scope }: { scope: Record<string, any> }) {
   );
 }
 
+function PluginTopbarExtensions({ scope }: { scope: Record<string, any> }) {
+  const registry = scope.pluginRegistry;
+  if (!registry) return null;
+  return <>{registry.getUi("topbar.actions").map((extension: any) => {
+    try {
+      if (extension.visible && !extension.visible(scope)) return null;
+      return <span key={`${extension.pluginId}:${extension.id}`} data-plugin-extension={`${extension.pluginId}:${extension.id}`}>{createElement(extension.render, { scope })}</span>;
+    } catch (error) {
+      console.error(`[plugin:${extension.pluginId}] topbar extension failed`, error);
+      return null;
+    }
+  })}</>;
+}
 function AppTopbarContent({ scope }: { scope: Record<string, any> }) {
   const [sendModelDialogOpen, setSendModelDialogOpen] = useState(false);
   const [aiAssistantDialogOpen, setAiAssistantDialogOpen] = useState(false);
@@ -718,7 +731,8 @@ function AppTopbarContent({ scope }: { scope: Record<string, any> }) {
     setSmartAlignmentEnabled, setVoltageLevelDialogOpen, smartAlignmentEnabled,
     setElectricFlowVisible, electricFlowVisible, setInterfaceCustomizationDialogOpen,
     toggleColorDisplayMode, toggleThemeMode, themeMode, topologyErrors, topologyWarningPanelClosed,
-    undoLastOperation, undoStack, redoLastOperation, redoStack
+    undoLastOperation, undoStack, redoLastOperation, redoStack,
+    pluginManagerOpen, setPluginManagerOpen
   } = scope;
   const modelActionsDisabled = !Boolean(hasActiveModel ?? scope.activeProjectKey);
   const visible = (id: string) => isInterfaceCustomizationVisible(scope.interfaceCustomization, id);
@@ -752,6 +766,7 @@ function AppTopbarContent({ scope }: { scope: Record<string, any> }) {
       </div>}
       {/* 顶栏按钮分组：按动作域分组，组间以竖线分割 */}
       <div className="topbar-button-groups">
+        <div className="topbar-button-group"><PluginTopbarExtensions scope={scope} /></div>
         <div className="topbar-button-group">
           {visible("topbar.undo") && T(canUndo ? "撤销 (Ctrl+Z)" : "无可撤销操作", <button type="button" id="topbar-undo" className="topbar-primary-button" onClick={() => undoLastOperation?.()} disabled={!canUndo} aria-label="撤销">
             <Undo2 size={16}/>
@@ -943,6 +958,7 @@ function AppTopbarContent({ scope }: { scope: Record<string, any> }) {
         </div>
       )}
       {/* 新手引导入口：点一下重放引导（跳过/完成后也能找回来） */}
+      {visible("topbar.plugins") && T(pluginManagerOpen ? "关闭插件管理" : "插件管理", <button type="button" id="topbar-plugins" className={`topbar-primary-button ${pluginManagerOpen ? "active" : ""}`} onClick={() => setPluginManagerOpen((current: boolean) => !current)} aria-label="插件管理" aria-pressed={Boolean(pluginManagerOpen)}><Puzzle size={16}/></button>)}
       {visible("topbar.tour") && T("新手引导", <button type="button" id="topbar-tour" className="topbar-primary-button" onClick={() => startAppTour()} aria-label="新手引导">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="9"/>

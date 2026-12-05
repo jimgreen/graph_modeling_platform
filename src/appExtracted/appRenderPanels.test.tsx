@@ -19,7 +19,8 @@ import {
   createRenderGraphTemplateFlyout,
   createRenderLayerManager,
   createRenderLibraryDefinitionActions,
-  createRenderProjectPanel
+  createRenderProjectPanel,
+  projectLoadingProgress
 } from "./appRenderPanels";
 import type { GraphTemplate } from "./appCoreCanvasUtilities";
 
@@ -664,5 +665,21 @@ describe("图元树窗口态恰好覆盖全部图元", () => {
     expect(html).toContain(`${DEV}-0`);
     expect(html).toContain(`${DEV}-5`);
     expect(html).not.toContain("显示更多");
+  });
+});
+
+/* ---------- 左侧模型条目的加载进度条 ---------- */
+
+describe("模型行加载进度", () => {
+  // 大模型（如 IEEE 300）加载要几秒，左侧条目必须能反映进度；
+  // 命中 projectId 才显示，其它模型与"没有加载"时都必须为 null。
+  test("只有当前加载的模型返回进度，其余情况返回 null", () => {
+    const loading = { projectId: "m-35", progress: 85 };
+    expect(projectLoadingProgress(loading, "m-35")).toBe(85);
+    expect(projectLoadingProgress(loading, "m-36")).toBeNull();
+    expect(projectLoadingProgress(null, "m-35")).toBeNull();
+    expect(projectLoadingProgress(undefined, "m-35")).toBeNull();
+    // 进度 0 是有效值（刚点开），不能被当成"没在加载"
+    expect(projectLoadingProgress({ projectId: "m-35", progress: 0 }, "m-35")).toBe(0);
   });
 });

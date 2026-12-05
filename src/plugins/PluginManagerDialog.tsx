@@ -1,0 +1,6 @@
+import { Modal, Switch } from "antd";
+import type { PluginDiagnostic, PluginManifest } from "./types";
+export function PluginManagerDialog({ open, plugins, enabled, diagnostics = [], onChange, onClose }: { open: boolean; plugins: readonly PluginManifest[]; enabled: Record<string, boolean>; diagnostics?: readonly PluginDiagnostic[]; onChange: (id: string, value: boolean) => void; onClose: () => void }) {
+  const status = (id: string) => diagnostics.find((item) => item.id === id);
+  return <Modal open={open} title="插件管理" onCancel={onClose} footer={null}>{plugins.map((plugin) => { const diagnostic = status(plugin.id); const label = diagnostic?.status === "loaded" ? "运行中" : diagnostic?.status === "failed" ? "加载失败" : diagnostic?.status === "unloaded" ? "已卸载" : (plugin.hotUnload ? "可运行时切换" : "需重启生效"); return <div key={plugin.id} style={{ display: "flex", justifyContent: "space-between", gap: 16, padding: "10px 0" }}><div><strong>{plugin.name ?? plugin.id}</strong><div>{plugin.description ?? ""}</div><small>{plugin.id} · v{plugin.version} · {label}</small>{diagnostic?.error != null && <div role="alert">{String(diagnostic.error)}</div>}</div><Switch checked={enabled[plugin.id] ?? plugin.enabledByDefault !== false} onChange={(value: boolean) => onChange(plugin.id, value)} /></div>; })}</Modal>;
+}

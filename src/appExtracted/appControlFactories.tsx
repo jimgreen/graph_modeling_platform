@@ -205,7 +205,12 @@ export function createProgrammaticCreateScheme(__appScope: Record<string, any>) 
 // 新建模型：name/modelType 必填，schemeId 缺省取 schemes[0]。确认后直接落盘，
 // 由后台分配全局 idx，再将后台返回的完整记录加入前端方案树。
 export function createProgrammaticCreateBlankProject(__appScope: Record<string, any>) {
-  return async (name: string, rawSchemeId?: number | string, modelType = "其他") => {
+  return async (
+    name: string,
+    rawSchemeId?: number | string,
+    modelType = "其他",
+    content?: { nodes?: unknown[]; edges?: unknown[]; canvasWidth?: number; canvasHeight?: number }
+  ) => {
     const { DEFAULT_CANVAS_WIDTH, DEFAULT_CANVAS_HEIGHT, DEFAULT_CANVAS_BACKGROUND, DEFAULT_POWER_UNIT, DEFAULT_VOLTAGE_UNIT, DEFAULT_CURRENT_UNIT, DEFAULT_POWER_BASE_VALUE, MODEL_TYPES, createSavedProject, findSavedSchemeById, hasSameName, requestLoadSavedProject, saveBackendProjectRecord, schemePathForScheme, schemes, selectSingleProject, setSchemes, upsertSavedProjectInScheme } = __appScope;
     if (!name || typeof name !== "string" || !name.trim()) {
       const e: any = new Error("name 必填。");
@@ -240,8 +245,8 @@ export function createProgrammaticCreateBlankProject(__appScope: Record<string, 
       version: 1,
       name,
       modelType,
-      canvasWidth: DEFAULT_CANVAS_WIDTH,
-      canvasHeight: DEFAULT_CANVAS_HEIGHT,
+      canvasWidth: content?.canvasWidth ?? DEFAULT_CANVAS_WIDTH,
+      canvasHeight: content?.canvasHeight ?? DEFAULT_CANVAS_HEIGHT,
       allowAutoExpandCanvas: true,
       canvasBackgroundColor: DEFAULT_CANVAS_BACKGROUND,
       powerUnit: DEFAULT_POWER_UNIT,
@@ -250,8 +255,8 @@ export function createProgrammaticCreateBlankProject(__appScope: Record<string, 
       powerBaseValue: DEFAULT_POWER_BASE_VALUE,
       subcontrolarea: "默认区域",
       deviceIndexCounters: {},
-      nodes: [],
-      edges: []
+      nodes: content?.nodes ?? [],
+      edges: content?.edges ?? []
     });
     const schemePath = schemePathForScheme(targetScheme.id);
     if (!Array.isArray(schemePath) || schemePath.length === 0) {

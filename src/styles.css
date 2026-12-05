@@ -59,9 +59,10 @@ button:not(.ant-btn):disabled {
   font-size: 14px;
 }
 
+/* 不要覆盖 width：antd 用内联 width 决定弹层宽度，强制 auto 会让虚拟列表（选项多时
+   rc-virtual-list 用绝对定位排布，不贡献固有宽度）塌成 padding 宽度。 */
 .ant-select-dropdown {
   font-size: 11.5px !important;
-  width: auto !important;
   max-width: min(360px, 60vw);
   padding: 3px !important;
 }
@@ -1159,6 +1160,7 @@ button:not(.ant-btn):disabled {
 }
 
 .project-tree-antd .project-tree-node-title-model {
+  position: relative;
   color: #334155;
   font-weight: 700;
 }
@@ -20876,4 +20878,109 @@ body.canvas-drawing-mode .image-picker-backdrop * {
 
 .ai-spin {
   animation: ai-spin-kf 1s linear infinite;
+}
+
+.plugin-floating-toolbar { position: fixed; right: calc(var(--right-panel-width, 224px) + 11px); top: 50%; transform: translateY(-50%); z-index: 1200; width: 35px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.plugin-floating-toolbar-handle { width: 35px; height: 12px; display: flex; align-items: center; justify-content: center; font-size: 9px; line-height: 1; letter-spacing: -1px; color: inherit; opacity: 0.55; cursor: move; user-select: none; touch-action: none; }
+.plugin-floating-toolbar button { width: 35px; height: 35px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 16px; line-height: 1; border: 1px solid var(--border-color, #d9d9d9); border-radius: 6px; cursor: pointer; }
+.plugin-floating-toolbar button.active { outline: 2px solid var(--primary-color, #1677ff); }
+.plugin-panel-modal.ant-modal-wrap { pointer-events: none; }
+.plugin-panel-modal.ant-modal-wrap .ant-modal { pointer-events: auto; }
+
+/* ---------- 切换模型时的画布加载遮罩 ---------- */
+/* 只铺画布区域：左侧模型树与右侧面板保持可点，这样「加载中点其它模型」能立刻切走。 */
+/* 只盖画布：z-index 低于浮层面板(70)与顶栏(90)，加载期间面板与顶栏按钮仍看得见、点得动。 */
+.model-loading-overlay {
+  position: absolute;
+  top: 50px;
+  right: 0;
+  bottom: var(--statusbar-height, 26px);
+  left: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.model-loading-overlay::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(255, 255, 255, 0.74);
+  backdrop-filter: blur(1.5px);
+}
+.model-loading-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 250px;
+  max-width: 340px;
+  padding: 22px 26px 18px;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 12px 34px rgba(15, 23, 42, 0.18);
+  pointer-events: auto;
+}
+.model-loading-spinner {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 3px solid #e2e8f0;
+  border-top-color: #2563eb;
+  animation: model-loading-spin 0.8s linear infinite;
+}
+@keyframes model-loading-spin {
+  to { transform: rotate(360deg); }
+}
+.model-loading-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f172a;
+}
+.model-loading-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 13px;
+  color: #475569;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-loading-progress {
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e2e8f0;
+}
+.model-loading-progress > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #2563eb;
+  transition: width 0.15s ease-out;
+}
+.model-loading-percent {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: #64748b;
+}
+.model-loading-cancel {
+  margin-top: 2px;
+  padding: 4px 18px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #ffffff;
+  font-size: 13px;
+  color: #334155;
+  cursor: pointer;
+}
+.model-loading-cancel:hover {
+  border-color: #94a3b8;
+  background: #f8fafc;
+}
+.model-loading-hint {
+  font-size: 11px;
+  color: #94a3b8;
 }

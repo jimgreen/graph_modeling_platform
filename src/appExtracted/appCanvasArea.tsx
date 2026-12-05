@@ -18,6 +18,7 @@ import { CanvasStaticBackgroundLayer } from "./canvasLayers/CanvasStaticBackgrou
 import { CanvasTransientUnderlayLayer } from "./canvasLayers/CanvasTransientUnderlayLayer";
 import { CanvasTransientOverlayLayer } from "./canvasLayers/CanvasTransientOverlayLayer";
 import { CanvasFloatingToolbarLayer, CanvasMinimapOverlay } from "./canvasLayers/CanvasHudOverlays";
+import { ModelLoadingOverlay } from "./ModelLoadingOverlay";
 import {
   areFloatingToolbarPropsEqual,
   areGraphContentPropsEqual,
@@ -168,7 +169,9 @@ export function areCanvasPropsEqual(prevProps: any, nextProps: any) {
     'themeMode', 'canvasThemeColors',
     // 电流流水线：开关不进这组键就会停在旧值 —— 顶栏切了开关画布不重渲染
     'electricFlowVisible',    // 外观设置（时长/填充/描边）同理：对象引用变化（弹窗确定）必须触发重渲染
-    'electricFlowSettings'
+    'electricFlowSettings',
+    // 加载遮罩挂在画布区域内，遮罩状态不进这组键就会停在第一次渲染的进度/文案上
+    'loadingModel', 'cancelProjectLoad'
   ];
 
   for (const key of dataKeys) {
@@ -1388,14 +1391,18 @@ export const MemoizedCanvasArea = memo(function CanvasAreaInner({ scope }: { sco
   // 早退放在最前面 —— 后面几百行解构与 handler 都是为「真有一张图」准备的。
   if (!String(scope?.activeProjectKey ?? "")) {
     return (
-      <section className="canvas-frame" ref={scope?.canvasFrameRef} tabIndex={-1}>
-        <div className="canvas-empty-state">
-          <div className="canvas-empty-state-inner">
-            <div className="canvas-empty-state-title">请打开要编辑的模型</div>
-            <div className="canvas-empty-state-hint">在左侧模型库中双击一个模型，或在「新建」里创建</div>
+      <>
+        <section className="canvas-frame" ref={scope?.canvasFrameRef} tabIndex={-1}>
+          <div className="canvas-empty-state">
+            <div className="canvas-empty-state-inner">
+              <div className="canvas-empty-state-title">请打开要编辑的模型</div>
+              <div className="canvas-empty-state-hint">在左侧模型库中双击一个模型，或在「新建」里创建</div>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+        {/* 首次打开模型时画布还是空状态，遮罩也要在，否则第一屏没有任何加载反馈。 */}
+        <ModelLoadingOverlay scope={scope}/>
+      </>
     );
   }
   // 从 scope 解构画布外框、事件壳、电流流水线计算与底部视口栏所需变量
@@ -1945,6 +1952,7 @@ export const MemoizedCanvasArea = memo(function CanvasAreaInner({ scope }: { sco
             <CanvasFloatingToolbarLayer scope={scope}/>
           </div>
         </section>
+          <ModelLoadingOverlay scope={scope}/>
           <div className="viewport-overlay" style={viewportOverlayStyle} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
           <div className="viewport-controls" role="group" aria-label="画布快捷工具栏">
             <SelectionActionCluster scope={scope}/>

@@ -97,7 +97,6 @@ export const SPACE_SCOPED_LOCAL_STORAGE_KEYS: readonly string[] = [
   // 配色
   "power-system-color-display-mode",
   "power-system-color-palette",
-  "power-system-canvas-theme",
   "power-system-custom-canvas-theme",
   // 量测配置
   "power-system-platform-measurements",

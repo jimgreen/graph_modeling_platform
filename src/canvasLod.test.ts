@@ -59,6 +59,27 @@ describe("canvas LOD rendering", () => {
     expect(setInitialCanvasDetailHydrationLimit).toHaveReturnedWith(192);
   });
 
+  test("stops initial detail hydration when the viewport exceeds the detail budget", () => {
+    const setInitialCanvasDetailHydrationLimit = vi.fn();
+    const setInitialCanvasLodActive = vi.fn();
+
+    createAppHookCallback128({
+      CANVAS_INITIAL_LOD_DETAIL_CHUNK_SIZE: 192,
+      CANVAS_INITIAL_LOD_FIRST_DETAIL_DELAY_MS: 360,
+      CANVAS_INITIAL_LOD_NEXT_DETAIL_DELAY_MS: 90,
+      initialCanvasDetailHydrationLimit: 384,
+      initialCanvasDetailHydrationTarget: 0,
+      initialCanvasLodActive: true,
+      scheduleIdleWork: vi.fn(),
+      setInitialCanvasDetailHydrationLimit,
+      setInitialCanvasLodActive,
+      usePersistentCanvasLod: false
+    })();
+
+    expect(setInitialCanvasDetailHydrationLimit).toHaveBeenCalledWith(0);
+    expect(setInitialCanvasLodActive).toHaveBeenCalledWith(false);
+  });
+
   test("uses the canonical node fill color for custom-anchor LOD bodies", () => {
     const baseTemplate = DEVICE_LIBRARY.find((item) => item.kind === "ac-load");
     expect(baseTemplate).toBeTruthy();
@@ -140,5 +161,48 @@ describe("canvas LOD rendering", () => {
     expect(markup).toContain("lod-node");
     expect(markup).toContain("electric-load-glyph");
     expect(markup).not.toContain("class=\"lod-node-body\"");
+  });
+
+  test("keeps device glyphs when the viewport exceeds the detail budget", () => {
+    const busTemplate = DEVICE_LIBRARY.find((item) => item.kind === "ac-bus");
+    const loadTemplate = DEVICE_LIBRARY.find((item) => item.kind === "ac-load");
+    expect(busTemplate && loadTemplate).toBeTruthy();
+    if (!busTemplate || !loadTemplate) {
+      return;
+    }
+
+    const nodes = [
+      createNodeFromTemplate(busTemplate, { x: 100, y: 100 }),
+      createNodeFromTemplate(loadTemplate, { x: 300, y: 100 })
+    ];
+    const scope = {
+      ...APP_STATIC_SCOPE,
+      CANVAS_LOD_MARKUP_CHUNK_SIZE: 64,
+      activeLayerNodeIdSet: new Set(nodes.map((node) => node.id)),
+      colorDisplayMode: "energy",
+      colorPalette: DEFAULT_COLOR_PALETTE,
+      dragGhostRoutableLineNodeIdSet: new Set(),
+      exceedsCanvasDetailBudget: true,
+      groupTransformPreviewNodeIdSet: new Set(),
+      imageAssets: [],
+      initialCanvasDetailedNodeIdSet: new Set(),
+      isEditMode: true,
+      libraryTemplateByKind: new Map(DEVICE_LIBRARY.map((item) => [item.kind, item])),
+      lodCanvasNodeChunkCacheRef: { current: { chunks: [] } },
+      nodeLabelDrag: null,
+      nodeLabelRotateDrag: null,
+      resolveNodeStateVisual: () => null,
+      routableLineEndpointDrag: null,
+      transformDrag: null,
+      useSimplifiedCanvasNodes: true,
+      viewportNodes: nodes
+    };
+
+    const chunks = createAppHookCallback134(scope)();
+    const markup = (chunks as Array<{ markup: string }>).map((chunk) => chunk.markup).join("");
+
+    expect(markup).toContain("electric-load-glyph");
+    expect(markup).not.toContain('class="lod-node-body"');
+    expect(markup).toContain("bus-glyph");
   });
 });

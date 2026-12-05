@@ -4126,3 +4126,64 @@ describe("routable line：端点/画布点归一化的兜底与幂等分支", ()
     expect(keptByBusPoints[keptByBusPoints.length - 1]).toEqual(busEnd);
   });
 });
+
+describe("母线端子与线路落点", () => {
+  function createBusWithAnchor(anchor: Point): ModelNode {
+    const bus = createDefaultNode("ac-bus", { x: 200, y: 200 });
+    return {
+      ...bus,
+      terminals: [
+        {
+          ...(bus.terminals[0] ?? { label: "1", type: "ac" as const, nodeNumber: "1" }),
+          id: "t1",
+          anchor
+        }
+      ]
+    };
+  }
+
+  test("保留母线已有的端子锚点，不被模板固定表覆盖", () => {
+    const bus = createBusWithAnchor({ x: 0.5, y: -0.35 });
+    // 模板锚点表里 t1 是「左」，若按模板覆盖，这里会变成 { x: -0.5, y: 0 }。
+    expect(normalizeNodeTerminalsByTemplate(bus).terminals[0]?.anchor).toEqual({ x: 0.5, y: -0.35 });
+  });
+
+  test("母线端子按已保存的线路落点回位", () => {
+    const bus = createBusWithAnchor({ x: -0.5, y: 0 });
+    const load = createDefaultNode("ac-load", { x: 520, y: 200 });
+    const landing = { x: bus.position.x + bus.size.width / 2, y: bus.position.y + 10 };
+    const locked = lockProjectEdgeTerminals({
+      version: 1,
+      name: "landing",
+      canvasWidth: 800,
+      canvasHeight: 600,
+      nodes: [bus, load],
+      edges: [
+        {
+          id: "landing-edge",
+          sourceId: bus.id,
+          targetId: load.id,
+          sourceTerminalId: "t1",
+          targetTerminalId: load.terminals[0]?.id,
+          sourcePoint: landing,
+          routePoints: [landing, { x: 520, y: landing.y }, { x: 520, y: 200 }]
+        }
+      ]
+    });
+    const lockedBus = locked.nodes.find((node) => node.id === bus.id);
+    const anchor = lockedBus?.terminals[0]?.anchor;
+    // 母排厚度 max(8, height/3)：36 高时半厚 6，端点必须落在母排上，而不是节点外框的 ±18。
+    const barHalf = Math.max(8, bus.size.height / 3) / 2;
+    expect(anchor?.x).toBeCloseTo(0.5, 5);
+    expect(anchor?.y).toBeCloseTo(barHalf / bus.size.height, 5);
+    expect(locked.edges[0]?.sourcePoint).toEqual({ x: landing.x, y: bus.position.y + barHalf });
+    const route = locked.edges[0]?.routePoints ?? [];
+    expect(route[0]).toEqual({ x: landing.x, y: bus.position.y + barHalf });
+    // 补齐到母排的一段必须是正交短桩：画布禁止非正交走线
+    for (let index = 1; index < route.length; index += 1) {
+      const previous = route[index - 1];
+      const current = route[index];
+      expect(previous.x === current.x || previous.y === current.y).toBe(true);
+    }
+  });
+});
