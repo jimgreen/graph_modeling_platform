@@ -723,14 +723,28 @@ export async function runAgentHarness({
       // 调模型前检查是否有新的运行中插入指令
       consumePendingSteers(step);
 
-      emit({ type: "step_start", runId, step, maxSteps: dynamicMaxSteps });
+      // 按在线状态与当前对话上下文精选工具子集，大幅压缩每轮发送给 DeepSeek 的 Prompt Token 体积
+      const recentUserText = workingHistory
+        .slice(-6)
+        .filter((m) => m.role === "user" && typeof m.content === "string")
+        .map((m) => m.content)
+        .join("\n");
+      const activeTools = typeof toolkit.selectToolsForTurn === "function"
+        ? toolkit.selectToolsForTurn({
+          userMessage,
+          recentText: recentUserText,
+          hasClientToken: Boolean(resolvedClientToken)
+        })
+        : toolkit.deepSeekTools;
+
+      emit({ type: "step_start", runId, step, maxSteps: dynamicMaxSteps, activeToolCount: activeTools.length });
 
       const completion = await streamDeepSeekCompletion({
         apiKey: config.apiKey,
         baseUrl: config.baseUrl,
         model,
         messages: [{ role: "system", content: systemPrompt }, ...workingHistory],
-        tools: toolkit.deepSeekTools,
+        tools: activeTools,
         temperature: config.temperature,
         signal,
         fetchImpl,
@@ -763,8 +777,10 @@ export async function runAgentHarness({
         break;
       }
 
-      // 逐个执行本轮模型发起的工具调用
-      for (const toolCall of completion.toolCalls) {
+      // 执行本轮模型发起的工具调用：
+      // - 连续的「只读且无需审批」工具调用自动并行（Promise.all），显著降低多表/多设备查询耗时；
+      // - 涉及写操作、画布控机或人工审批的工具按序串行，保证状态确定性与审批顺序清晰。
+      const executeSingleToolCall = async (toolCall) => {
         if (signal?.aborted) {
           throw Object.assign(new Error("对话已由用户停止。"), { code: "aborted" });
         }
@@ -812,8 +828,7 @@ export async function runAgentHarness({
             durationMs: 0,
             preview: `参数 JSON 语法错误：${argParseError}`
           });
-          workingHistory.push({ role: "tool", tool_call_id: toolCall.id, content: errPayload });
-          continue;
+          return { role: "tool", tool_call_id: toolCall.id, content: errPayload };
         }
 
         // 高危/写操作审批门控（强绑定 runId / sessionId / clientToken，防止多人串审批）
@@ -875,8 +890,7 @@ export async function runAgentHarness({
               durationMs: 0,
               preview: decision.reason || "用户拒绝执行该操作。"
             });
-            workingHistory.push({ role: "tool", tool_call_id: toolCall.id, content: rejectedPayload });
-            continue;
+            return { role: "tool", tool_call_id: toolCall.id, content: rejectedPayload };
           }
         }
 
@@ -894,11 +908,39 @@ export async function runAgentHarness({
           durationMs: result.durationMs ?? 0,
           preview: result.previewText
         });
-        workingHistory.push({
+        return {
           role: "tool",
           tool_call_id: toolCall.id,
           content: result.modelText
-        });
+        };
+      };
+
+      const isParallelSafeRead = (tc) => {
+        const meta = toolkit.getToolMeta(tc.function?.name || "");
+        const risk = meta?.riskLevel ?? "read";
+        return risk === "read" && !(approvalGate && requiresApprovalForTool(risk, approvalPolicy));
+      };
+
+      let tcIdx = 0;
+      while (tcIdx < completion.toolCalls.length) {
+        if (signal?.aborted) {
+          throw Object.assign(new Error("对话已由用户停止。"), { code: "aborted" });
+        }
+        if (isParallelSafeRead(completion.toolCalls[tcIdx])) {
+          const batch = [];
+          while (tcIdx < completion.toolCalls.length && isParallelSafeRead(completion.toolCalls[tcIdx])) {
+            batch.push(completion.toolCalls[tcIdx]);
+            tcIdx += 1;
+          }
+          const batchMessages = batch.length === 1
+            ? [await executeSingleToolCall(batch[0])]
+            : await Promise.all(batch.map((item) => executeSingleToolCall(item)));
+          workingHistory.push(...batchMessages);
+        } else {
+          const msg = await executeSingleToolCall(completion.toolCalls[tcIdx]);
+          workingHistory.push(msg);
+          tcIdx += 1;
+        }
       }
 
       if (step === dynamicMaxSteps) {

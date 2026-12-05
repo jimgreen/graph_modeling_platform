@@ -14,6 +14,20 @@
 import { createInterface } from "node:readline";
 import { backendPort, host } from "../config.mjs";
 
+/** 将 Windows 下易触发 IPv6 ::1 回退延迟的 localhost 归一化为 127.0.0.1。 */
+function normalizeLoopbackUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.hostname.toLowerCase() === "localhost") {
+      parsed.hostname = "127.0.0.1";
+      return parsed.toString();
+    }
+  } catch {
+    // 保留原值，由调用处报错
+  }
+  return rawUrl;
+}
+
 export function parseStdioOptions(argv = process.argv.slice(2), env = process.env) {
   let url = String(env.GMP_MCP_URL ?? "").trim() || `http://${host}:${backendPort}/mcp`;
   let space = String(env.GMP_SPACE ?? "").trim() || "default";
@@ -27,7 +41,7 @@ export function parseStdioOptions(argv = process.argv.slice(2), env = process.en
       i += 1;
     }
   }
-  return { url, space };
+  return { url: normalizeLoopbackUrl(url), space };
 }
 
 /**
@@ -116,17 +130,29 @@ export function startStdioBridge({
   space,
   fetchImpl = fetch
 }) {
+  const normalizedUrl = normalizeLoopbackUrl(url);
   const rl = createInterface({ input, crlfDelay: Infinity });
-  let chain = Promise.resolve();
+  // JSON-RPC 2.0 响应靠 id 精确配对：并发派发各请求，避免单个慢导出阻塞其他并行查询
+  const inFlight = new Set();
   rl.on("line", (line) => {
-    chain = chain.then(async () => {
-      const reply = await forwardJsonRpcLine(line, { url, space, fetchImpl });
+    const task = (async () => {
+      const reply = await forwardJsonRpcLine(line, { url: normalizedUrl, space, fetchImpl });
       if (reply) {
         output.write(`${reply}\n`);
       }
+    })().finally(() => {
+      inFlight.delete(task);
     });
+    inFlight.add(task);
   });
-  return { rl, waitIdle: () => chain };
+  return {
+    rl,
+    waitIdle: async () => {
+      while (inFlight.size > 0) {
+        await Promise.allSettled([...inFlight]);
+      }
+    }
+  };
 }
 
 import { fileURLToPath } from "node:url";

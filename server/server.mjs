@@ -2626,14 +2626,20 @@ export async function createImageServer({
     notifySavedModelChange: (event) => publishSavedModelChange(modelUpdateService, event),
     notifyModelRemoved: (targetSpaceId, modelIdx) => modelUpdateService.removeModel(targetSpaceId, modelIdx)
   };
+  let mcpHandlerPromise = null;
+  const getMcpHandler = () => {
+    if (!mcpHandlerPromise) {
+      // 动态 import 避开循环依赖：mcp/httpHandler → mcp/mcpServer → mcp/tools → apiV1*.mjs → server.mjs
+      mcpHandlerPromise = import("./mcp/httpHandler.mjs");
+    }
+    return mcpHandlerPromise;
+  };
   const handleMcpNotAllowedRoute = async ({ response }) => {
-    const { handleMcpMethodNotAllowed } = await import("./mcp/httpHandler.mjs");
+    const { handleMcpMethodNotAllowed } = await getMcpHandler();
     handleMcpMethodNotAllowed({ response });
   };
   const handleMcpPostRoute = async ({ request, response, paths, spaceId }) => {
-    // 动态 import 避开循环依赖：mcp/httpHandler → mcp/mcpServer → mcp/tools
-    // → apiV1*.mjs → server.mjs（静态 import 会成环）。
-    const { handleMcpPost } = await import("./mcp/httpHandler.mjs");
+    const { handleMcpPost } = await getMcpHandler();
     await handleMcpPost({ request, response, paths, spaceId, runtimeWs, services: mcpServices });
   };
   let aiHandlersPromise = null;
@@ -3264,8 +3270,19 @@ export async function createImageServer({
       try {
         if (instanceRegistry) {
           await instanceRegistry.register();
-          // 真实服务启动后后台异步预热 Windows 另存为 STA 宿主进程，将首次点击另存为延迟从 ~5s 降至 <80ms
+          // 真实服务启动后后台异步预热 Windows 另存为 STA 宿主进程与 MCP/导出/AI 重型 TS 模块，
+          // 消除首次调用 MCP 与导出接口 1.5~2s 冷启动卡顿（不阻塞监听就绪）
           void nativeExportSaveService.warmup?.();
+          setImmediate(() => {
+            void Promise.allSettled([
+              getMcpHandler().then((m) => m.warmupMcpCache?.({ paths: defaultPaths, spaceId: "default", runtimeWs, services: mcpServices })),
+              getAiHandlers(),
+              import("./eFileExport.mjs"),
+              import("./svgExport.mjs"),
+              import("./cimExport.mjs"),
+              import("./schemeArchive.mjs")
+            ]);
+          });
           server.once("close", () => {
             nativeExportSaveService.dispose?.();
             void instanceRegistry.release();

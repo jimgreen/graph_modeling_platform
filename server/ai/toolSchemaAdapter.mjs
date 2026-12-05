@@ -10,6 +10,91 @@ import { createMcpToolRegistry } from "../mcp/tools.mjs";
 
 const MAX_TOOL_OUTPUT_CHARS = 12_000;
 const MAX_PREVIEW_CHARS = 2_400;
+const MAX_LLM_TOOL_DESC_CHARS = 160;
+
+/** 压缩发往大模型的工具描述文本：去多余空白并限制单条长度，降低每轮 Prompt Token 开销。 */
+function compactToolDescription(tool) {
+  const raw = String(tool?.description ?? tool?.title ?? tool?.name ?? "").replace(/\s+/gu, " ").trim();
+  if (raw.length <= MAX_LLM_TOOL_DESC_CHARS) return raw;
+  return `${raw.slice(0, MAX_LLM_TOOL_DESC_CHARS - 1)}…`;
+}
+
+// ── AI 工具按需路由表（降低每轮 DeepSeek 输入 Token 60%+，同时保持 59 项全量可执行） ──
+const CORE_ONLINE_TOOLS = new Set([
+  "gmp_get_runtime_model",
+  "gmp_get_runtime_devices",
+  "gmp_get_runtime_selection",
+  "gmp_add_device",
+  "gmp_update_device_property",
+  "gmp_delete_devices",
+  "gmp_select_devices",
+  "gmp_canvas_connect_devices",
+  "gmp_canvas_disconnect_edges",
+  "gmp_canvas_arrange",
+  "gmp_canvas_undo",
+  "gmp_canvas_redo",
+  "gmp_group_selected_devices",
+  "gmp_canvas_ungroup_devices",
+  "gmp_save_model",
+  "gmp_check_topology",
+  "gmp_repair_topology",
+  "gmp_list_schemes",
+  "gmp_list_scheme_models",
+  "gmp_export_model"
+]);
+
+const CORE_OFFLINE_TOOLS = new Set([
+  "gmp_list_schemes",
+  "gmp_list_scheme_models",
+  "gmp_get_model_json",
+  "gmp_export_model",
+  "gmp_check_topology",
+  "gmp_repair_topology",
+  "gmp_space_list",
+  "gmp_get_library",
+  "gmp_offline_upsert_scheme",
+  "gmp_offline_save_model",
+  "gmp_batch_export_models",
+  "gmp_export_scheme_archive"
+]);
+
+const DOMAIN_TOOL_RULES = [
+  {
+    pattern: /空间|space|切换空间|新建空间|重命名空间|删除空间|导出空间|zip/iu,
+    tools: ["gmp_space_list", "gmp_space_create", "gmp_space_rename", "gmp_space_delete", "gmp_space_export_artifacts", "gmp_switch_space"]
+  },
+  {
+    pattern: /方案|模型|新建模型|切换模型|删除模型|删除方案|离线|批量|全网|合并|归档|发送|推送|send|batch|offline|archive|cim|svg|e文件|e格式/iu,
+    tools: [
+      "gmp_create_scheme", "gmp_create_model", "gmp_switch_model", "gmp_get_model_json",
+      "gmp_export_model", "gmp_export_scheme_archive", "gmp_batch_export_models", "gmp_send_model",
+      "gmp_offline_upsert_scheme", "gmp_offline_save_model", "gmp_offline_delete_scheme", "gmp_offline_delete_model",
+      "gmp_get_runtime_svg", "gmp_get_runtime_e_file"
+    ]
+  },
+  {
+    pattern: /全局线路|跨站|联络线|global[_-]?line/iu,
+    tools: ["gmp_global_line_list", "gmp_global_line_update", "gmp_global_line_delete_empty"]
+  },
+  {
+    pattern: /配色|颜色|电压|量测|测点|界面|定制|图元库|元件|模板|符号|图标|definition|symbol|template|library|config/iu,
+    tools: [
+      "gmp_get_library", "gmp_symbol_export_svg",
+      "gmp_config_get_color", "gmp_config_update_color",
+      "gmp_config_get_measurement", "gmp_config_update_measurement",
+      "gmp_config_get_interface", "gmp_config_update_interface",
+      "gmp_save_template_from_selection", "gmp_export_device_definition", "gmp_import_device_definition"
+    ]
+  },
+  {
+    pattern: /截图|截屏|画面|dom|页面|标签|tab|客户端|token|联调|接收|receive|screenshot/iu,
+    tools: [
+      "gmp_list_runtime_clients", "gmp_get_runtime_tabs", "gmp_get_runtime_tab",
+      "gmp_capture_runtime_screenshot", "gmp_get_page_dom",
+      "gmp_receive_get_records", "gmp_receive_clear_records"
+    ]
+  }
+];
 
 /**
  * 静态工具元数据缓存（validator / JSON Schema / riskLevel 等仅与工具定义有关，不含任何用户或空间状态）。
@@ -37,7 +122,7 @@ function getOrCompileToolSpec(tool) {
       type: "function",
       function: {
         name: tool.name,
-        description: tool.description ?? tool.title ?? tool.name,
+        description: compactToolDescription(tool),
         parameters
       }
     }
@@ -243,10 +328,46 @@ export function createHarnessToolkit({
     }
   }
 
+  /**
+   * 为当前对话轮次按「在线状态 + 用户意图」精选工具子集，显著降低发给 DeepSeek 的 Prompt Token 体积与首字延迟；
+   * 全部 59 个工具仍保留在 toolEntries 中，任意命中均可直接执行。
+   */
+  function selectToolsForTurn({ userMessage = "", recentText = "", hasClientToken = Boolean(boundClientToken) } = {}) {
+    const combinedText = `${userMessage}\n${recentText}`;
+    const chosenNames = new Set(hasClientToken ? CORE_ONLINE_TOOLS : CORE_OFFLINE_TOOLS);
+
+    for (const rule of DOMAIN_TOOL_RULES) {
+      if (rule.pattern.test(combinedText)) {
+        for (const name of rule.tools) {
+          chosenNames.add(name);
+        }
+      }
+    }
+
+    // 显式提到任意 gmp_* 工具名时直接挂载
+    const mentioned = combinedText.match(/\bgmp_[a-z0-9_]+\b/giu) ?? [];
+    for (const name of mentioned) {
+      chosenNames.add(name.toLowerCase());
+    }
+
+    const selected = [];
+    for (const entry of toolEntries.values()) {
+      // 画布离线时剔除需要在线页面 token 的控机/运行时态工具，减少无谓 Token 与失败重试
+      if (!hasClientToken && entry.acceptsToken) {
+        continue;
+      }
+      if (chosenNames.has(entry.name)) {
+        selected.push(entry.deepSeekTool);
+      }
+    }
+    return selected.length > 0 ? selected : deepSeekTools;
+  }
+
   return {
     deepSeekTools,
     toolEntries,
     getToolMeta: (name) => toolEntries.get(name) ?? null,
+    selectToolsForTurn,
     executeTool
   };
 }

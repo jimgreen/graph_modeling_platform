@@ -565,4 +565,61 @@ describe("60 人同时并发独立 AI 交互隔离、画布防串台与运行中
     const decision = await pendingPromise;
     expect(decision.approved).toBe(true);
   });
+
+  test("AI 工具按在线状态与意图智能裁剪显著减少每轮 Token，且同轮多个只读工具并发执行", async () => {
+    const toolkit = createHarnessToolkit({
+      spaceId: "default",
+      paths,
+      runtimeWs: { listClients: () => [] },
+      clientToken: ""
+    });
+    const fullBytes = Buffer.byteLength(JSON.stringify(toolkit.deepSeekTools));
+    const offlineSelected = toolkit.selectToolsForTurn({
+      userMessage: "列出当前工作空间的全部方案",
+      hasClientToken: false
+    });
+    const selectedBytes = Buffer.byteLength(JSON.stringify(offlineSelected));
+    // 离线模式下自动剔除在线画布工具，每轮工具定义体积至少缩减 55%
+    expect(offlineSelected.length).toBeLessThan(25);
+    expect(selectedBytes).toBeLessThan(fullBytes * 0.45);
+    expect(offlineSelected.some((t) => t.function.name === "gmp_add_device")).toBe(false);
+
+    // 验证同轮 2 个只读工具并发执行并按原序回填 tool 消息
+    let round = 0;
+    let secondRoundToolIds = [];
+    const mockFetch = async (_url, init) => {
+      round += 1;
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      if (round === 1) {
+        return makeSseResponse([
+          {
+            choices: [{
+              delta: {
+                tool_calls: [
+                  { index: 0, id: "read_call_a", type: "function", function: { name: "gmp_list_schemes", arguments: "{}" } },
+                  { index: 1, id: "read_call_b", type: "function", function: { name: "gmp_get_library", arguments: "{}" } }
+                ]
+              }
+            }]
+          }
+        ]);
+      }
+      secondRoundToolIds = body.messages.filter((m) => m.role === "tool").map((m) => m.tool_call_id);
+      return makeSseResponse([{ choices: [{ delta: { content: "并发只读查询完成。" } }] }]);
+    };
+
+    const outcome = await runAgentHarness({
+      sessionId: "sess-parallel-read",
+      userMessage: "同时查询方案列表和图元库",
+      spaceId: "default",
+      paths,
+      runtimeWs: { listClients: () => [] },
+      config: { apiKey: "sk-test", baseUrl: "https://api.deepseek.com", model: "deepseek-chat", maxSteps: 4, approvalPolicy: "destructive-only" },
+      emit: () => undefined,
+      fetchImpl: mockFetch
+    });
+    expect(outcome.ok).toBe(true);
+    expect(outcome.totalToolCalls).toBe(2);
+    expect(secondRoundToolIds).toEqual(["read_call_a", "read_call_b"]);
+  });
 });

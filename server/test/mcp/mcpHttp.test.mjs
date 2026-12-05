@@ -24,7 +24,8 @@ installDomShim();
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { WebSocket } from "ws";
-import { forwardJsonRpcLine, parseStdioOptions } from "../../mcp/stdio.mjs";
+import { forwardJsonRpcLine, parseStdioOptions, startStdioBridge } from "../../mcp/stdio.mjs";
+import { PassThrough } from "node:stream";
 
 const EXPECTED_TOOL_COUNT = 59;
 const EXPECTED_RESOURCE_COUNT = 8;
@@ -356,4 +357,57 @@ test("stdio 桥接脚本能把 JSON-RPC 无损转发到 /mcp 并携带 X-Space",
     opts
   );
   expect(notifyReply).toBeNull();
+});
+
+test("stdio 桥接将 localhost 归一化为 127.0.0.1 且支持多请求并发派发不互相阻塞", async () => {
+  const normalized = parseStdioOptions(["--url", "http://localhost:5174/mcp", "--space", "default"], {});
+  expect(normalized.url).toBe("http://127.0.0.1:5174/mcp");
+
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const lines = [];
+  output.on("data", (chunk) => {
+    for (const row of String(chunk).split("\n")) {
+      if (row.trim()) lines.push(JSON.parse(row));
+    }
+  });
+
+  // 第 1 条请求故意慢 80ms，第 2 条仅 5ms：并发派发时第 2 条必须先返回，证明不再全局串行阻塞
+  const mockFetch = async (_url, init) => {
+    const req = JSON.parse(String(init?.body ?? "{}"));
+    await new Promise((r) => setTimeout(r, req.id === 1 ? 80 : 5));
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: req.id, result: { ok: true } }), {
+      status: 200,
+      headers: { "content-type": "application/json" }
+    });
+  };
+
+  const bridge = startStdioBridge({ input, output, url: "http://localhost:5174/mcp", space: "default", fetchImpl: mockFetch });
+  input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "slow" } })}\n`);
+  input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "fast" } })}\n`);
+  input.end();
+  await bridge.waitIdle();
+
+  expect(lines.map((item) => item.id)).toEqual([2, 1]);
+});
+
+test("POST /mcp 静态缓存对 tools/list 与 resources/list 保持完整契约与多请求一致", async () => {
+  const req = (id, method) => fetch(`${baseUrl}/mcp`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "x-space": "zhangsan" },
+    body: JSON.stringify({ jsonrpc: "2.0", id, method, params: {} })
+  }).then((r) => r.json());
+
+  const [t1, t2, r1, r2] = await Promise.all([
+    req(101, "tools/list"),
+    req(102, "tools/list"),
+    req(103, "resources/list"),
+    req(104, "resources/list")
+  ]);
+  expect(t1.id).toBe(101);
+  expect(t2.id).toBe(102);
+  expect(t1.result.tools).toHaveLength(EXPECTED_TOOL_COUNT);
+  expect(t2.result.tools).toHaveLength(EXPECTED_TOOL_COUNT);
+  expect(r1.result.resources).toHaveLength(EXPECTED_RESOURCE_COUNT);
+  expect(r2.result.resources).toHaveLength(EXPECTED_RESOURCE_COUNT);
 });

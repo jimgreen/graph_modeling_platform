@@ -45,37 +45,55 @@ const SERVER_INSTRUCTIONS = [
 ].join("\n");
 
 /**
- * 构造一个已注册全部工具与资源的 McpServer。
+ * 构造一个已注册全部（或按需子集）工具与资源的 McpServer。
  *
  * @param {object} options
  * @param {string} options.spaceId 当前空间 ID（派发层注入）
  * @param {object} options.paths 当前空间的路径集合（派发层注入）
  * @param {object} options.runtimeWs 运行时态 WS 桥（fetchFromClient / sendCommandToClient / listClients）
  * @param {object} [options.services] 后端管理面服务原语（工作空间、界面定制、模型变更通知等）
+ * @param {string} [options.onlyToolName] 仅注册指定单个工具（tools/call 热路径跳过其余 58 个工具与资源注册）
+ * @param {boolean} [options.onlyResources=false] 仅注册只读资源（resources/read 热路径跳过 59 个工具注册）
  * @returns {McpServer}
  */
-export function createMcpServer({ spaceId, paths, runtimeWs, services } = {}) {
+export function createMcpServer({
+  spaceId,
+  paths,
+  runtimeWs,
+  services,
+  onlyToolName = "",
+  onlyResources = false
+} = {}) {
   const server = new McpServer(SERVER_INFO, {
     instructions: SERVER_INSTRUCTIONS
   });
 
-  const tools = createMcpToolRegistry({ spaceId, paths, runtimeWs, services });
-  for (const tool of tools) {
-    server.registerTool(
-      tool.name,
-      {
-        title: tool.title,
-        description: tool.description,
-        inputSchema: tool.inputSchema,
-        // 二进制工具不声明 outputSchema（字节不是 JSON）；声明了就必须每次回 structuredContent。
-        ...(tool.outputSchema ? { outputSchema: tool.outputSchema } : {}),
-        annotations: tool.annotations
-      },
-      async (args) => tool.handler(args ?? {})
-    );
+  if (!onlyResources) {
+    const tools = createMcpToolRegistry({ spaceId, paths, runtimeWs, services });
+    const targetName = typeof onlyToolName === "string" ? onlyToolName.trim() : "";
+    const selectedTools = targetName
+      ? tools.filter((tool) => tool.name === targetName)
+      : tools;
+
+    for (const tool of selectedTools) {
+      server.registerTool(
+        tool.name,
+        {
+          title: tool.title,
+          description: tool.description,
+          inputSchema: tool.inputSchema,
+          // 二进制工具不声明 outputSchema（字节不是 JSON）；声明了就必须每次回 structuredContent。
+          ...(tool.outputSchema ? { outputSchema: tool.outputSchema } : {}),
+          annotations: tool.annotations
+        },
+        async (args) => tool.handler(args ?? {})
+      );
+    }
   }
 
-  registerMcpResources(server, { spaceId, paths, runtimeWs, services });
+  if (!onlyToolName) {
+    registerMcpResources(server, { spaceId, paths, runtimeWs, services });
+  }
 
   return server;
 }
