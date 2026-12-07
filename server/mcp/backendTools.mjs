@@ -28,6 +28,7 @@ import {
 } from "../interfaceCustomization.mjs";
 import { renderSymbolExportSvg } from "../symbolExport.mjs";
 import { GlobalLineRegistryError } from "../globalLineRegistry.mjs";
+import { getRuntimeLogger } from "../runtimeLog.mjs";
 
 const SCHEME_PATH = z
   .array(z.string().min(1))
@@ -76,7 +77,7 @@ function mapThrownError(error, fallbackCode = "internal") {
 }
 
 /**
- * 构建后端存量能力扩展工具清单（22 个）。
+ * 构建后端存量能力扩展工具清单（26 个）。
  *
  * @param {object} ctx
  * @returns {Array<object>}
@@ -725,6 +726,114 @@ export function createBackendExtensionTools({
         paths,
         spaceId
       })
+  });
+
+  // ───────────────── 按天运行日志文件治理域（runtime_log） ─────────────────
+
+  tools.push({
+    name: "gmp_runtime_log_list_files",
+    title: "[只读] 列出按天运行日志文件",
+    description: "[只读] 列出按天滚动存储的运行日志文件（.log），支持按日期（YYYY-MM-DD）与文件名关键词过滤。",
+    inputSchema: {
+      date: z.string().optional().describe("可选日期过滤（格式 YYYY-MM-DD）。"),
+      filename: z.string().optional().describe("可选文件名关键词过滤。")
+    },
+    outputSchema: ENVELOPE_OUTPUT_SHAPE,
+    annotations: READ_ONLY,
+    handler: async (args) => {
+      try {
+        const data = getRuntimeLogger().listFiles({
+          dateStr: args.date ?? "",
+          nameFilter: args.filename ?? ""
+        });
+        return successResult(data);
+      } catch (error) {
+        const mapped = mapThrownError(error);
+        return errorResult(mapped.code, mapped.message);
+      }
+    }
+  });
+
+  tools.push({
+    name: "gmp_runtime_log_query_content",
+    title: "[只读] 查询按天运行日志内容",
+    description:
+      "[只读] 查询按天运行日志文件（.log）内容，支持按日期、文件名、关键字、级别（INFO/WARNING/ERROR/DEBUG）、类型与条数上限过滤。",
+    inputSchema: {
+      date: z.string().optional().describe("可选日期过滤（格式 YYYY-MM-DD）。"),
+      filename: z.string().optional().describe("可选日志文件名（精确 .log 文件名或文件名关键词）。"),
+      keyword: z.string().optional().describe("可选日志内容关键字过滤。"),
+      level: z.enum(["INFO", "WARNING", "ERROR", "DEBUG"]).optional().describe("可选日志级别过滤。"),
+      logType: z.string().optional().describe("可选日志分类过滤（如 topology / server / ws）。"),
+      limit: z.number().int().min(1).max(5000).optional().describe("返回条数上限（1-5000，默认 200）。"),
+      order: z.enum(["desc", "asc"]).optional().describe("排序方向：desc=最新在前（默认），asc=时间正序。")
+    },
+    outputSchema: ENVELOPE_OUTPUT_SHAPE,
+    annotations: READ_ONLY,
+    handler: async (args) => {
+      try {
+        const rawFilename = String(args.filename ?? "").trim();
+        const isExactFile = rawFilename.toLowerCase().endsWith(".log");
+        const data = getRuntimeLogger().readLogs({
+          fileName: isExactFile ? rawFilename : "",
+          dateStr: args.date ?? "",
+          nameFilter: isExactFile ? "" : rawFilename,
+          level: args.level ?? "",
+          logType: args.logType ?? "",
+          keyword: args.keyword ?? "",
+          limit: args.limit ?? 200,
+          order: args.order ?? "desc"
+        });
+        return successResult(data);
+      } catch (error) {
+        const mapped = mapThrownError(error);
+        return errorResult(mapped.code, mapped.message);
+      }
+    }
+  });
+
+  tools.push({
+    name: "gmp_runtime_log_get_retention",
+    title: "[只读] 获取运行日志保留策略",
+    description: "[只读] 获取按天运行日志文件的当前保留天数策略与日志目录配置。",
+    inputSchema: {},
+    outputSchema: ENVELOPE_OUTPUT_SHAPE,
+    annotations: READ_ONLY,
+    handler: async () => {
+      try {
+        return successResult(getRuntimeLogger().getConfig());
+      } catch (error) {
+        const mapped = mapThrownError(error);
+        return errorResult(mapped.code, mapped.message);
+      }
+    }
+  });
+
+  tools.push({
+    name: "gmp_runtime_log_set_retention",
+    title: "[写操作] 设置运行日志保留天数并清理",
+    description: "[写操作] 设置按天运行日志文件的保留天数（1..3650）并立即清理过期日志文件。",
+    inputSchema: {
+      retention_days: z.number().int().min(1).max(3650).describe("运行日志保留天数（1 到 3650 之间的整数）。")
+    },
+    outputSchema: ENVELOPE_OUTPUT_SHAPE,
+    annotations: WRITE,
+    handler: async (args) => {
+      try {
+        const rlog = getRuntimeLogger();
+        const saved = rlog.setRetentionDays(args.retention_days);
+        const cleanup = rlog.cleanupExpired({ force: true });
+        return successResult({
+          ...saved,
+          removed_files: cleanup.removed_files ?? 0,
+          freed_bytes: cleanup.freed_bytes ?? 0,
+          cleanup
+        });
+      } catch (error) {
+        const mapped = mapThrownError(error);
+        return errorResult(mapped.code, mapped.message);
+      }
+    }
   });
 
   return tools;

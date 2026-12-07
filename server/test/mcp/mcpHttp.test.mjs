@@ -27,7 +27,7 @@ import { WebSocket } from "ws";
 import { forwardJsonRpcLine, parseStdioOptions, startStdioBridge } from "../../mcp/stdio.mjs";
 import { PassThrough } from "node:stream";
 
-const EXPECTED_TOOL_COUNT = 59;
+const EXPECTED_TOOL_COUNT = 63;
 const EXPECTED_RESOURCE_COUNT = 8;
 
 let dataDir;

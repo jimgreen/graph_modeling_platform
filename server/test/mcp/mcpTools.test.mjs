@@ -27,8 +27,9 @@ import { createMcpServer } from "../../mcp/mcpServer.mjs";
 import { createMcpToolRegistry } from "../../mcp/tools.mjs";
 import { spacePathsFor } from "../../spaceStore.mjs";
 import { NoOnlineClientError } from "../../runtimeRegistry.mjs";
+import { configureRuntimeLogger } from "../../runtimeLog.mjs";
 
-const EXPECTED_TOOL_COUNT = 59;
+const EXPECTED_TOOL_COUNT = 63;
 const EXPECTED_RESOURCE_COUNT = 8;
 
 let dataDir;
@@ -621,7 +622,7 @@ test("写操作同样按 token 选目标：多页面不传 token 被拒，传了
   });
 });
 
-test("工具注册表本身返回 59 个定义，均带安全分级标签且每个都有 handler", () => {
+test("工具注册表本身返回 63 个定义，均带安全分级标签且每个都有 handler", () => {
   const registry = createMcpToolRegistry({
     spaceId: "zhangsan",
     paths,
@@ -771,4 +772,72 @@ test("前端画布新增控机工具（连线/删线/解组/撤销/重做/整理
   });
   expect(arrange.isError).toBeFalsy();
   expect(arrange.structuredContent.data.command).toBe("control.canvas.arrange");
+});
+
+test("按天运行日志文件 4 个 MCP 工具：列表/查询/保留策略读取/设置并清理过期日志", async () => {
+  const logDir = join(dataDir, "runtime-log-mcp-test");
+  const rlog = configureRuntimeLogger(logDir, { module: "graph", envPrefix: "GRAPH" });
+  rlog.log("INFO", "server", "boot", "图模服务启动完成");
+  rlog.log("WARNING", "ws", "slow_client", "前端心跳延迟偏高");
+  rlog.log("ERROR", "topology", "repair_failed", "拓扑自动修复异常");
+
+  const pad = (n) => String(n).padStart(2, "0");
+  const now = new Date();
+  const todayIso = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const todayCompact = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
+  const todayFile = `graph-runtime-${todayCompact}.log`;
+
+  const oldDate = new Date(Date.now() - 45 * 86400 * 1000);
+  const oldCompact = `${oldDate.getFullYear()}${pad(oldDate.getMonth() + 1)}${pad(oldDate.getDate())}`;
+  const oldFile = join(logDir, `graph-runtime-${oldCompact}.log`);
+  writeFileSync(oldFile, "2025-01-01 00:00:00.000 [ERROR] [topology] [old] expired\n", "utf-8");
+
+  // 1. 列出日志文件（含 date 与 filename 过滤）
+  const listed = await client.callTool({
+    name: "gmp_runtime_log_list_files",
+    arguments: { date: todayIso, filename: "runtime" }
+  });
+  expect(listed.isError, JSON.stringify(listed.structuredContent)).toBeFalsy();
+  expect(listed.structuredContent.data.files).toHaveLength(1);
+  expect(listed.structuredContent.data.files[0].name).toBe(todayFile);
+
+  // 2. 查询日志内容（按 date / filename / level / keyword / limit 过滤）
+  const queried = await client.callTool({
+    name: "gmp_runtime_log_query_content",
+    arguments: {
+      date: todayIso,
+      filename: todayFile,
+      level: "ERROR",
+      keyword: "拓扑",
+      limit: 10
+    }
+  });
+  expect(queried.isError, JSON.stringify(queried.structuredContent)).toBeFalsy();
+  expect(queried.structuredContent.data.matched_lines).toBe(1);
+  expect(queried.structuredContent.data.items[0].level).toBe("ERROR");
+  expect(queried.structuredContent.data.items[0].message).toContain("拓扑自动修复异常");
+
+  // 3. 获取保留策略
+  const retention = await client.callTool({
+    name: "gmp_runtime_log_get_retention",
+    arguments: {}
+  });
+  expect(retention.isError).toBeFalsy();
+  expect(retention.structuredContent.data.retention_days).toBe(90);
+
+  // 4. 超界保留天数被 SDK schema 拦下
+  const badRetention = await client.callTool({
+    name: "gmp_runtime_log_set_retention",
+    arguments: { retention_days: 0 }
+  });
+  expect(badRetention.isError).toBe(true);
+
+  // 5. 设置保留天数为 30 天并立即清理 45 天前的过期日志
+  const updated = await client.callTool({
+    name: "gmp_runtime_log_set_retention",
+    arguments: { retention_days: 30 }
+  });
+  expect(updated.isError, JSON.stringify(updated.structuredContent)).toBeFalsy();
+  expect(updated.structuredContent.data.retention_days).toBe(30);
+  expect(updated.structuredContent.data.removed_files).toBe(1);
 });

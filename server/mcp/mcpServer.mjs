@@ -36,7 +36,7 @@ const SERVER_INSTRUCTIONS = [
   "- [高危/破坏性] / [高危/控机]：永久删除空间/方案/模型/图元/连线、修复拓扑写盘或清空联调记录，调用前请确认目标。",
   "",
   "四条关键约束：",
-  "1. gmp_space_* / gmp_batch_* / gmp_offline_* / gmp_global_line_* / gmp_config_* / gmp_symbol_* / gmp_receive_* 均直接操作后端，**无需前端页面在线**。",
+  "1. gmp_space_* / gmp_batch_* / gmp_offline_* / gmp_global_line_* / gmp_config_* / gmp_symbol_* / gmp_receive_* / gmp_runtime_log_* 均直接操作后端，**无需前端页面在线**。",
   "2. gmp_canvas_* 与运行时态工具（gmp_get_runtime_*、gmp_add_device 等）**需要前端页面在线**；多页面在线时须传地址栏 ?token= 作为 token 参数（先调 gmp_list_runtime_clients 查看）。",
   "3. 在线画布写操作默认只改前端内存，改完须另调 gmp_save_model 落盘；若只需离线改磁盘模型，可直接使用 gmp_offline_save_model。",
   "4. gmp_switch_space 是异步重载生效，且 gmp_switch_space / gmp_switch_model 均要求当前画布无未保存修改。",
@@ -52,8 +52,8 @@ const SERVER_INSTRUCTIONS = [
  * @param {object} options.paths 当前空间的路径集合（派发层注入）
  * @param {object} options.runtimeWs 运行时态 WS 桥（fetchFromClient / sendCommandToClient / listClients）
  * @param {object} [options.services] 后端管理面服务原语（工作空间、界面定制、模型变更通知等）
- * @param {string} [options.onlyToolName] 仅注册指定单个工具（tools/call 热路径跳过其余 58 个工具与资源注册）
- * @param {boolean} [options.onlyResources=false] 仅注册只读资源（resources/read 热路径跳过 59 个工具注册）
+ * @param {string} [options.onlyToolName] 仅注册指定单个工具（tools/call 热路径跳过其余 62 个工具与资源注册）
+ * @param {boolean} [options.onlyResources=false] 仅注册只读资源（resources/read 热路径跳过 63 个工具注册）
  * @returns {McpServer}
  */
 export function createMcpServer({
