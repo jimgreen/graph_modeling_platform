@@ -42,6 +42,12 @@ async function buildBackgroundPageOption({ project, libraryTemplateByKind, paths
     if (!warnedBackgroundIdx.has(backgroundIdx)) {
       warnedBackgroundIdx.add(backgroundIdx);
       console.warn(`[svg-export] 背景页引用解析失败：backgroundProjectIdx=${backgroundIdx} 未匹配到任何模型，已跳过背景页（引用键配错/数据根不可读/模型已删除）。`);
+      try {
+        const { getRuntimeLogger } = await import("./runtimeLog.mjs");
+        getRuntimeLogger().log("WARNING", "svg_export", "background_missing", `SVG 导出背景页引用解析失败 backgroundProjectIdx=${backgroundIdx}，已跳过背景页`);
+      } catch {
+        // ignore
+      }
     }
     return emptyBackgroundPageOption();
   }

@@ -174,6 +174,12 @@ export function createModelUpdateService({
         await sendToConnection(subscription.connectionId, { type: "model.updated", data });
         return 1;
       } catch (error) {
+        try {
+          const { getRuntimeLogger } = await import("./runtimeLog.mjs");
+          getRuntimeLogger().logThrottled(`graph:model_update:${subscription.subscriptionId}`, "ERROR", "model_update", "publish_failed", `模型变更推送构建失败 subscription=${subscription.subscriptionId}`, { cooldownMs: 30000, error });
+        } catch {
+          // ignore
+        }
         if (!isActive()) return 0;
         try {
           await sendToConnection(subscription.connectionId, {

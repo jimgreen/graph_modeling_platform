@@ -190,7 +190,14 @@ export function createWebgrpInstanceRegistry({
     }
     released = false;
     heartbeatTimer = setInterval(() => {
-      void heartbeat().catch(() => {});
+      void heartbeat().catch(async (error) => {
+        try {
+          const { getRuntimeLogger } = await import("./runtimeLog.mjs");
+          getRuntimeLogger().logThrottled("graph:instance_heartbeat", "WARNING", "instance", "heartbeat_failed", "图模实例注册心跳写盘失败", { cooldownMs: 120000, error });
+        } catch {
+          // ignore
+        }
+      });
     }, heartbeatIntervalMs);
     heartbeatTimer.unref?.();
     exitHandler = () => {

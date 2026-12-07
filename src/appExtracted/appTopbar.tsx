@@ -954,6 +954,18 @@ function AppTopbarContent({ scope }: { scope: Record<string, any> }) {
               <FileText size={15} />
               <span>下载 PDF 版</span>
             </a>
+            <a
+              id="topbar-runtime-logs-open"
+              role="menuitem"
+              className="topbar-dropdown-link"
+              href={frontendPath("/runtime-logs")}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="运行日志文件 (.log)"
+            >
+              <FileText size={15} />
+              <span>运行日志文件 (.log)</span>
+            </a>
           </div>
         </div>
       )}

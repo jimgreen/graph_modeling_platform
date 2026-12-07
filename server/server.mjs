@@ -43,6 +43,7 @@ import { meaningfulDeviceParameterChineseName } from "../shared/deviceParameterC
 import { withXmlEncodingDeclaration } from "./xmlEncoding.mjs";
 import { readSymbolExportSchemes, writeSymbolExportSchemes } from "./symbolExportSchemes.mjs";
 import { buildSpaceArchiveBuffer, readSpaceArchiveName, SPACE_ARCHIVE_META_FILENAME } from "./spaceArchive.mjs";
+import { configureRuntimeLogger, getRuntimeLogger, renderRuntimeLogViewerHtml } from "./runtimeLog.mjs";
 import { PREDEFINED_E_DEVICE_TEMPLATES } from "./eFileTemplates.mjs";
 import { createDataRootGate } from "./dataRootGate.mjs";
 import { createDataRootMigration, DataRootMigrationError } from "./dataRootMigration.mjs";
@@ -134,6 +135,7 @@ let dataRoot = process.env.GRAPH_MODEL_DATA_DIR
 // 模块级路径常量已全部删除 —— 不要再新增，否则空间隔离会被绕过。
 // 必须 export：各空间测试文件从本模块解构它来拼各自的 paths。
 export let defaultPaths = spacePathsFor(dataRoot, "default");
+configureRuntimeLogger(join(dataRoot, "logs"), { module: "graph", envPrefix: "GRAPH" });
 const modelTypes = new Set(["微网", "厂站", "馈线", "台区", "其他"]);
 // 全局线路注册表按空间缓存：registry 闭包持有 queue + initialized 并绑死绝对路径，
 // 既不能每请求新建，也不能跨空间共用一个实例。键用 paths.root（default 空间即数据根）。
@@ -3222,6 +3224,79 @@ export async function createImageServer({
           return;
         }
       }
+      // 按天运行日志文件 (.log) 高密度人机界面与标准查询/保留配置接口
+      if (request.method === "GET" && (url.pathname === "/runtime-logs" || url.pathname === "/runtime-logs.html")) {
+        const html = renderRuntimeLogViewerHtml({
+          moduleTitle: "图模一体化运行日志 (.log)",
+          apiPrefix: apiPath("/v1/system/logs"),
+          backUrl: "/"
+        });
+        response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+        response.end(html);
+        return;
+      }
+      const sysLogPrefix = apiPath("/v1/system/logs");
+      if (url.pathname.startsWith(`${sysLogPrefix}/`)) {
+        const sub = url.pathname.slice(sysLogPrefix.length + 1);
+        const rlog = getRuntimeLogger();
+        const sendPlainJson = (status, data) => {
+          const body = JSON.stringify(data);
+          response.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+          response.end(body);
+        };
+        if (request.method === "GET" && sub === "files") {
+          sendPlainJson(200, rlog.listFiles({
+            dateStr: url.searchParams.get("date") || "",
+            nameFilter: url.searchParams.get("name") || ""
+          }));
+          return;
+        }
+        if (request.method === "GET" && sub === "read") {
+          sendPlainJson(200, rlog.readLogs({
+            fileName: url.searchParams.get("file") || "",
+            dateStr: url.searchParams.get("date") || "",
+            nameFilter: url.searchParams.get("name") || "",
+            level: url.searchParams.get("level") || "",
+            logType: url.searchParams.get("type") || "",
+            keyword: url.searchParams.get("keyword") || "",
+            limit: url.searchParams.get("limit") || "500",
+            order: url.searchParams.get("order") || "desc"
+          }));
+          return;
+        }
+        if (request.method === "GET" && sub === "download") {
+          const fpath = rlog.resolveFilePath(url.searchParams.get("file") || "");
+          const content = await readFile(fpath);
+          response.writeHead(200, {
+            "Content-Type": "text/plain; charset=utf-8",
+            "Content-Disposition": `attachment; filename="${basename(fpath)}"`,
+            "Cache-Control": "no-store"
+          });
+          response.end(content);
+          return;
+        }
+        if (request.method === "GET" && sub === "config") {
+          sendPlainJson(200, rlog.getConfig());
+          return;
+        }
+        if (request.method === "PUT" && sub === "config") {
+          const payload = await readJsonBody(request, 65536);
+          if (!payload || typeof payload !== "object" || !("retention_days" in payload)) {
+            sendPlainJson(400, { error: "缺少 retention_days 参数" });
+            return;
+          }
+          try {
+            sendPlainJson(200, rlog.setRetentionDays(payload.retention_days));
+          } catch (err) {
+            sendPlainJson(400, { error: err instanceof Error ? err.message : String(err) });
+          }
+          return;
+        }
+        if (request.method === "POST" && sub === "cleanup") {
+          sendPlainJson(200, rlog.cleanupExpired({ force: true }));
+          return;
+        }
+      }
       // user-manual 静态资源（public/user-manual/），支持在线阅读说明书与截图展示
       if (
         request.method === "GET" &&
@@ -3241,6 +3316,13 @@ export async function createImageServer({
     } catch (error) {
       // 自带 statusCode 的错误按它报（如退休空间的 409），其余仍是 500
       const status = Number.isInteger(error?.statusCode) ? error.statusCode : 500;
+      if (status >= 500) {
+        try {
+          getRuntimeLogger().logThrottled(`graph:http:${request.method}:${rawPath}`, "ERROR", "http", "unhandled_500", `请求处理异常 ${request.method} ${rawPath}`, { cooldownMs: 15000, error });
+        } catch {
+          // ignore
+        }
+      }
       sendError(response, status, error instanceof Error ? error.message : "后端处理失败。");
     }
     };

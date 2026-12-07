@@ -235,6 +235,12 @@ async function readState(filePath) {
       console.warn(
         `[全局线路] 读取 ${filePath} 失败（${error?.code ?? error?.name ?? "unknown"}），已按空注册表处理：${error?.message ?? error}`
       );
+      try {
+        const { getRuntimeLogger } = await import("./runtimeLog.mjs");
+        getRuntimeLogger().logThrottled(`graph:global_line:read:${filePath}`, "WARNING", "global_line", "registry_read_failed", `全局线路注册表读取失败，已按空注册表降级：${filePath}`, { cooldownMs: 60000, error });
+      } catch {
+        // ignore
+      }
     }
     return normalizeState({});
   }
@@ -253,6 +259,12 @@ async function fileExists(filePath) {
       console.warn(
         `[全局线路] 检查文件是否存在失败（${error?.code ?? error?.name ?? "unknown"}），按「不存在」处理，可能跳过旧版注册表迁移：${filePath}`
       );
+      try {
+        const { getRuntimeLogger } = await import("./runtimeLog.mjs");
+        getRuntimeLogger().logThrottled(`graph:global_line:access:${filePath}`, "WARNING", "global_line", "registry_access_failed", `全局线路文件存在性检查失败：${filePath}`, { cooldownMs: 60000, error });
+      } catch {
+        // ignore
+      }
     }
     return false;
   }

@@ -177,11 +177,23 @@ export function createV1TopologyHandlers(services = DEFAULT_SERVICES) {
             await ctx.publishModelChanged({ schemePath: target.schemePath, record: update.record });
           } catch (error) {
             console.warn(`[model-update] 拓扑修复通知失败：${error?.message ?? error}`);
+            try {
+              const { getRuntimeLogger } = await import("./runtimeLog.mjs");
+              getRuntimeLogger().log("WARNING", "topology", "repair_notify_failed", "拓扑修复变更广播通知失败", { error });
+            } catch {
+              // ignore
+            }
           }
         }
       }
       await sendV1JsonNoStore(response, responseData(target, result, { modified: mode === "repair" && modified, saved }));
     } catch (error) {
+      try {
+        const { getRuntimeLogger } = await import("./runtimeLog.mjs");
+        getRuntimeLogger().log("ERROR", "topology", "topology_op_failed", `模型拓扑操作(${mode})执行失败`, { error });
+      } catch {
+        // ignore
+      }
       sendV1Error(response, error?.code ?? "internal", errorMessage(error, "已保存模型拓扑操作失败。"));
     }
   };

@@ -209,7 +209,13 @@ export function attachRuntimeWebSocket(server, registry, spaceStore = null, { pa
       }
     });
 
-    ws.on("error", () => {
+    ws.on("error", async (error) => {
+      try {
+        const { getRuntimeLogger } = await import("./runtimeLog.mjs");
+        getRuntimeLogger().logThrottled(`graph:ws:${clientId || "anon"}`, "WARNING", "runtime_ws", "ws_error", `运行时态 WebSocket 连接异常 clientId=${clientId || "unknown"}`, { cooldownMs: 30000, error });
+      } catch {
+        // ignore
+      }
       if (conflictTimer) {
         clearTimeout(conflictTimer);
         conflictTimer = null;
