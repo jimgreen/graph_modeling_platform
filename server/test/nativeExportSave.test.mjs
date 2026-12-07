@@ -829,7 +829,7 @@ describe("native export save service", () => {
       });
 
       const selected = await service.selectFile({
-        filename: "qinling.svg",
+        filename: "devices.svg",
         extensions: [".svg", ".e", ".json"]
       });
       const result = await service.writeBundle(selected.token, [
@@ -855,7 +855,7 @@ describe("native export save service", () => {
       ).rejects.toMatchObject({ code: "invalid-token" });
 
       // 非法扩展名拦截防穿越
-      const selected2 = await service.selectFile({ filename: "qinling.svg", extensions: [".svg"] });
+      const selected2 = await service.selectFile({ filename: "devices.svg", extensions: [".svg"] });
       await expect(
         service.writeBundle(selected2.token, [{ ext: ".svg/../../evil", data: Buffer.from("x") }])
       ).rejects.toMatchObject({ code: "bad-bundle" });
