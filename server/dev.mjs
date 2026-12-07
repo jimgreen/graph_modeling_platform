@@ -1,6 +1,9 @@
 import { spawn } from "node:child_process";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createImageServer } from "./server.mjs";
-import { backendPort, frontendPort, host as configHost, projectName } from "./config.mjs";
+import { backendPort, frontendPort, host as configHost, projectName, repositoryRoot } from "./config.mjs";
+import { maybeDaemonizeServer } from "./webDaemon.mjs";
 
 export function buildViteEnv(baseEnv, selectedProjectName) {
   const env = { ...baseEnv };
@@ -27,6 +30,18 @@ export function parseHost(argv = process.argv.slice(2)) {
 const host = parseHost();
 const imagePort = backendPort;
 
+const isMainEntry = Boolean(process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url));
+if (isMainEntry) {
+  const hintHost = host === "0.0.0.0" || host === "::" || !host ? "127.0.0.1" : host;
+  await maybeDaemonizeServer({
+    serviceName: "graph-modeling-dev",
+    entryPath: fileURLToPath(import.meta.url),
+    cwd: repositoryRoot,
+    logDir: resolve(repositoryRoot, "logs"),
+    urlHint: `http://${hintHost}:${frontendPort} (API: http://${hintHost}:${imagePort})`
+  });
+}
+
 await createImageServer({ host, port: imagePort, trackInstance: true });
 // 启动横幅：监听地址与接口文档地址，开发者启动时要看 —— 保留在 stdout。
 // 「Swigger」拼写与对齐空格是既有文案，改动会破坏外部对启动输出的依赖，勿动。
@@ -38,6 +53,7 @@ const viteConfigArgs = ["--host", host, "--config", "vite.config.ts"];
 const viteArgs = process.platform === "win32" ? ["/c", "npx", "vite", ...viteConfigArgs] : ["vite", ...viteConfigArgs];
 const vite = spawn(viteCommand, viteArgs, {
   stdio: "inherit",
+  windowsHide: true,
   env: buildViteEnv({
     ...process.env,
     IMAGE_SERVER_PORT: String(imagePort),

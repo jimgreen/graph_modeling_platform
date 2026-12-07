@@ -44,6 +44,7 @@ import { withXmlEncodingDeclaration } from "./xmlEncoding.mjs";
 import { readSymbolExportSchemes, writeSymbolExportSchemes } from "./symbolExportSchemes.mjs";
 import { buildSpaceArchiveBuffer, readSpaceArchiveName, SPACE_ARCHIVE_META_FILENAME } from "./spaceArchive.mjs";
 import { configureRuntimeLogger, getRuntimeLogger, renderRuntimeLogViewerHtml } from "./runtimeLog.mjs";
+import { maybeDaemonizeServer } from "./webDaemon.mjs";
 import { PREDEFINED_E_DEVICE_TEMPLATES } from "./eFileTemplates.mjs";
 import { createDataRootGate } from "./dataRootGate.mjs";
 import { createDataRootMigration, DataRootMigrationError } from "./dataRootMigration.mjs";
@@ -3384,6 +3385,14 @@ export async function createImageServer({
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = backendPort;
+  const hintHost = host === "0.0.0.0" || host === "::" || !host ? "127.0.0.1" : host;
+  await maybeDaemonizeServer({
+    serviceName: "graph-modeling-server",
+    entryPath: fileURLToPath(import.meta.url),
+    cwd: repoRoot,
+    logDir: resolve(repoRoot, "logs"),
+    urlHint: `http://${hintHost}:${port}`
+  });
   // prod 模式：dist/ 存在则托管静态资源（同端口同源）。dev 模式由 dev.mjs 单独跑 Vite。
   const staticRoot = resolve(repoRoot, "dist");
   let staticRootArg;
