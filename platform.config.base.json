@@ -8,6 +8,6 @@
   "frontend": {
     "port": 5173,
     "prefix": "/app",
-    "mode": "frontend"
+    "mode": "backend"
   }
 }
