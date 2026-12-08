@@ -25,7 +25,8 @@ import { inferESection } from "./model-eexport.ts";
 import {
   buildSvgDeviceConnectorMarkup,
   buildSymbolTerminalAnchorMarkup,
-  buildTemplateTerminalSlotPaint
+  buildTemplateTerminalSlotPaint,
+  nodeGeometryTransform
 } from "./export/svg.ts";
 
 /** 预设过滤分类。key 会随方案落盘，改名等于破坏已存方案，勿动。 */
@@ -356,6 +357,91 @@ export function extractSymbolExportParts(sourceSvg: string): { styleRules: strin
 /** 基础样式：symbol 一律允许溢出（与画布/导出同口径），其余规则来自单模板导出。 */
 const BASE_SYMBOL_STYLE_RULE = "symbol{overflow:visible}";
 
+// ---------------------------------------------------------------------------
+// symbol 着色去写死：正文取色改由宿主（<use> / 独立 SVG 根）配置
+// ---------------------------------------------------------------------------
+//
+// 口径（用户要求）：symbol 里的颜色不写死，能随 use 上的颜色配置变化；
+// `fill="transparent"` / `fill="none"` 除外（那是「有无填充」的语义，不是颜色）；
+// 变压器族的 symbol 维持现状 —— 它的绕组/引线本就走 var(--tN, 字面色)，正文一个字节不动，
+// 改由宿主声明 --tN 槽值（use 用 CSS3 变量），宿主改槽即可整侧换色。
+//
+// 非变压器：取正文里**第一个**颜色字面量当主导色（文档序 = 图形本体的颜色；计数法会
+// 被 static-default-node 的两个白色端子圆点抢走主导权），把与之相同的 stroke/fill 属性
+// 整个删掉 —— stroke/fill 是 SVG 继承属性，删掉后自动继承宿主（<use> / 独立 SVG 根）上
+// 声明的 stroke/fill，宿主改这两个属性即整图换色。不写 currentColor：那要宿主多一层
+// color 转手，而用户要的就是「use 上用 stroke、fill 之类属性」直接生效。
+// 其余颜色保留字面值：多色图元（便签折角高亮、电+氢图元的端子引线按端子类型着色）不该
+// 被一刀切成单色，宿主的 stroke/fill 也就不再影响它们，默认外观零变化。
+//
+// 例外：box-breaker 的 rect 用 fill 表达「分/合」两种状态（它外面那层 <g> 写着 fill="none"，
+// 剥掉 rect 的 fill 会让「合」退回成「分」，两态同形）。与 fill 透明化用的是同一份豁免名单，
+// 故它的正文颜色保持写死。
+
+/** 颜色字面量（transparent / none / currentColor / var() / url() 都不匹配）。 */
+const SYMBOL_COLOR_VALUE_PATTERN = /^(?:#[0-9a-fA-F]{3,8}|rgba?\([^()]*\)|hsla?\([^()]*\))$/u;
+/** 只看着色属性：样式里的 rgba()（如 drop-shadow 阴影）不参与统计与删除。 */
+const SYMBOL_PAINT_ATTRIBUTE_PATTERN = /\b(stroke|fill)\s*=\s*"([^"]*)"/gu;
+/** 删除属性时连它前面的空白一起吃掉，避免留下连续空格。 */
+const SYMBOL_PAINT_ATTRIBUTE_STRIP_PATTERN = /\s+\b(stroke|fill)\s*=\s*"([^"]*)"/gu;
+/** 变压器端子槽：`var(--t1, #2563eb)` —— 槽名 + 字面色兜底。 */
+const SYMBOL_TERMINAL_SLOT_PATTERN = /var\((--t\d+)\s*,\s*([^)]*)\)/gu;
+
+type SymbolColorConfig = {
+  /** 处理后的 symbol 正文（变压器与 box-breaker 原样返回）。 */
+  markup: string;
+  /** 主导色；无颜色字面量时为空串。 */
+  color: string;
+  /** 变压器槽声明 `--t1:#…;--t2:#…`；非变压器为空串。 */
+  slotDeclarations: string;
+};
+
+function symbolColorConfig(markup: string, kind: string): SymbolColorConfig {
+  const slots = new Map<string, string>();
+  for (const match of markup.matchAll(SYMBOL_TERMINAL_SLOT_PATTERN)) {
+    if (!slots.has(match[1])) {
+      slots.set(match[1], match[2].trim());
+    }
+  }
+  if (slots.size > 0) {
+    return {
+      markup,
+      color: "",
+      slotDeclarations: Array.from(slots, ([slot, color]) => `${slot}:${color}`).join(";")
+    };
+  }
+  if (kind.includes("box-breaker")) {
+    return { markup, color: "", slotDeclarations: "" };
+  }
+  let dominant = "";
+  for (const match of markup.matchAll(SYMBOL_PAINT_ATTRIBUTE_PATTERN)) {
+    if (SYMBOL_COLOR_VALUE_PATTERN.test(match[2].trim())) {
+      dominant = match[2].trim();
+      break;
+    }
+  }
+  if (!dominant) {
+    return { markup, color: "", slotDeclarations: "" };
+  }
+  const dominantKey = dominant.toLowerCase();
+  const stripped = markup.replace(SYMBOL_PAINT_ATTRIBUTE_STRIP_PATTERN, (match, attribute: string, value: string) =>
+    value.trim().toLowerCase() === dominantKey ? "" : match
+  );
+  return { markup: stripped, color: dominant, slotDeclarations: "" };
+}
+
+/** 着色配置 → 宿主上的属性串（变压器给 CSS 变量声明，其余给 stroke/fill 继承源）。 */
+function symbolColorAttributes(config: SymbolColorConfig): string {
+  if (config.slotDeclarations) {
+    return ` style="${config.slotDeclarations}"`;
+  }
+  if (!config.color) {
+    return "";
+  }
+  const color = escapeSymbolXmlText(config.color);
+  return ` stroke="${color}" fill="${color}"`;
+}
+
 /**
  * 删除导出 SVG 里的非必要换行：整行空白（含只剩缩进空格的行）、行尾空白。
  *
@@ -421,7 +507,14 @@ export function terminalAttachmentMarkupForTemplate(template: DeviceTemplate): s
   );
   // terminalScope: "all" —— 图元定义本体的端子清单必须与模板端子数一一对应（引线已覆盖全部端子）
   const anchors = buildSymbolTerminalAnchorMarkup(node, { nodeNumber: false, terminalScope: "all" });
-  return leads && anchors ? `${leads}\n${anchors}` : `${leads}${anchors}`;
+  if (!leads && !anchors) {
+    return "";
+  }
+  // 与正文 glyph 同帧：正文的 <g transform=nodeGeometryTransform> 已按 scale(sx sy) 放大了图元，
+  // 引线/锚点若挂在 symbol 根上就是「图元放大、端子不放大」—— 锚点与锚点连接线错位。
+  // buildSvgDeviceConnectorMarkup 的 translate(renderPoint) scale(1/sx 1/sy) 本来就是在抵消这一层
+  // 缩放（见其注释），故这里必须补上同一层 transform，两路产物口径才与画布一致。
+  return `<g transform="${nodeGeometryTransform(node)}">${leads}${anchors}</g>`;
 }
 
 /** 把端子附着几何串插进 symbol 块正文尾部（</symbol> 之前）。为空或非 symbol 块时原样返回。 */
@@ -458,10 +551,12 @@ const USE_GRID_VIEWPORT_HEIGHT = 96;
 /**
  * 按输入顺序生成 `<use>` 网格（从左到右、从上到下，每行 6 个）。
  * 每个图元只占一格、引用它的主 symbol —— 与【已选图元】清单「一图元一项」同构。
+ * 每格带上该 symbol 的着色配置（color/stroke/fill 或变压器 --tN 槽声明），
+ * 下游改这几处即可换色，无需动 <defs> 里的定义。
  */
-function buildSymbolOverviewUses(primarySymbolIds: readonly string[]): string[] {
+function buildSymbolOverviewUses(primaries: readonly { id: string; config: SymbolColorConfig }[]): string[] {
   const uses: string[] = [];
-  primarySymbolIds.forEach((id, index) => {
+  primaries.forEach(({ id, config }, index) => {
     if (!id) {
       return;
     }
@@ -471,7 +566,7 @@ function buildSymbolOverviewUses(primarySymbolIds: readonly string[]): string[] 
     const y = row * USE_GRID_CELL_HEIGHT + (USE_GRID_CELL_HEIGHT - USE_GRID_VIEWPORT_HEIGHT) / 2;
     uses.push(
       `<use href="#${id}" x="${formatSymbolNumber(x)}" y="${formatSymbolNumber(y)}" ` +
-      `width="${USE_GRID_VIEWPORT_WIDTH}" height="${USE_GRID_VIEWPORT_HEIGHT}"/>`
+      `width="${USE_GRID_VIEWPORT_WIDTH}" height="${USE_GRID_VIEWPORT_HEIGHT}"${symbolColorAttributes(config)}/>`
     );
   });
   return uses;
@@ -493,7 +588,7 @@ export function buildSymbolExportSvg(
   const seenStyleRules = new Set<string>();
   const symbolBlocks: string[] = [];
   const seenSymbolIds = new Set<string>();
-  const primarySymbolIds: string[] = [];
+  const primaries: Array<{ id: string; config: SymbolColorConfig }> = [];
   const exportedKinds: string[] = [];
   const skippedKinds: string[] = [];
   let maxWidth = 0;
@@ -516,7 +611,7 @@ export function buildSymbolExportSvg(
     const referencedId = symbolIdFromUseTag(stateless(USE_TAG_PATTERN).exec(source)?.[0] ?? "");
     // 每个状态 symbol 都注入同一份端子附着几何（端子是图元级定义、与状态无关，与画布每状态 symbol 同构）
     const terminalMarkup = terminalAttachmentMarkupForTemplate(template);
-    const accepted: Array<{ id: string; markup: string }> = [];
+    const accepted: Array<{ id: string; markup: string; config: SymbolColorConfig }> = [];
     for (const symbol of parts.symbols) {
       const id = symbolIdFromSymbolBlock(symbol);
       if (id && seenSymbolIds.has(id)) {
@@ -531,7 +626,9 @@ export function buildSymbolExportSvg(
       }
       maxWidth = Math.max(maxWidth, normalized.width);
       maxHeight = Math.max(maxHeight, normalized.height);
-      accepted.push({ id, markup: normalized.markup });
+      // 着色配置在归一化之后算：槽与颜色字面量都在最终正文里，且注入的引线也参与统计
+      const config = symbolColorConfig(normalized.markup, kind);
+      accepted.push({ id, markup: config.markup, config });
     }
     if (accepted.length === 0) {
       skippedKinds.push(kind);
@@ -540,7 +637,7 @@ export function buildSymbolExportSvg(
     // 主 symbol：优先原始 <use> 引用的那个（默认状态），异常时退回第一个被接受的。
     const primary = accepted.find((item) => item.id && item.id === referencedId) ?? accepted[0];
     if (primary.id) {
-      primarySymbolIds.push(primary.id);
+      primaries.push({ id: primary.id, config: primary.config });
     }
     for (const rule of parts.styleRules) {
       if (!seenStyleRules.has(rule)) {
@@ -552,13 +649,13 @@ export function buildSymbolExportSvg(
     exportedKinds.push(kind);
   }
 
-  const overviewUses = buildSymbolOverviewUses(primarySymbolIds);
+  const overviewUses = buildSymbolOverviewUses(primaries);
   // 有正文网格时根 viewBox 覆盖整个网格（每行 6 个、行高 120）；纯定义集（无 use）时保持旧口径。
   const viewBoxWidth = overviewUses.length > 0
     ? USE_GRID_COLUMNS * USE_GRID_CELL_WIDTH
     : (maxWidth || 1);
   const viewBoxHeight = overviewUses.length > 0
-    ? Math.ceil(primarySymbolIds.length / USE_GRID_COLUMNS) * USE_GRID_CELL_HEIGHT
+    ? Math.ceil(primaries.length / USE_GRID_COLUMNS) * USE_GRID_CELL_HEIGHT
     : (maxHeight || 1);
   const overviewLayer = overviewUses.length > 0
     ? `\n<g id="Symbol_Overview_Layer">\n${overviewUses.join("\n")}\n</g>`
@@ -781,10 +878,13 @@ export function buildStandaloneSymbolFiles(
     usedStems.add(fileName.toLowerCase());
 
     const body = wrapBodyForViewBox(graphic.body, graphic.minX, graphic.minY);
+    // 独立文件没有 <use> 这一层，着色配置直接落在根 <svg> 上（口径与合并导出的 use 一致）：
+    // 非变压器把主导色换成 currentColor + 根上写 color/stroke/fill；变压器正文不动、根上声明 --tN。
+    const colorConfig = symbolColorConfig(body, kind);
     const title = label || kind;
-    const svg = compactSymbolExportWhitespace(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" preserveAspectRatio="xMidYMid meet" width="${formatSymbolNumber(graphic.width)}" height="${formatSymbolNumber(graphic.height)}" viewBox="0,0,${formatSymbolNumber(graphic.width)},${formatSymbolNumber(graphic.height)}">
+    const svg = compactSymbolExportWhitespace(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" preserveAspectRatio="xMidYMid meet" width="${formatSymbolNumber(graphic.width)}" height="${formatSymbolNumber(graphic.height)}" viewBox="0,0,${formatSymbolNumber(graphic.width)},${formatSymbolNumber(graphic.height)}"${symbolColorAttributes(colorConfig)}>
 <title>${escapeSymbolXmlText(title)}</title>
-${body}
+${colorConfig.markup}
 </svg>`);
     files.push({ id: isPrimary ? kind : `${kind}__${idSuffix || id}`, fileName, svg });
   }

@@ -996,10 +996,15 @@ export function createTemplateDefaultStateIconImage(__appScope: StateIconDrawing
     : null;
   const glyphMarkup = renderSvgElementMarkup(DeviceGlyph({ node, mode: "geometry", colorDisplayMode, colorPalette, themeMode, stateVisual }));
   const glyphTextMarkup = renderSvgElementMarkup(DeviceGlyph({ node, mode: "text", colorDisplayMode, colorPalette, themeMode, stateVisual }));
-  const viewBoxX = -width / 2;
-  const viewBoxY = -height / 2;
-  const viewBoxWidth = width;
-  const viewBoxHeight = height;
+  // 节点的视觉占位 = size × 默认倍率（变压器族 3）。viewBox 必须用占位而不是裸 size：
+  // 下面按 nodeGeometryTransform(node) 把字形放大 scale 倍，viewBox 仍是 104×64 时字形会以
+  // overflow="visible" 溢出画布的 180×120 内容框，前端预览就成了「放大了但框对不上」。
+  const nodeScaleX = Math.abs(Number(node.scaleX ?? node.scale ?? 1)) || 1;
+  const nodeScaleY = Math.abs(Number(node.scaleY ?? node.scale ?? 1)) || 1;
+  const viewBoxWidth = width * nodeScaleX;
+  const viewBoxHeight = height * nodeScaleY;
+  const viewBoxX = -viewBoxWidth / 2;
+  const viewBoxY = -viewBoxHeight / 2;
   const drawingWidth = 240;
   const drawingHeight = 160;
   const contentWidth = terminalCount > 0 ? drawingWidth * 3 / 4 : drawingWidth;

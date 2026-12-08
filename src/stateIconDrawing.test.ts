@@ -2295,7 +2295,11 @@ describe("default device state draft rows", () => {
     const imageSource = decodeURIComponent(String(defaultVisual.image ?? "").split(",")[1] ?? "");
 
     expect(imageSource).toContain('data-state-icon-preserve-view-box="true"');
-    expect(imageSource).toContain('viewBox="-75 -55 150 110"');
+    // viewBox 是「视觉占位」= size × 默认倍率：变压器族默认 3 倍，150×110 的模板 → 450×330。
+    // 仍是裸 size 时，内容里的 scale(3 3) 会以 overflow="visible" 撑出画布的 180×120 内容框，
+    // 前端预览就变成「图形放大了、虚线框与端子框没跟上」。
+    expect(imageSource).toContain('viewBox="-225 -165 450 330"');
+    expect(imageSource).toContain('transform="rotate(0) scale(3 3)"');
   });
 
   test("generates built-in source SVGs with the same viewport as the canvas glyph", () => {

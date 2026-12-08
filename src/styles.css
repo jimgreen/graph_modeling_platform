@@ -5103,6 +5103,12 @@ body.canvas-drawing-mode .image-picker-backdrop * {
   box-shadow: 0 24px 70px rgba(15, 23, 42, 0.28);
 }
 
+/* 导出完成弹框可能由**弹窗内部**的导出按钮触发（如【导出图元 Symbol】），必须盖在发起它的
+   弹窗之上；与 .image-picker-backdrop 同为 70 时会因 DOM 顺序被后渲染的弹窗挡住。 */
+.export-completion-backdrop {
+  z-index: 14500;
+}
+
 .export-completion-dialog {
   width: min(480px, calc(100vw - 48px));
 }

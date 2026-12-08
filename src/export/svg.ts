@@ -119,6 +119,27 @@ export const DEFAULT_CANVAS_HEIGHT = 1024;
 // 导出 SVG 没有「屏幕主题」概念：产出的是一张独立的图，默认就按浅色画布（纯白）出图。
 const DEFAULT_CANVAS_BACKGROUND = LIGHT_CANVAS_BACKGROUND;
 
+// 图元 Symbol / 独立 SVG 正文里，闭合形状的填充口径：除以下豁免外，一律显式
+// fill="transparent"，不靠父级 <g fill> 继承 —— 下游工具直接读形状属性即可判定透明。
+// 豁免：box-breaker 闭合时用 stroke 表达「导通」（用户明确豁免，见 DeviceGlyph.ts 对应分支）；
+// 母线（kind 含 bus）本就是实心色带，fill 随 stroke（renderBusGlyphRect 输出两者同色）。
+// 在 symbol 正文生成处统一后处理一次，覆盖 DeviceGlyph 各分支与静态图元，避免逐分支改。
+// 文字（<text>）的 fill 是语义色，不在本口径内。
+const SVG_CLOSED_SHAPE_TAG_NAMES = "circle|ellipse|rect|polygon|path";
+const SVG_CLOSED_SHAPE_FILL_PATTERN = new RegExp(`<(${SVG_CLOSED_SHAPE_TAG_NAMES})\\b([^>]*?)(/?)>`, "gu");
+
+function forceExplicitTransparentFill(markup: string, preserveFill: boolean): string {
+  if (preserveFill) return markup;
+  return markup.replace(SVG_CLOSED_SHAPE_FILL_PATTERN, (match, tag: string, attrs: string, slash: string) => {
+    // 闭合形状一律显式 transparent：已有 fill 原地替换，无 fill 则追加。
+    // 文字 <text> 不在本正则内，其语义色不受影响。
+    const nextAttrs = /\bfill\s*=\s*"[^"]*"/u.test(attrs)
+      ? attrs.replace(/\bfill\s*=\s*"[^"]*"/u, 'fill="transparent"')
+      : `${attrs} fill="transparent"`;
+    return `<${tag}${nextAttrs}${slash}>`;
+  });
+}
+
 // CanvasRenderOptions 原唯一定义在 appCoreCanvasUtilities.tsx（.tsx），此处本地定义同构类型（纯类型，编译期擦除），
 // 并按 Task 13 brief 新增 imageAssets 可注入字段。
 export type CanvasRenderOptions = CanvasBounds & {
@@ -1106,7 +1127,10 @@ ${rules.join("\n")}
               themeMode
             )
           : null);
-        const glyphMarkup = renderSvgElementMarkup(DeviceGlyph({ node: voltageColoredNode, mode: "geometry", colorDisplayMode, colorPalette: glyphColorPalette, themeMode, stateVisual, voltagePaint: glyphTerminalPaint }));
+        const symbolKind = String(symbolNode.kind ?? "");
+        // 母线是实心色带，fill 随 stroke；box-breaker 闭合时以 stroke 表导通——两者都不透明化。
+        const preserveGlyphFill = symbolKind.includes("box-breaker") || symbolKind.includes("bus");
+        const glyphMarkup = forceExplicitTransparentFill(renderSvgElementMarkup(DeviceGlyph({ node: voltageColoredNode, mode: "geometry", colorDisplayMode, colorPalette: glyphColorPalette, themeMode, stateVisual, voltagePaint: glyphTerminalPaint })), preserveGlyphFill);
         const glyphTextMarkup = renderSvgElementMarkup(DeviceGlyph({ node: voltageColoredNode, mode: "text", colorDisplayMode, colorPalette: glyphColorPalette, themeMode, stateVisual, voltagePaint: glyphTerminalPaint }));
         // terminalGeometryVisible=false：端子几何由调用方注入，正文不得重复输出（引线按端子类型着色）
         const connectorMarkup = terminalGeometryVisible
@@ -1161,7 +1185,13 @@ ${rules.join("\n")}
       const symbolIdByStateKey = new Map<string, string>();
       for (const stateInput of stateSymbolInputs) {
         const symbolBaseId = exportSvgSafeId(`symbol_${exportNodeType(node)}_${node.kind}_${stateInput.stateKey}`, "device_symbol");
-        const viewBox = `${formatSvgNumber(-node.size.width / 2)} ${formatSvgNumber(-node.size.height / 2)} ${formatSvgNumber(node.size.width)} ${formatSvgNumber(node.size.height)}`;
+        const symbolScaleX = getNodeScaleX(stateInput.node);
+        const symbolScaleY = getNodeScaleY(stateInput.node);
+        // viewBox 随倍率放大：正文已挂在 <g transform=scale(sx sy)> 里，框若还是 1 倍尺寸，
+        // 放大后的图元（含端子/锚点）只能靠 overflow 出水，任何按视口裁剪的下游都会把它切掉。
+        const viewBoxWidth = node.size.width * symbolScaleX;
+        const viewBoxHeight = node.size.height * symbolScaleY;
+        const viewBox = `${formatSvgNumber(-viewBoxWidth / 2)} ${formatSvgNumber(-viewBoxHeight / 2)} ${formatSvgNumber(viewBoxWidth)} ${formatSvgNumber(viewBoxHeight)}`;
         const visualInputToken = cacheableStandardSymbolVisualToken(stateInput.node, stateInput.visual);
         const visualInputKey = visualInputToken ? `${symbolBaseId}\n${viewBox}\n${visualInputToken}` : "";
         let symbolId = visualInputKey ? symbolIdByVisualInput.get(visualInputKey) : undefined;
@@ -1199,9 +1229,15 @@ ${rules.join("\n")}
           customBackground: canvasSize.customBackground
         }));
       }
-      const useX = formatSvgNumber(node.position.x - node.size.width / 2);
-      const useY = formatSvgNumber(node.position.y - node.size.height / 2);
-      nodeLayerMarkup.get(typeLayerId)?.push(`<g transform="translate(${useX},${useY})"><use id="${escapeXml(useId)}"${nodeClassAttribute} layer-id="${escapeXml(layerId)}"${deviceMetadataAttributes ? ` ${deviceMetadataAttributes}` : ""}${topologyNodeAttributes}${voltageAttributes} href="#${escapeXml(symbolId)}" xlink:href="#${escapeXml(symbolId)}" width="${formatSvgNumber(node.size.width)}" height="${formatSvgNumber(node.size.height)}"${exportButtonAttributes}${svgDisplayAttribute(layerVisible(layerId), nodeSlotStyle)}/></g>`);
+      const useScaleX = getNodeScaleX(node);
+      const useScaleY = getNodeScaleY(node);
+      // 视口与 viewBox 同口径（= 基准尺寸 × 倍率），并以节点位置为中心摆：图元在画布上就是绕中心放大的，
+      // 这里若不放大视口，放大后的图元会被 1 倍视口裁掉。
+      const useWidth = node.size.width * useScaleX;
+      const useHeight = node.size.height * useScaleY;
+      const useX = formatSvgNumber(node.position.x - useWidth / 2);
+      const useY = formatSvgNumber(node.position.y - useHeight / 2);
+      nodeLayerMarkup.get(typeLayerId)?.push(`<g transform="translate(${useX},${useY})"><use id="${escapeXml(useId)}"${nodeClassAttribute} layer-id="${escapeXml(layerId)}"${deviceMetadataAttributes ? ` ${deviceMetadataAttributes}` : ""}${topologyNodeAttributes}${voltageAttributes} href="#${escapeXml(symbolId)}" xlink:href="#${escapeXml(symbolId)}" width="${formatSvgNumber(useWidth)}" height="${formatSvgNumber(useHeight)}"${exportButtonAttributes}${svgDisplayAttribute(layerVisible(layerId), nodeSlotStyle)}/></g>`);
   });
   const measurementConfig = canvasSize.measurementConfig ?? DEFAULT_MEASUREMENT_CONFIG;
   const measurements = canvasSize.measurements ?? EMPTY_PROJECT_MEASUREMENTS;

@@ -15,7 +15,10 @@ export function hashSvg(text: string): string {
 // 基线里 bus-glyph 的 fill="#eef2ff" 与 electric-load-glyph 的 fill="#ffffff" 都变成 "transparent"，
 // 逐字节 diff 只有这两处，其余不变。
 // 2026-11-19：母线两侧端点改为半厚度圆角弧形端帽（bus-glyph 增加 rx）。
-export const SVG_BASELINE_HASH = "62d7c1a3717b04b22cf4036372dc8571dcccadeec83ee6cad6329325ab737736";
+// 2026-12-08：导出 Symbol 闭合形状显式 fill="transparent"（box-breaker 与母线除外）：
+// 母线 fill 随 stroke 保持实心色带不变；breaker 的两条 path 与 electric-load 的三角形
+// path 补上显式 fill="transparent"，逐字节 diff 只这几处。
+export const SVG_BASELINE_HASH = "13a356ae7bb20ec7225e62b2d5df697e5dc7edd819bce401a103b5896ca84ea4";
 
 describe("SVG 导出基线", () => {
   test("输出哈希与基线一致", () => {

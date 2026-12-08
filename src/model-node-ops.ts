@@ -54,8 +54,16 @@ function defaultNodeScaleForKind(kind: DeviceKind): number {
     : DEFAULT_NODE_SCALE;
 }
 
+/** 模板参数里显式设定的默认倍率优先，缺省/非法时回落到 kind 内置默认（变压器 3）。 */
+function templateDefaultNodeScale(value: unknown, fallback: number): number {
+  const scale = Number(value);
+  return Number.isFinite(scale) && scale !== 0 ? scale : fallback;
+}
+
 export function createNodeFromTemplate(template: DeviceTemplate, position: Point): ModelNode {
   const defaultScale = defaultNodeScaleForKind(template.kind);
+  const defaultScaleX = templateDefaultNodeScale(template.params?.scaleX, defaultScale);
+  const defaultScaleY = templateDefaultNodeScale(template.params?.scaleY, defaultScale);
   const node: ModelNode = {
     id: makeId(template.kind),
     kind: template.kind,
@@ -68,8 +76,8 @@ export function createNodeFromTemplate(template: DeviceTemplate, position: Point
     size: normalizeDefaultDeviceSize(template.kind, template.size),
     rotation: template.rotation ?? 0,
     scale: defaultScale,
-    scaleX: defaultScale,
-    scaleY: defaultScale,
+    scaleX: defaultScaleX,
+    scaleY: defaultScaleY,
     terminals: createTemplateTerminals(template),
     params: buildDefaultParams(template)
   };

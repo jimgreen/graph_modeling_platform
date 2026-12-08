@@ -448,6 +448,53 @@ describe("端子附着几何（引线 + 锚点）", () => {
   });
 });
 
+describe("闭合形状显式透明填充（除 box-breaker 与母线外）", () => {
+  const libraryTemplate = (kind: string) => {
+    const template = DEVICE_LIBRARY.find((item) => item.kind === kind);
+    expect(template, `${kind} 应存在于内置图元库`).toBeTruthy();
+    return template!;
+  };
+  const closedShapes = (markup: string) =>
+    Array.from(markup.matchAll(/<(?:circle|ellipse|rect|polygon|path)\b[^>]*>/gu), (match) => match[0]);
+
+  test("三绕组/双绕组/普通 breaker/负荷：每个闭合形状都带 fill=transparent，不依赖父级 g", () => {
+    for (const kind of [
+      "ac-three-winding-transformer", "ac-transformer", "ac-breaker", "ac-load",
+      "ac-district-load", "hydrogen-load", "acac-converter", "static-arrow-connector"
+    ]) {
+      const shapes = closedShapes(buildDeviceTemplateIconSvg(libraryTemplate(kind)));
+      expect(shapes.length, `${kind} 应有闭合形状`).toBeGreaterThan(0);
+      for (const shape of shapes) {
+        expect(shape, `${kind} 的闭合形状应显式 transparent: ${shape}`).toMatch(/\bfill="transparent"/u);
+      }
+    }
+  });
+
+  test("box-breaker（含 vertical）闭合时保留 stroke 填充，断开时保留 none", () => {
+    const body = buildDeviceTemplateIconSvg(libraryTemplate("ac-box-breaker"));
+    expect(body).toMatch(/<rect\b[^>]*\bfill="#[0-9a-f]{6}"/iu);
+    const vertical = buildDeviceTemplateIconSvg(libraryTemplate("ac-box-breaker-vertical"));
+    expect(vertical).toMatch(/<rect\b[^>]*\bfill="(?:none|#[0-9a-f]{6})"/iu);
+  });
+
+  test("母线保留实心色带：bus-glyph 的 fill 随 stroke，不被透明化", () => {
+    for (const kind of ["ac-bus", "dc-bus", "hydrogen-bus", "heat-bus"]) {
+      const rect = buildDeviceTemplateIconSvg(libraryTemplate(kind)).match(/<rect\b[^>]*class="bus-glyph"[^>]*>/u)?.[0];
+      expect(rect, `${kind} 应有 bus-glyph 矩形`).toBeTruthy();
+      const fill = rect!.match(/\bfill="([^"]*)"/u)?.[1];
+      const stroke = rect!.match(/\bstroke="([^"]*)"/u)?.[1];
+      expect(fill, `${kind} 的 fill 应存在`).toBeTruthy();
+      expect(fill, `${kind} 的 fill 不应被透明化`).not.toBe("transparent");
+      expect(fill, `${kind} 的 fill 应随 stroke`).toBe(stroke);
+    }
+  });
+
+  test("文字 fill 是语义色，不被形状透明化波及", () => {
+    const body = buildDeviceTemplateIconSvg(libraryTemplate("hydrogen-load"));
+    expect(body).toMatch(/<text\b[^>]*\bfill="#7c3aed"/u);
+  });
+});
+
 describe("绕组端子槽（每个绕组单独着色）", () => {
   // 图元本体导出的槽是**带字面色兜底**的 `var(--tN, <字面色>)`；画布电压模式是裸 `var(--tN)`。
   // 兜底保证：宿主（下游 <use>）不声明 --tN 时，渲染结果与改前逐字节一致。
@@ -509,12 +556,33 @@ describe("绕组端子槽（每个绕组单独着色）", () => {
     expect(svg).toContain('terminal-id="t3" terminal-index="3"');
   });
 
-  test("合并导出：symbol 定义里保留绕组槽，正文 use 网格不声明槽（回落字面色）", () => {
+  test("注入的引线与锚点随图元整体缩放（与 glyph 同一层 transform，否则端子错位）", () => {
+    const symbolOf = (svg: string) => /<symbol\b[\s\S]*?<\/symbol>/u.exec(svg)?.[0] ?? "";
+    const symbol = symbolOf(buildSymbolExportSvg([libraryTemplate("ac-three-winding-transformer")], buildDeviceTemplateIconSvg).svg);
+    // 三绕组变压器 kind 默认 3 倍：端子附着几何必须挂在 scale(3 3) 那层里，而非 symbol 根上
+    expect(symbol).toContain('scale(3 3)"><g transform="translate(');
+    const scaledTerminalsAt = symbol.indexOf('scale(3 3)"><g transform="translate(');
+    const anchorAt = symbol.indexOf('class="terminal terminal-anchor"');
+    expect(scaledTerminalsAt).toBeGreaterThan(-1);
+    expect(anchorAt).toBeGreaterThan(scaledTerminalsAt);
+    // 3 倍图元：viewBox 随倍率放大，否则内容被 1 倍框裁掉（150×110 → 450×330）
+    expect(symbol).toContain('viewBox="0,0,450,330"');
+    // 独立 SVG 同口径
+    const standalone = buildStandaloneSymbolExport([libraryTemplate("ac-three-winding-transformer")], buildDeviceTemplateIconSvg);
+    expect(standalone.files[0].svg).toContain('viewBox="0,0,450,330"');
+    // 对照组：1 倍图元 viewBox 不变
+    const loadSymbol = symbolOf(buildSymbolExportSvg([libraryTemplate("ac-load")], buildDeviceTemplateIconSvg).svg);
+    expect(loadSymbol).toContain('scale(1 1)"><g transform="translate(');
+  });
+
+  test("合并导出：symbol 定义里保留绕组槽，正文 use 声明同一套槽值（宿主可整侧改色）", () => {
     const result = buildSymbolExportSvg([libraryTemplate("ac-three-winding-transformer")], buildDeviceTemplateIconSvg);
     const symbolSection = result.svg.slice(result.svg.indexOf("<defs"), result.svg.indexOf("</defs>"));
     expect(circleSlots(symbolSection).map((item) => item.slot)).toEqual(["--t1", "--t2", "--t3"]);
     const overview = result.svg.slice(result.svg.indexOf('<g id="Symbol_Overview_Layer">'));
-    expect(overview).not.toContain("--t1:");
+    // 变压器走 CSS3 变量槽：use 上声明 --tN，值就是正文里的字面色兜底 → 默认外观零变化
+    expect(overview).toContain('style="--t1:#2563eb;--t2:#2563eb;--t3:#2563eb"');
+    expect(overview).not.toContain('color="');
   });
 
   test("单电端子的变压器族拿不到槽（能力依赖端子数据，非导出缺陷）", () => {
@@ -522,6 +590,80 @@ describe("绕组端子槽（每个绕组单独着色）", () => {
     const body = buildDeviceTemplateIconSvg(libraryTemplate("ac-terminal-transformer-load"));
     expect(body).not.toContain("var(--t");
     expect(body).toContain('data-export-source-terminal-count="1"');
+  });
+});
+
+describe("symbol 着色不写死（随宿主配置变化）", () => {
+  const libraryTemplate = (kind: string) => {
+    const template = DEVICE_LIBRARY.find((item) => item.kind === kind);
+    expect(template, `${kind} 应存在于内置图元库`).toBeTruthy();
+    return template!;
+  };
+  const symbolOf = (svg: string) => /<symbol\b[\s\S]*?<\/symbol>/u.exec(svg)?.[0] ?? "";
+  const useOf = (svg: string) =>
+    /<use\b[^>]*Symbol_Overview_Layer|<use\b[^>]*\/>/u.exec(svg.slice(svg.indexOf('<g id="Symbol_Overview_Layer">')))?.[0] ?? "";
+
+  test("非变压器：正文删掉主导色的 stroke/fill，use 上给出同值的 stroke/fill 供继承", () => {
+    const result = buildSymbolExportSvg([libraryTemplate("ac-load")], buildDeviceTemplateIconSvg);
+    const symbol = symbolOf(result.svg);
+    // 删属性而非改值：正文里既没有 #2563eb，也没有 currentColor 中转
+    expect(symbol).not.toContain("#2563eb");
+    expect(symbol).not.toContain("currentColor");
+    const use = useOf(result.svg);
+    expect(use).toContain('stroke="#2563eb"');
+    expect(use).toContain('fill="#2563eb"');
+  });
+
+  test("fill=transparent / none 不参与换色（那是有无填充的语义，不是颜色）", () => {
+    const symbol = symbolOf(buildSymbolExportSvg([libraryTemplate("ac-load")], buildDeviceTemplateIconSvg).svg);
+    expect(symbol).toContain('fill="transparent"');
+    const breaker = symbolOf(buildSymbolExportSvg([libraryTemplate("ac-box-breaker")], buildDeviceTemplateIconSvg).svg);
+    expect(breaker).toContain('fill="none"');
+  });
+
+  test("多色图元的次要色保留字面值（换色只动主导色，默认外观零变化）", () => {
+    const symbol = symbolOf(buildSymbolExportSvg([libraryTemplate("static-note")], buildDeviceTemplateIconSvg).svg);
+    // 主导色 = 文档序第一个颜色（便签主轮廓 #ca8a04）→ 整个属性被删掉
+    expect(symbol).not.toContain("#ca8a04");
+    // 折角高亮与文字色保持原样，不被切成单色
+    expect(symbol).toContain('stroke="#facc15"');
+    expect(symbol).toContain('fill="#111827"');
+  });
+
+  test("box-breaker 维持字面色：它的 fill 是「分/合」状态语义，剥掉会让两态同形", () => {
+    const result = buildSymbolExportSvg([libraryTemplate("ac-box-breaker")], buildDeviceTemplateIconSvg);
+    // 「分」态矩形 fill=none、「合」态矩形 fill=色 —— 两态各自还保留着这个区别
+    expect(symbolOf(result.svg)).toContain('fill="none"');
+    expect(result.svg).toContain('fill="#2563eb"');
+    expect(result.svg).toContain('stroke="#2563eb"');
+    // 正文没去写死，use 上就不该再挂着色属性（否则下游误以为改了 use 就能换色）
+    expect(useOf(result.svg)).not.toContain('stroke="#');
+  });
+
+  test("变压器族维持现状：正文零改动，use 用 CSS3 变量槽取色", () => {
+    const kinds = ["ac-transformer", "ac-three-winding-transformer"];
+    for (const kind of kinds) {
+      const result = buildSymbolExportSvg([libraryTemplate(kind)], buildDeviceTemplateIconSvg);
+      const symbol = symbolOf(result.svg);
+      expect(symbol, `${kind} 正文不应被改写`).toContain("var(--t1, #2563eb)");
+      expect(symbol).not.toContain("currentColor");
+      const use = useOf(result.svg);
+      expect(use, `${kind} 应声明槽`).toContain("--t1:#2563eb");
+      expect(use).not.toContain('stroke="#');
+    }
+  });
+
+  test("独立导出同一口径落在根 svg（单文件没有 use 这一层）", () => {
+    const load = buildStandaloneSymbolExport([libraryTemplate("ac-load")], buildDeviceTemplateIconSvg).files[0].svg;
+    expect(load.split("\n")[0]).toContain('stroke="#2563eb"');
+    // 正文里的主导色属性已被删，取色只剩根 svg 这一处
+    expect(load.split("\n").slice(1).join("\n")).not.toContain("#2563eb");
+    const transformer = buildStandaloneSymbolExport(
+      [libraryTemplate("ac-three-winding-transformer")],
+      buildDeviceTemplateIconSvg
+    ).files[0].svg;
+    expect(transformer.split("\n")[0]).toContain("--t1:#2563eb");
+    expect(transformer).not.toContain("currentColor");
   });
 });
 

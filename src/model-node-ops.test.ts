@@ -503,6 +503,32 @@ test("uses a default 3x horizontal and vertical scale for two- and three-winding
   expect(ordinary.scaleY).toBe(1);
 });
 
+test("模板参数里的默认 scaleX/scaleY 生效，缺省或非法时回落到 kind 内置默认", () => {
+  const template = DEVICE_LIBRARY.find((item) => item.kind === "ac-load")!;
+  const scaled = createNodeFromTemplate(
+    { ...template, params: { ...template.params, scaleX: "2", scaleY: "0.5" } },
+    { x: 0, y: 0 }
+  );
+  expect(scaled.scaleX).toBe(2);
+  expect(scaled.scaleY).toBe(0.5);
+
+  const broken = createNodeFromTemplate(
+    { ...template, params: { ...template.params, scaleX: "abc" } },
+    { x: 0, y: 0 }
+  );
+  expect(broken.scaleX).toBe(1);
+  expect(broken.scaleY).toBe(1);
+
+  // 变压器：只显式写了横轴时，纵轴仍用内置 3 倍
+  const transformer = DEVICE_LIBRARY.find((item) => item.kind === "ac-transformer")!;
+  const mixed = createNodeFromTemplate(
+    { ...transformer, params: { ...transformer.params, scaleX: "2" } },
+    { x: 0, y: 0 }
+  );
+  expect(mixed.scaleX).toBe(2);
+  expect(mixed.scaleY).toBe(3);
+});
+
 test("scales terminal stubs from the visible device boundary toward terminals", () => {
   const converter = createDefaultNode("dcdc-converter", { x: 100, y: 100 });
   const line = createDefaultNode("ac-line", { x: 100, y: 100 });
@@ -1375,4 +1401,13 @@ test("静态绘制的几何常量与交互式种类集合已钉桩", () => {
   expect(STATIC_DRAWING_PADDING).toBe(8);
   expect(STATIC_DRAWING_MIN_SIZE).toBe(24);
 });
+});
+
+test("三绕组变压器引出线伸出锚定边界时，端子点落在引出线末端", () => {
+  const node = createDefaultNode("ac-three-winding-transformer", { x: 0, y: 0 });
+  const glyphScale = Math.max(1, Math.max(node.size.width, node.size.height) / 100);
+  const leadTip = (-8 + Math.sqrt(3) * 13 + 15 + 10) * glyphScale;
+  expect(terminalRenderLocalPoint(node.terminals[2], node.size, 1, 1, node.kind).y).toBeCloseTo(leadTip, 6);
+  // 水平端仍在锚定边界外一档，不受该规则影响
+  expect(terminalRenderLocalPoint(node.terminals[0], node.size, 1, 1, node.kind).x).toBeCloseTo(-node.size.width / 2 - 4, 6);
 });

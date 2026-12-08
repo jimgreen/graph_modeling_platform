@@ -1960,6 +1960,17 @@ export function terminalRenderLocalPoint(
   const outwardOffset = terminalOutwardOffsetLength(terminal, nodeKind);
   const safeScaleX = Math.abs(scaleX || 1);
   const safeScaleY = Math.abs(scaleY || 1);
+  const anchorDistance = axis === "x" ? Math.abs(terminal.anchor.x * size.width) : axis === "y" ? Math.abs(terminal.anchor.y * size.height) : 0;
+  // 三绕组变压器字形自带的引出线伸出 0.5 锚定边界（底部引出线 10 长于顶部 8），
+  // 端子点必须落在引出线末端；否则描点停在锚定边界 + 通用外偏置处，与引出线之间留一截空隙。
+  if (nodeKind && axis && isThreeWindingTransformerKind(nodeKind)) {
+    const leadDistance = terminalStubVisibleBoundaryDistance(terminal, size, nodeKind, axis);
+    if (leadDistance > anchorDistance) {
+      return axis === "x"
+        ? { x: Math.sign(terminal.anchor.x || 1) * leadDistance, y: 0 }
+        : { x: 0, y: Math.sign(terminal.anchor.y || 1) * leadDistance };
+    }
+  }
   return {
     x: terminal.anchor.x * size.width + (axis === "x" ? Math.sign(terminal.anchor.x || 1) * (outwardOffset / safeScaleX) : 0),
     y: terminal.anchor.y * size.height + (axis === "y" ? Math.sign(terminal.anchor.y || 1) * (outwardOffset / safeScaleY) : 0)
@@ -2001,6 +2012,21 @@ export function getTerminalPoint(node: ModelNode, terminalId?: string): Point {
     x: terminal.anchor.x * width,
     y: terminal.anchor.y * height
   };
+  // 与 terminalRenderLocalPoint 同一条规则：三绕组变压器引出线伸出锚定边界时，连线端点落在引出线末端。
+  const leadAxis = terminalOutwardAxis(terminal);
+  if (leadAxis && isThreeWindingTransformerKind(node.kind)) {
+    const leadDistance = terminalStubVisibleBoundaryDistance(terminal, node.size, node.kind, leadAxis)
+      * Math.abs(leadAxis === "x" ? getNodeScaleX(node) : getNodeScaleY(node));
+    const anchorDistance = Math.abs(leadAxis === "x" ? local.x : local.y);
+    if (leadDistance > anchorDistance) {
+      const sign = leadAxis === "x" ? Math.sign(terminal.anchor.x || 1) : Math.sign(terminal.anchor.y || 1);
+      if (leadAxis === "x") {
+        local.x = sign * leadDistance;
+      } else {
+        local.y = sign * leadDistance;
+      }
+    }
+  }
   const radians = degreesToRadians(node.rotation);
   const cos = Math.cos(radians);
   const sin = Math.sin(radians);
