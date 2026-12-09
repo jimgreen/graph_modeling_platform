@@ -5,9 +5,9 @@
  * 3. public/user-manual/电力能源系统图上建模平台-软件说明书.pdf（标准 ISO A4 纵向分页矢量排版 PDF）
  */
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { chromium } from "@playwright/test";
-import { apiPrefix, repositoryRoot } from "../server/config.mjs";
+import { repositoryRoot } from "../server/config.mjs";
 import { CHAPTERS_PART_1 } from "./manual/chaptersPart1.mjs";
 import { CHAPTERS_PART_2 } from "./manual/chaptersPart2.mjs";
 import { CHAPTERS_PART_3, CHAPTER_CONCLUSION } from "./manual/chaptersPart3.mjs";
@@ -101,7 +101,8 @@ async function buildCompressedImageMap(page, relPaths) {
 async function main() {
   mkdirSync(MANUAL_DIR, { recursive: true });
   const chaptersBeforeTutorials = [...CHAPTERS_PART_1, ...CHAPTERS_PART_2, ...CHAPTERS_PART_3];
-  const downloadPrefix = `${apiPrefix}/user-manual/download`;
+  // 下载链接指向同目录静态文件（不经后端 /webgrp/user-manual/download）
+  const manualDownloadBase = `./${basename(STANDALONE_HTML_PATH, ".html")}`;
   const today = new Date().toISOString().slice(0, 10);
   const allRelPaths = collectReferencedImages(chaptersBeforeTutorials, TUTORIALS_CHAPTER, CHAPTER_CONCLUSION);
 
@@ -112,7 +113,7 @@ async function main() {
     conclusionChapter: CHAPTER_CONCLUSION,
     resolveImgSrc: (relPath) => `./${relPath.replace(/^\.?\//, "")}`,
     standalone: false,
-    apiDownloadPrefix: downloadPrefix,
+    manualDownloadBase,
     generatedDate: today,
     totalScreenshots: allRelPaths.length
   });
@@ -139,7 +140,6 @@ async function main() {
         return compressedMap.get(clean) || `./${clean}`;
       },
       standalone: true,
-      apiDownloadPrefix: downloadPrefix,
       generatedDate: today,
       totalScreenshots: allRelPaths.length
     });

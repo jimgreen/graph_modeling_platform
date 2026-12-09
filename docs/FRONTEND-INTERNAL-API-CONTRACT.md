@@ -143,20 +143,27 @@ Content-Encoding: gzip        # 客户端声明支持且响应足够大时可能
 | `GET /webgrp/schemes` | 200 | 方案 API |
 | `GET /webgrp/schemes/project` | 200 | 模型 API |
 | `PUT /webgrp/schemes/project` | 200 | 模型 API |
-| `POST /webgrp/export/cim` | 前端模式保存后发送 | 前端生成模式发送 API |
-| `POST /webgrp/export/e` | 前端模式保存后发送 | 前端生成模式发送 API |
-| `POST /webgrp/export/svg` | 前端模式保存后发送 | 前端生成模式发送 API |
+| `POST /export/cim` | 前端模式保存后发送 | 前端生成模式发送 API（§6.9、§13.3） |
+| `POST /export/e` | 前端模式保存后发送 | 前端生成模式发送 API（§6.9、§13.3） |
+| `POST /export/svg` | 前端模式保存后发送 | 前端生成模式发送 API（§6.9、§13.3） |
 | `GET /webgrp/image-folders` | 200 | 图片 API |
 | `GET /webgrp/images?folderId=root` | 200 | 图片 API |
 | `GET /webgrp/color-config` | 200 | 配置 API |
 | `GET /webgrp/device-library` | 200 | 配置 API |
 | `PUT /webgrp/device-library` | 200 | 配置 API |
 | `GET /webgrp/measurement-config` | 200 | 配置 API |
+| `GET /webgrp/interface-customization` | 200 | 配置 API（§13.2） |
+| `PUT /webgrp/interface-customization` | 200 | 配置 API（§13.2） |
 | `GET /webgrp/global-lines` | 200 | 附加 API |
+| `PUT /webgrp/global-lines/record` | 200 | 附加 API（§13.1） |
+| `DELETE /webgrp/global-lines/record` | 200 | 附加 API（§13.1） |
+| `POST /webgrp/exports/native/*` | 可选，501 时前端降级 | 本机另存为（§13.4） |
 | `GET /app/icon-library/catalog.json` | 200 | 静态资源 |
 | `GET /app/icon-library/open-source-svg/manifest.json` | 200 | 静态资源 |
 
-部分写接口、上传接口和导入接口只会在用户执行对应操作时出现，但同样属于兼容契约范围。
+部分写接口、上传接口和导入接口只会在用户执行对应操作时出现，但同样属于兼容契约范围。本表只列**首次加载必然发生**的请求；其余章节里的端点和 §13 的补充接口同样在范围内。
+
+明确不在本规范内的端点（不要照着实现，见 §13.5）：`/webgrp/v1/*`（除 §12 提到的兼容说明）、`/webgrp/ws`、`/webgrp/mcp`、`/webgrp/ai/*`（可选，§13.6）、`/webgrp/symbol-export*`。
 
 ## 5. 空间 API
 
@@ -740,20 +747,22 @@ Content-Type: application/zip
 
 #### URL
 
-浏览器使用当前页面的 origin（协议、主机和端口），再拼接 API 前缀和格式路径：
+浏览器使用当前页面的 origin（协议、主机和端口），再拼接 `/export/<format>`：
 
 ```http
-POST ${window.location.origin}${API_PREFIX}/export/cim
-POST ${window.location.origin}${API_PREFIX}/export/e
-POST ${window.location.origin}${API_PREFIX}/export/svg
+POST ${window.location.origin}/export/cim
+POST ${window.location.origin}/export/e
+POST ${window.location.origin}/export/svg
 ```
 
-默认 `API_PREFIX=/webgrp`。例如当前前端网址是 `http://localhost:5173` 时，请求地址为：
+> 2026-12 更正：本文档早先写的是 `${origin}${API_PREFIX}/export/<format>`（即 `/webgrp/export/...`），与代码不符。实际调用在 `src/frontendExport.ts:195`，URL 由 `` `${origin}/export/${format}` `` 直拼，**不带 `/webgrp` 前缀**。接收方如需同时兼容旧部署，可把 `/export/*` 与 `/webgrp/export/*` 两条都注册。
+
+例如当前前端网址是 `http://localhost:5173` 时，请求地址为：
 
 ```http
-http://localhost:5173/webgrp/export/cim
-http://localhost:5173/webgrp/export/e
-http://localhost:5173/webgrp/export/svg
+http://localhost:5173/export/cim
+http://localhost:5173/export/e
+http://localhost:5173/export/svg
 ```
 
 请求地址不能改用后端配置的 `host` 或 `backend.port`；这样可以保证发送请求的 IP 和端口与当前前端网址一致。当前页面若使用 HTTPS，发送地址也必须保持 HTTPS。
@@ -1381,6 +1390,8 @@ PUT ${BASE_URL}/webgrp/symbol-export-schemes
 
 该接口不是空间/方案/图片/配置四类之一，但前端页面会使用，纳入兼容清单。
 
+> 本节只讲读取（`GET /webgrp/global-lines`）。改名、改参数、删除记录三条写接口在 **§13.1**，且挂接关系由保存模型的 reconcile 副作用维护，不在本节的独立端点上。
+
 ### 9.1 获取全局线路
 
 #### URL
@@ -1525,7 +1536,8 @@ Response 顶层字段：
 2. 再验证空间创建、改名、删除、导入导出；
 3. 再验证方案/模型保存、删除、ZIP 导入导出；
 4. 再验证图片上传、删除、文件夹管理和图片库导入；
-5. 最后验证配置写入后的重新读取结果与写入前端结构一致。
+5. 最后验证配置写入后的重新读取结果与写入前端结构一致；
+6. 补充接口专项（§13）：`PUT`/`DELETE /webgrp/global-lines/record`（先建模型产生挂接，再验 409）、`GET`/`PUT /webgrp/interface-customization` 往返、`POST /export/<format>` 用 curl 收一条真实产物、`/exports/native/*` 回 501 后前端能降级下载。
 
 ## 12. 实现边界
 
@@ -1533,3 +1545,103 @@ Response 顶层字段：
 - 浏览器主应用使用 `gmp_space` Cookie；非浏览器客户端建议显式传 `X-Space` 或 `?space=`。
 - 接口实现应以源码和后端路由的字段语义为准，允许响应中保留向后兼容的扩展字段。
 - 本文档是兼容性契约，不要求自有实现复刻当前 Node.js 文件布局；只要求外部可观察的 URL、Request、Response 和错误行为兼容。
+
+## 13. 补充接口（2026-12 补遗）
+
+本节补两类遗漏：**前端确实在调用、但正文没写**的端点（13.1–13.4），以及**这次改造定案不实现**的端点（13.5–13.6）。字段一律以源码可观察行为为准（`server.mjs` 路由 + `server/routes/*.mjs` + `server/ai/*.mjs`），实现方按其复刻。
+
+### 13.1 全局线路记录（必选）
+
+`PUT /webgrp/global-lines/record`
+
+- 请求体 JSON，≤ 1MB：`{ "id": string, "name"?: string, "params"?: Record<string, string> }`（`globalLineId` 是 `id` 的兼容别名）。
+- 语义：改名字与参数；`params` 中非字符串的值被丢弃；未传 `params` 时保留原参数，未传 `name` 时保留原名；`updatedAt` 由后端刷新。
+- 200 → `{ "ok": true, "record": {...} }`（record 形态见 §9）。
+- 404 → `全局线路不存在。`；409 → 名称重复（大小写与前后空白不计，`assertUniqueName`）。
+
+`DELETE /webgrp/global-lines/record`
+
+- 请求体 `{ "id": string }`。**前端实际发的是 `{ id }`**（`src/AllNetworkTopologyDialog.tsx:1044`），而 `/swigger` 示例写的是 `{ lineId }`——两个字段都要接受，其余形状一律 400。
+- 只允许删「首末两端都没有挂接端点」的记录：`references.length > 0` → 409 `全局线路“…”仍有关联端点，只能删除首末端均为空的记录。`
+- 200 → `{ "ok": true, "record": {...} }`；404 同上。
+
+> 新建与挂接**不在这两个端点**上：它们是 `PUT /webgrp/schemes/project`（§6.3）保存模型时全局线路 reconcile 的副作用。`/global-lines/attach`、`/detach`、`/sync-project` 前端没有调用点，最小实现可以不提供（返回 404）。
+
+### 13.2 界面定制配置（必选）
+
+`GET /webgrp/interface-customization`
+
+返回**裸配置对象**，不是 `{ok,data}` 信封：
+
+```json
+{
+  "schemaVersion": 1,
+  "buttons": { "<buttonId>": true },
+  "modules": { "<moduleId>": true },
+  "deviceLibrary": {
+    "categories": { "<categoryKey>": true },
+    "componentLibraries": { "<libraryKey>": true },
+    "devices": { "<deviceKey>": true },
+    "categoryOrder": ["..."],
+    "componentOrder": { "<categoryKey>": ["..."] },
+    "deviceOrder": { "<categoryKey>": ["..."] }
+  },
+  "savedAt": "2026-12-09T08:00:00.000Z"
+}
+```
+
+- 读文件失败时返回 200 + `{ "readError": { "message": "..." } }`，前端据此抛错（`src/interfaceCustomizationClient.ts:16-21`）；不要用 5xx，否则前端提示的是通用网络错误。
+- `savedAt` 可省略。`buttons` / `modules` 的键集合由前端定义（`src/interfaceCustomization.ts` 的 `buttonDefinitions` / `moduleDefinitions`，当前 60+ 项）：后端**不要硬编码清单**，也不要在读取时剔除未知键，否则前端降级版本后会丢用户配置。
+
+`PUT /webgrp/interface-customization`
+
+- 请求体同上结构，≤ 64KB（超限按 §3 的请求体过大语义报错）。
+- 200 → `{ "ok": true, ...config }`：`ok` 与配置字段同层，**没有** `data` 包裹。
+- 落盘位置：`data/interface-customization.json`（当前空间内共享，无文件时以示例文件为初值）。
+
+### 13.3 前端生成模式导出（必选）
+
+见 §6.9（URL 已于 2026-12 更正为 `${origin}/export/<format>`，**不带 `/webgrp`**）。实现方需满足：
+
+- `multipart/form-data`，字段：`model_id`、`model_name`、`scheme_path`、`format`、`sent_at`，外加 `cim_file` / `e_file` / `svg_file` 之一；
+- 文件编码：CIM/XML 与 SVG 为 UTF-8，E 为 GBK 字节；
+- 仅 2xx 视为成功，单请求超时 30 秒；发送失败不影响已完成的模型保存；
+- 接收端路径以 `/export/*` 为准，若同时要兼容旧部署可再挂 `/webgrp/export/*`。
+
+### 13.4 本机另存为（可选）
+
+`POST /webgrp/exports/native/select-file|write-text|write-bundle|open-file`（前端调用点见 `src/fileIO.ts:100-103`）
+
+- 前端只在页面 host 属于 `127.0.0.1` / `localhost` / `[::1]` 时尝试调用。
+- **返回 501 即表示「不支持」，前端会自动降级为浏览器下载**，不报错、不阻塞导出。最小实现就是这 4 条都回 501 + `{ "error": "..." }`。
+- 要真正支持则必须弹系统对话框并写盘，属于 Node/桌面能力，Python 侧不建议实现；`/swigger` 与 `routeCoverage` 也把这一组列为不文档化/不校验。
+
+### 13.5 明确不实现（2026-12 定案）
+
+| 端点 | 说明 |
+|---|---|
+| `POST /webgrp/v1/schemes/model/export?format=cim\|json\|svg\|e-file` | 第三方拉取；前端只在 `GRAPH_MODEL_FRONTEND_MODE=backend` 构建下才调。前端生成模式一律走 §13.3 |
+| `POST /webgrp/v1/schemes/model/send` | 「发送模型」按钮不可用 |
+| `GET /webgrp/v1/runtime/*`、`/webgrp/v1/control/*`、`/webgrp/v1/topology`、`/webgrp/v1/subscriptions/ws` | 依赖运行时态推送或 WS 指令下发 |
+| `/webgrp/ws` | 无 WS 实现；前端重连、RT-WS 指示灯常灰、依赖运行时态的实时同步不可用 |
+| `/webgrp/mcp` | MCP 服务，写工具本就依赖 WS |
+| `POST /webgrp/symbol-export`、`POST /webgrp/symbol-export-standalone` | 前端已改为本地生成（`fflate` 打 ZIP），不再调用 |
+| `GET /webgrp/user-manual/download` | 前端不走它，直接开静态文件 `/user-manual/...` |
+
+这些路径统一返回 404 + `{ "error": { "code": "not-found", "message": "..." } }`；**不要用 501 伪装「以后会做」**（501 只在 §13.4 有约定语义）。
+
+### 13.6 AI 助手（可选，默认关闭）
+
+| 端点 | 说明 |
+|---|---|
+| `GET /webgrp/ai/config` | 返回 `{ok:true,data:<公开配置>}`（不含密钥明文） |
+| `PUT /webgrp/ai/config` | 写配置，≤ 上限由 `MAX_AI_BODY_BYTES` 控制 |
+| `POST /webgrp/ai/test` | 测连通性，body `{apiKey?,baseUrl?,model?}`，缺省用已存配置 |
+| `GET /webgrp/ai/status?sessionId=` | 运行态 + 已存会话数 |
+| `POST /webgrp/ai/chat` | **SSE 流**（`text/event-stream`）；`message` 必填；同会话互斥 409、并发上限 429。事件名/结束标记以 `server/ai/aiRoutes.mjs:252` 起的实现为准 |
+| `POST /webgrp/ai/steer` | 给运行中的会话插话，body `{runId,sessionId,clientToken,content}` |
+| `POST /webgrp/ai/approvals` | 审批，body `{approvalId,approved,reason?}`；过期 404、越权 403 |
+| `POST /webgrp/ai/sessions/clear` | body `{sessionId,clientToken}`；越权 403 |
+
+- 全部使用 `{ok:true,data}` / `{ok:false,error:{code,message}}` 信封，并有 Origin 白名单检查（`ensureAllowedOrigin`）。
+- 无 WS 时工具集里「写画布」那批不可用，说明会明显降级：默认关闭即可，前端助手面板随之不可用，主流程不受影响。

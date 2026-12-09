@@ -529,6 +529,12 @@ function injectTerminalMarkup(symbolMarkup: string, terminalMarkup: string): str
   return `${symbolMarkup.slice(0, closeAt)}${terminalMarkup}${symbolMarkup.slice(closeAt)}`;
 }
 
+/** 摘要文案：「a、b、c 等」——提示文案与导出声明的共用品，排障时要能看到具体是哪些 kind。 */
+export function summarizeKindList(kinds: readonly string[], limit = 5): string {
+  const shown = kinds.slice(0, limit).join("、");
+  return kinds.length > limit ? `${shown} 等 ${kinds.length} 个` : shown;
+}
+
 export type SymbolExportBuildResult = {
   svg: string;
   /** 实际写入的 <symbol> 数量（含同一图元的多状态）。 */

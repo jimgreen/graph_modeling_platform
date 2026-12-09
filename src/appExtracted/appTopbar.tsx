@@ -21,7 +21,7 @@ import { currentQiankunUser, filterSpacesForCurrentUser } from "../qiankunUserSp
 import { startAppTour } from "../appTour";
 import { getExportProgressState, saveLazyBlobFile, subscribeExportProgress, type SavedExportFile } from "../fileIO";
 import { BookOpen, ChevronDown, Download, ExternalLink, FileCode2, FileText, Loader2, Menu, Moon, Palette, Pencil, Puzzle, Redo2, Send, Sparkles, Sun, Trash2, Undo2, Upload } from "lucide-react";
-import { apiPath, frontendPath } from "../config";
+import { frontendPath } from "../config";
 import { isInterfaceCustomizationVisible } from "../interfaceCustomization";
 import { useRuntimeWsIndicatorSnapshot } from "../runtimeWsIndicatorStore";
 
@@ -936,7 +936,7 @@ function AppTopbarContent({ scope }: { scope: Record<string, any> }) {
               id="topbar-user-manual-download-html"
               role="menuitem"
               className="topbar-dropdown-link"
-              href={apiPath("/user-manual/download?format=html")}
+              href={frontendPath(`/user-manual/${encodeURIComponent("电力能源系统图上建模平台-软件说明书.html")}`)}
               download="电力能源系统图上建模平台-软件说明书.html"
               aria-label="下载 HTML 版软件说明书"
             >
@@ -947,7 +947,7 @@ function AppTopbarContent({ scope }: { scope: Record<string, any> }) {
               id="topbar-user-manual-download-pdf"
               role="menuitem"
               className="topbar-dropdown-link"
-              href={apiPath("/user-manual/download?format=pdf")}
+              href={frontendPath(`/user-manual/${encodeURIComponent("电力能源系统图上建模平台-软件说明书.pdf")}`)}
               download="电力能源系统图上建模平台-软件说明书.pdf"
               aria-label="下载 PDF 版软件说明书"
             >

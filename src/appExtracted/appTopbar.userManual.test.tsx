@@ -9,8 +9,12 @@ describe("顶栏软件说明书入口与定制配置契约", () => {
     expect(topbarSource).toContain('id="topbar-user-manual-group"');
     expect(topbarSource).toContain('id="topbar-user-manual"');
     expect(topbarSource).toContain('frontendPath("/user-manual/index.html")');
-    expect(topbarSource).toContain('apiPath("/user-manual/download?format=html")');
-    expect(topbarSource).toContain('apiPath("/user-manual/download?format=pdf")');
+    // 下载改走同源静态资源（public/user-manual/ → dist/），不再经后端 /webgrp/user-manual/download
+    expect(topbarSource).not.toContain('apiPath("/user-manual/download');
+    for (const file of ["电力能源系统图上建模平台-软件说明书.html", "电力能源系统图上建模平台-软件说明书.pdf"]) {
+      expect(topbarSource).toContain(`frontendPath(\`/user-manual/\${encodeURIComponent("${file}")}\`)`);
+      expect(topbarSource).toContain(`download="${file}"`);
+    }
   });
 
   test("topbar.userManual 已注册进界面定制定义并支持 CSS 隐藏映射", () => {

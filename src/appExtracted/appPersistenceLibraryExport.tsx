@@ -15,7 +15,10 @@ import {
 } from "../componentLibraryMetadata";
 import { normalizeDeviceMeasurementDefinitions } from "../measurementDefinitionTypes";
 import { WindowCloseButton } from "../WindowCloseButton";
-import { normalizeSymbolExportSchemes, symbolExportFileName, standaloneSymbolsZipFileName, type SymbolExportScheme, type SymbolExportSchemesPayload } from "../symbolExportSvg";
+import { normalizeSymbolExportSchemes, symbolExportFileName, standaloneSymbolsZipFileName, buildStandaloneSymbolExport, buildSymbolExportSvg, STANDALONE_SCHEMA_FILE_NAME, summarizeKindList, type StandaloneSymbolExportResult, type SymbolExportBuildResult, type SymbolExportSchemaEntry, type SymbolExportScheme, type SymbolExportSchemesPayload } from "../symbolExportSvg";
+import { strToU8, zipSync } from "fflate";
+// 单模板正文的单一实现，与后端 /webgrp/symbol-export 同源（导出已本地生成，不再 POST 后端）。
+import { buildDeviceTemplateIconSvg as buildTemplateIconSvg } from "../export/device-template-icon";
 // 读取自定义元件库清单的**入参**形状：本体 CustomComponentLibraryDefinition 把
 // categoryLibraryName 声明为必填，而 SymbolExportDialog 侧的
 // CustomComponentLibraryDefinitionLike 是可选。取两者交集（只留 name 必填），
@@ -584,118 +587,100 @@ export async function saveBackendSymbolExportSchemes(payload: SymbolExportScheme
   );
 }
 
-export type BackendSymbolExportResult = {
-  svg: string;
-  symbolCount: number;
-  exportedKinds: string[];
-  skippedKinds: string[];
-  /** 后端图元库里不存在、因而未导出的 kind（与 skippedKinds 分开，排障方向不同）。 */
-  missingKinds: string[];
+export type SymbolExportDownloadResult = SymbolExportBuildResult & {
   fileName: string;
 };
 
-function backendStringList(value: unknown): string[] {
-  return Array.isArray(value) ? value.map((item) => String(item ?? "").trim()).filter(Boolean) : [];
-}
-
 /**
- * 后端合成导出 SVG（POST /symbol-export）。
+ * 合成导出 SVG（本地生成，取代原 POST /symbol-export）。
  *
- * 前端不再自行合成：单模板正文与 symbol 归一化都在服务端跑同一份实现，
- * 前端另起一套会让导出件与画布渲染分叉。前端只负责「选哪些图元」与「把返回内容落盘」。
+ * 合成逻辑就是画布渲染用的那一份 buildSymbolExportSvg + buildTemplateIconSvg，
+ * 与后端 server/symbolExport.mjs 调用的是同一批纯函数，故导出件与画布不会分叉。
  */
-export async function requestBackendSymbolExport(kinds: readonly string[]): Promise<BackendSymbolExportResult> {
-  const payload = await fetchBackendJson<Record<string, unknown>>(
-    apiPath("/symbol-export"),
-    "后端导出图元 Symbol 失败。",
-    backendJsonRequest("POST", JSON.stringify({ kinds: [...kinds] }))
-  );
-  const svg = typeof payload.svg === "string" ? payload.svg : "";
-  if (!svg.trim()) {
-    throw new Error("后端未返回 SVG 内容。");
+export function buildSymbolExportDownload(templates: readonly DeviceTemplate[]): SymbolExportDownloadResult {
+  const result = buildSymbolExportSvg(templates, buildTemplateIconSvg);
+  if (result.symbolCount === 0) {
+    throw new Error(
+      `所选图元未能生成任何 symbol${result.skippedKinds.length > 0 ? `（${summarizeKindList(result.skippedKinds)}）` : ""}，请检查图元定义后重试。`
+    );
   }
   return {
-    svg,
-    symbolCount: Math.max(0, Math.floor(Number(payload.symbolCount) || 0)),
-    exportedKinds: backendStringList(payload.exportedKinds),
-    skippedKinds: backendStringList(payload.skippedKinds),
-    missingKinds: backendStringList(payload.missingKinds),
-    fileName: String(payload.fileName ?? "").trim() || symbolExportFileName()
+    svg: result.svg,
+    symbolCount: result.symbolCount,
+    exportedKinds: result.exportedKinds,
+    skippedKinds: result.skippedKinds,
+    fileName: symbolExportFileName()
   };
 }
 
 /**
- * 后端独立导出结果：每个图元一个自包含 SVG。
+ * 独立导出结果：每个图元一个自包含 SVG（本地生成，取代原 POST /symbol-export-standalone）。
  *
- * 与合成导出不同，这里是**二进制**响应：多图元时是 zip 包、单图元时直接是 svg。
- * 计数与命中信息塞不进二进制体里，后端改用 `x-symbol-export-*` 响应头回传
- * （见 server/server.mjs 的 handleStandaloneSymbolExport）。
+ * 与合成导出不同，这里是**二进制**产物：多图元时是 zip 包、单图元时直接是 svg。
  */
-export type BackendStandaloneSymbolExportResult = {
+export type StandaloneSymbolDownloadResult = {
   /** "zip" = 多图元压缩包；"svg" = 单图元直接给 svg（不套 zip，用户拿到即图元定义） */
   kind: "zip" | "svg";
   blob: Blob;
   /** 包内 / 响应内的 SVG 文件数（多状态图元一状态一文件，故可能多于图元数） */
   fileCount: number;
-  exportedKinds: string[];
-  skippedKinds: string[];
-  missingKinds: string[];
   fileName: string;
-};
-
-/** 读响应头里的逗号分隔 kind 列表（空串 → 空数组）。kind 本身不含逗号。 */
-function headerKindList(response: Response, name: string): string[] {
-  const raw = String(response.headers.get(name) ?? "");
-  return raw.split(",").map((item) => item.trim()).filter(Boolean);
-}
-
-/** 从 content-disposition 里取回文件名；优先 RFC 5987 的 filename*（后端两端都写了 encodeURIComponent 过的值）。 */
-function fileNameFromDisposition(disposition: string, fallback: string): string {
-  const extended = /filename\*\s*=\s*UTF-8''([^;]+)/iu.exec(disposition);
-  const plain = /filename\s*=\s*"([^"]*)"/iu.exec(disposition);
-  const raw = extended?.[1] ?? plain?.[1] ?? "";
-  if (!raw) {
-    return fallback;
-  }
-  try {
-    return decodeURIComponent(raw.trim()) || fallback;
-  } catch {
-    return raw.trim() || fallback;
-  }
-}
+} & Pick<StandaloneSymbolExportResult, "exportedKinds" | "skippedKinds">;
 
 /**
- * 后端独立导出 SVG（POST /symbol-export-standalone）。
+ * 独立导出 SVG（本地生成）。
  *
- * 不复用 fetchBackendJson：那个函数无条件 `response.json()`，而这里响应体是 zip/svg
- * 二进制，解析 JSON 必然抛错。故直接 fetch + arrayBuffer，失败时仍按后端既有错误信封取消息。
+ * 单图元不套 ZIP（与后端同口径）；多图元用 fflate 打 ZIP，包内附 schema.json
+ * （E 文件表名 ↔ svg 文件 ↔ 设备类型 ↔ 中文名称，供「根据 E 文件自动成图」按表名取图）。
+ * 条目名全部由 buildStandaloneSymbolExport 生成，stem 经 safeSymbolFileStem 过滤，无路径穿越面。
  */
-export async function requestBackendStandaloneSymbolExport(
-  kinds: readonly string[]
-): Promise<BackendStandaloneSymbolExportResult> {
-  const response = await fetch(
-    apiPath("/symbol-export-standalone"),
-    backendJsonRequest("POST", JSON.stringify({ kinds: [...kinds] }))
-  );
-  if (!response.ok) {
-    throw new Error(await backendErrorMessage(response, "后端独立导出图元 SVG 失败。"));
+export function buildStandaloneSymbolDownload(templates: readonly DeviceTemplate[]): StandaloneSymbolDownloadResult {
+  const result = buildStandaloneSymbolExport(templates, buildTemplateIconSvg);
+  if (result.files.length === 0) {
+    throw new Error(
+      `所选图元未能生成任何独立 SVG${result.skippedKinds.length > 0 ? `（${summarizeKindList(result.skippedKinds)}）` : ""}，请检查图元定义后重试。`
+    );
   }
-  const contentType = String(response.headers.get("content-type") ?? "").toLowerCase();
-  const zip = contentType.includes("zip");
-  const buffer = await response.arrayBuffer();
-  const fallbackName = standaloneSymbolsZipFileName();
-  const fileName = fileNameFromDisposition(
-    String(response.headers.get("content-disposition") ?? ""),
-    zip ? fallbackName : fallbackName.replace(/\.zip$/iu, ".svg")
+  if (result.files.length === 1) {
+    const only = result.files[0];
+    return {
+      kind: "svg",
+      blob: new Blob([only.svg], { type: "image/svg+xml;charset=utf-8" }),
+      fileCount: 1,
+      exportedKinds: result.exportedKinds,
+      skippedKinds: result.skippedKinds,
+      fileName: only.fileName
+    };
+  }
+  const entries: Record<string, Uint8Array> = {};
+  const usedNames = new Set<string>();
+  // 两个 kind 归一后可能同名（safeSymbolFileStem 会把连续 - 折叠），ZIP 里同名条目会静默丢文件。
+  const uniqueEntryName = (preferred: string): string => {
+    let name = preferred;
+    for (let n = 2; usedNames.has(name); n += 1) {
+      name = preferred.replace(/\.svg$/u, `-${n}.svg`);
+    }
+    usedNames.add(name);
+    return name;
+  };
+  // schema 条目按文件名取图，重名改了后缀就必须同步改 schema（schema.symbols 与 files 一一对应）
+  const schemaSymbols: SymbolExportSchemaEntry[] = result.files.map((file, index) => {
+    const entryName = uniqueEntryName(file.fileName);
+    entries[entryName] = strToU8(file.svg);
+    return { ...result.schema.symbols[index], svg: entryName };
+  });
+  // fileCount 只统计 svg 文件 —— schema 是随包元数据，不是图元文件。
+  entries[STANDALONE_SCHEMA_FILE_NAME] = strToU8(
+    JSON.stringify({ ...result.schema, symbols: schemaSymbols }, null, 2)
   );
   return {
-    kind: zip ? "zip" : "svg",
-    blob: new Blob([buffer], { type: zip ? "application/zip" : "image/svg+xml;charset=utf-8" }),
-    fileCount: Math.max(0, Math.floor(Number(response.headers.get("x-symbol-export-file-count")) || 0)),
-    exportedKinds: headerKindList(response, "x-symbol-export-exported-kinds"),
-    skippedKinds: headerKindList(response, "x-symbol-export-skipped-kinds"),
-    missingKinds: headerKindList(response, "x-symbol-export-missing-kinds"),
-    fileName
+    kind: "zip",
+    // level 6：SVG 是文本，压缩率值得多算一点 CPU
+    blob: new Blob([zipSync(entries, { level: 6 })], { type: "application/zip" }),
+    fileCount: result.files.length,
+    exportedKinds: result.exportedKinds,
+    skippedKinds: result.skippedKinds,
+    fileName: standaloneSymbolsZipFileName()
   };
 }
 

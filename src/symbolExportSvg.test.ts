@@ -745,6 +745,24 @@ describe("schema.json（E 文件表名 ↔ svg 映射）", () => {
     expect(result.schema.symbols.map((entry) => entry.svg)).toEqual(result.files.map((file) => file.fileName));
   });
 
+  test("构建抛错的图元不进 schema：记入 skippedKinds，其余条目照出", () => {
+    const result = buildStandaloneSymbolExport(
+      [templateOf({ kind: "ac-breaker", label: "交流断路器" }), templateOf({ kind: "broken-kind" })],
+      (template) => {
+        if (template.kind === "broken-kind") {
+          throw new Error("boom");
+        }
+        return SINGLE_STATE_SYMBOL_DOC.replaceAll("ac-breaker", template.kind).replaceAll(
+          "ACBreaker",
+          template.kind.toUpperCase()
+        );
+      }
+    );
+    expect(result.exportedKinds).toEqual(["ac-breaker"]);
+    expect(result.skippedKinds).toEqual(["broken-kind"]);
+    expect(result.schema.symbols.map((entry) => entry.kind)).toEqual(["ac-breaker"]);
+  });
+
   test("无对应 E 表的图元 eTable 为空串（字段保留，消费端按空值跳过）", () => {
     const probe = templateOf({ kind: "schema-probe-kind", label: "探测图元" });
     const result = buildStandaloneSymbolExport([probe], () =>

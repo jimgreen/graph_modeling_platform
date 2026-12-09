@@ -1,11 +1,18 @@
-// 【导出图元 Symbol】作用域工厂：导出走后端 /symbol-export，方案读写走 /symbol-export-schemes。
+// 【导出图元 Symbol】作用域工厂：导出在浏览器本地生成（不再 POST 后端），方案读写仍走 /symbol-export-schemes。
 //
-// 这里刻意不 mock 具体实现模块，只桩掉 fetch —— 要验的正是「前端到底发了什么请求、
-// 拿到响应后有没有如实落盘」，mock 掉 requestBackendSymbolExport 就什么都验不到了。
+// 导出用真图元库模板跑：合成逻辑是纯函数，桩掉 fetch 反而验不到「产物里到底有没有 symbol、zip 里装了什么」。
 //
 // 成功提示走「导出完成弹框」（showStandaloneExportCompletion）而非 toast：弹框才有【查看】按钮。
 // 落盘桩因此要回调 options.onSaved，弹框才拿得到查看凭据 —— 与真实本机另存为链路同形。
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { strFromU8, unzipSync } from "fflate";
+import { DEVICE_LIBRARY, type DeviceTemplate } from "./model";
+import { buildDeviceTemplateIconSvg } from "./export/device-template-icon";
+import { buildStandaloneSymbolExport } from "./symbolExportSvg";
+import {
+  buildStandaloneSymbolDownload,
+  buildSymbolExportDownload
+} from "./appExtracted/appPersistenceLibraryExport";
 import {
   createDeleteSymbolExportScheme,
   createExportComponentSymbols,
@@ -31,46 +38,22 @@ function stubFetch(handler: (url: string, init?: RequestInit) => StubbedResponse
   return calls;
 }
 
-type StubbedBinaryResponse = {
-  status?: number;
-  /** 传了 contentType 就按二进制（zip/svg）走；没传就按 JSON 错误信封走 */
-  contentType?: string;
-  headers?: Record<string, string>;
-  bytes?: Uint8Array;
-  body?: unknown;
-};
-
-/**
- * 独立导出专用的 fetch 桩：响应体是 zip/svg 二进制，走 arrayBuffer() 与
- * x-symbol-export-* 响应头，与普通 JSON 桩（只有 json()）的形状不同。
- */
-function stubBinaryFetch(handler: (url: string, init?: RequestInit) => StubbedBinaryResponse) {
-  const calls: Array<{ url: string; init?: RequestInit }> = [];
-  vi.stubGlobal("fetch", async (url: unknown, init?: RequestInit) => {
-    calls.push({ url: String(url), init });
-    const result = handler(String(url), init);
-    const status = result.status ?? 200;
-    const headers = new Headers(result.headers ?? {});
-    if (result.contentType) {
-      headers.set("content-type", result.contentType);
-    }
-    const bytes = result.bytes ?? new Uint8Array();
-    return {
-      ok: status >= 200 && status < 300,
-      status,
-      headers,
-      arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
-      json: async () => result.body
-    };
-  });
-  return calls;
-}
-
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const templateOf = (kind: string) => ({ kind }) as never;
+/** 真图元库里的模板：导出是纯函数，用真实模板才验得到产物真的成形。 */
+function libraryTemplate(kind: string): DeviceTemplate {
+  const found = DEVICE_LIBRARY.find((item) => item.kind === kind);
+  if (!found) {
+    throw new Error(`DEVICE_LIBRARY 里没有 ${kind}`);
+  }
+  return found;
+}
+
+/** 单状态图元 → 独立导出恰好一份文件（裸 .svg 分支）；多状态图元 → 一状态一文件（zip 分支）。 */
+const SINGLE_STATE_KIND = "ac-load";
+const MULTI_STATE_KIND = "ac-breaker";
 
 /** 本机另存为成功后后端签发的查看凭据（真值只需 token/filename/path 三样）。 */
 const VIEW_FILE = { token: "view-token", filename: "x.svg", path: "C:\\exports\\x.svg" };
@@ -95,19 +78,65 @@ function savingBlobFileStub(saved: Array<Record<string, unknown>>, viewFile: unk
   };
 }
 
+describe("本地生成（导出不再经过后端）", () => {
+  test("夹具自检：ac-load 单状态一份文件，ac-breaker 多状态多份文件", () => {
+    expect(
+      buildStandaloneSymbolExport([libraryTemplate(SINGLE_STATE_KIND)], buildDeviceTemplateIconSvg).files
+    ).toHaveLength(1);
+    expect(
+      buildStandaloneSymbolExport([libraryTemplate(MULTI_STATE_KIND)], buildDeviceTemplateIconSvg).files.length
+    ).toBeGreaterThan(1);
+  });
+
+  test("合成导出：产物含 <symbol>，文件名/计数/图元清单来自同一次本地合成", () => {
+    const result = buildSymbolExportDownload([libraryTemplate(MULTI_STATE_KIND)]);
+
+    expect(result.svg).toContain("<symbol");
+    // 报出去的 symbolCount 必须与正文里实际写进去的 <symbol> 数一致
+    expect((result.svg.match(/<symbol\b/gu) ?? []).length).toBe(result.symbolCount);
+    expect(result.symbolCount).toBeGreaterThan(1);
+    expect(result.exportedKinds).toEqual([MULTI_STATE_KIND]);
+    expect(result.fileName).toMatch(/^component-symbols-\d{8}-\d{6}\.svg$/);
+  });
+
+  test("合成导出：产不出 symbol 时抛错，不返回半截文件", () => {
+    expect(() => buildSymbolExportDownload([])).toThrow(/未能生成任何 symbol/u);
+  });
+
+  test("独立导出（多份）：打成 zip，内含 schema.json，条目与文件清单一一对应", async () => {
+    const result = buildStandaloneSymbolDownload([libraryTemplate(MULTI_STATE_KIND)]);
+    expect(result.kind).toBe("zip");
+
+    const entries = unzipSync(new Uint8Array(await result.blob.arrayBuffer()));
+    const names = Object.keys(entries);
+    expect(names).toContain("schema.json");
+    const svgNames = names.filter((name) => name.endsWith(".svg"));
+    expect(svgNames).toHaveLength(result.fileCount);
+    for (const name of svgNames) {
+      expect(strFromU8(entries[name])).toMatch(/^<svg/u);
+    }
+    // schema.json = E 表名 ↔ svg 文件 ↔ kind ↔ 中文名，下游「按 E 文件表名取图」靠它
+    const schema = JSON.parse(strFromU8(entries["schema.json"])) as {
+      version: number;
+      symbols: Array<{ svg: string; kind: string; label: string; eTable: string }>;
+    };
+    expect(schema.version).toBe(1);
+    expect(new Set(schema.symbols.map((entry) => entry.svg))).toEqual(new Set(svgNames));
+    expect(schema.symbols.every((entry) => entry.kind === MULTI_STATE_KIND)).toBe(true);
+    expect(result.fileName).toMatch(/^component-symbols-\d{8}-\d{6}\.zip$/);
+  });
+
+  test("独立导出（单一图元）：直接给 svg，文件名即图元 kind", () => {
+    const result = buildStandaloneSymbolDownload([libraryTemplate(SINGLE_STATE_KIND)]);
+    expect(result.kind).toBe("svg");
+    expect(result.fileName).toBe(`${SINGLE_STATE_KIND}.svg`);
+    expect(result.fileCount).toBe(1);
+  });
+});
+
 describe("createExportComponentSymbols", () => {
-  test("把去重后的 kind 交给后端，并用后端返回的文件名与正文落盘", async () => {
-    const calls = stubFetch(() => ({
-      body: {
-        ok: true,
-        svg: '<svg><defs><symbol id="a"/></defs></svg>',
-        symbolCount: 2,
-        exportedKinds: ["ac-breaker"],
-        skippedKinds: [],
-        missingKinds: [],
-        fileName: "component-symbols-20260101-000000.svg"
-      }
-    }));
+  test("合并导出：本地生成并落盘，全程不请求后端", async () => {
+    const calls = stubFetch(() => ({ body: {} }));
     const saved: Array<Record<string, unknown>> = [];
     const messages: unknown[][] = [];
     const completions: unknown[][] = [];
@@ -119,23 +148,13 @@ describe("createExportComponentSymbols", () => {
       writeOperationLog: () => undefined
     });
 
-    const ok = await exportSymbols([
-      templateOf("ac-breaker"),
-      templateOf("ac-breaker"),
-      templateOf("ac-bus"),
-      templateOf(""),
-      null as never
-    ]);
+    const ok = await exportSymbols([libraryTemplate("ac-breaker"), null as never]);
 
     expect(ok).toBe(true);
-    expect(calls).toHaveLength(1);
-    expect(calls[0].url).toBe("/webgrp/symbol-export");
-    expect(calls[0].init?.method).toBe("POST");
-    // 同 kind 只送一次、空 kind 不送
-    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ kinds: ["ac-breaker", "ac-bus"] });
-    // 文件名与正文都取自后端，前端不另造一份
+    // 导出不再打后端：一个请求都不该发
+    expect(calls).toHaveLength(0);
     expect(saved).toHaveLength(1);
-    expect(saved[0].filename).toBe("component-symbols-20260101-000000.svg");
+    expect(saved[0].filename).toMatch(/^component-symbols-\d{8}-\d{6}\.svg$/);
     expect(String(saved[0].text)).toContain("<symbol");
     expect(saved[0].mime).toBe("image/svg+xml");
     // 走本机另存为才有磁盘路径可看
@@ -144,15 +163,12 @@ describe("createExportComponentSymbols", () => {
     expect(messages).toHaveLength(0);
     expect(completions).toHaveLength(1);
     expect(completions[0][0]).toBe("图元 Symbol 导出完成");
-    expect(String(completions[0][1])).toContain("component-symbols-20260101-000000.svg");
+    expect(String(completions[0][1])).toContain("1 个图元");
     expect(completions[0][3]).toEqual(VIEW_FILE);
   });
 
-  test("后端报错时如实上抛消息，不落盘、不本地兜底合成", async () => {
-    stubFetch(() => ({
-      status: 404,
-      body: { error: { code: "template-not-found", message: "所选图元在后端图元库中均不存在：ghost。" } }
-    }));
+  test("一个图元都没选时直接提示，不发请求、不落盘", async () => {
+    const calls = stubFetch(() => ({ body: {} }));
     const messages: unknown[][] = [];
     let savedCount = 0;
     const exportSymbols = createExportComponentSymbols({
@@ -165,74 +181,17 @@ describe("createExportComponentSymbols", () => {
       writeOperationLog: () => undefined
     });
 
-    const ok = await exportSymbols([templateOf("ghost")]);
-
-    expect(ok).toBe(false);
-    expect(savedCount).toBe(0);
-    expect(String(messages[0][0])).toContain("所选图元在后端图元库中均不存在");
-    expect(messages[0][1]).toBe("error");
-  });
-
-  test("一个图元都没选时不发请求", async () => {
-    const calls = stubFetch(() => ({ body: {} }));
-    const messages: unknown[][] = [];
-    const exportSymbols = createExportComponentSymbols({
-      setSymbolExportSchemesStatus: () => undefined,
-      showGlobalMessage: (...args: unknown[]) => messages.push(args),
-      writeOperationLog: () => undefined
-    });
-
     expect(await exportSymbols([])).toBe(false);
     expect(await exportSymbols(null)).toBe(false);
     expect(calls).toHaveLength(0);
+    expect(savedCount).toBe(0);
     expect(String(messages[0][0])).toContain("请至少选择一个");
-  });
-
-  test("后端漏导了 kind（missingKinds）时降级为 warning 并提示先保存图元库", async () => {
-    stubFetch(() => ({
-      body: {
-        ok: true,
-        svg: "<svg/>",
-        symbolCount: 1,
-        exportedKinds: ["ac-breaker"],
-        skippedKinds: [],
-        missingKinds: ["ac-ghost"],
-        fileName: "x.svg"
-      }
-    }));
-    const messages: unknown[][] = [];
-    const completions: unknown[][] = [];
-    const exportSymbols = createExportComponentSymbols({
-      saveTextFile: async () => true,
-      setSymbolExportSchemesStatus: () => undefined,
-      showGlobalMessage: (...args: unknown[]) => messages.push(args),
-      showStandaloneExportCompletion: (...args: unknown[]) => completions.push(args),
-      writeOperationLog: () => undefined
-    });
-
-    expect(await exportSymbols([templateOf("ac-breaker"), templateOf("ac-ghost")])).toBe(true);
-    expect(completions).toHaveLength(1);
-    expect(String(completions[0][1])).toContain("保存图元库");
   });
 });
 
 describe("createExportComponentSymbolsStandalone（独立图元 SVG 导出）", () => {
-  const zipDisposition =
-    'attachment; filename="component-symbols-20260101-000000.zip"; filename*=UTF-8\'\'component-symbols-20260101-000000.zip';
-
-  test("多图元：kind 去重后 POST /symbol-export-standalone，zip 二进制经 saveBlobFile 落盘", async () => {
-    const zipBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3]);
-    const calls = stubBinaryFetch(() => ({
-      contentType: "application/zip",
-      headers: {
-        "content-disposition": zipDisposition,
-        "x-symbol-export-file-count": "3",
-        "x-symbol-export-exported-kinds": "ac-breaker,ac-bus",
-        "x-symbol-export-skipped-kinds": "",
-        "x-symbol-export-missing-kinds": ""
-      },
-      bytes: zipBytes
-    }));
+  test("多图元：zip 经 saveBlobFile 落盘，提示里图元数与文件数分开报", async () => {
+    const calls = stubFetch(() => ({ body: {} }));
     const saved: Array<Record<string, unknown>> = [];
     const messages: unknown[][] = [];
     const completions: unknown[][] = [];
@@ -244,47 +203,32 @@ describe("createExportComponentSymbolsStandalone（独立图元 SVG 导出）", 
       writeOperationLog: () => undefined
     });
 
-    const ok = await exportStandalone([
-      templateOf("ac-breaker"),
-      templateOf("ac-breaker"),
-      templateOf("ac-bus"),
-      templateOf("")
-    ]);
+    const ok = await exportStandalone([libraryTemplate(MULTI_STATE_KIND), libraryTemplate(SINGLE_STATE_KIND)]);
 
     expect(ok).toBe(true);
-    expect(calls).toHaveLength(1);
-    expect(calls[0].url).toBe("/webgrp/symbol-export-standalone");
-    expect(calls[0].init?.method).toBe("POST");
-    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ kinds: ["ac-breaker", "ac-bus"] });
-    // zip 走二进制落盘，文件名取自 content-disposition（服务端给的带时间戳名）
+    expect(calls).toHaveLength(0);
     expect(saved).toHaveLength(1);
-    expect(saved[0].filename).toBe("component-symbols-20260101-000000.zip");
+    expect(saved[0].filename).toMatch(/^component-symbols-\d{8}-\d{6}\.zip$/);
     expect(saved[0].mime).toBe("application/zip");
     expect(saved[0].extensions).toEqual([".zip"]);
     expect(saved[0].blob).toBeInstanceOf(Blob);
     const blobBytes = new Uint8Array(await (saved[0].blob as Blob).arrayBuffer());
-    expect([...blobBytes.slice(0, 4)]).toEqual([0x50, 0x4b, 0x03, 0x04]);
+    expect([...blobBytes.slice(0, 2)]).toEqual([0x50, 0x4b]);
     expect(saved[0].preferNativeDialog).toBe(true);
     expect(messages).toHaveLength(0);
     expect(completions).toHaveLength(1);
     expect(completions[0][0]).toBe("独立图元 SVG 导出完成");
     expect(completions[0][3]).toEqual(VIEW_FILE);
-    // 文件数（3）可能多于图元数（2，多状态一状态一文件），提示里两个数都要有
+    // 文件数可能多于图元数（多状态一状态一文件），故两个数都报
+    const expectedFiles = buildStandaloneSymbolExport(
+      [libraryTemplate(MULTI_STATE_KIND), libraryTemplate(SINGLE_STATE_KIND)],
+      buildDeviceTemplateIconSvg
+    ).files.length;
     expect(String(completions[0][1])).toContain("2 个图元");
-    expect(String(completions[0][1])).toContain("3 个 SVG 文件");
-    expect(String(completions[0][1])).toContain("component-symbols-20260101-000000.zip");
+    expect(String(completions[0][1])).toContain(`${expectedFiles} 个 SVG 文件`);
   });
 
-  test("单图元：后端直接回 svg（不套 zip），按 image/svg+xml 落盘", async () => {
-    stubBinaryFetch(() => ({
-      contentType: "image/svg+xml; charset=utf-8",
-      headers: {
-        "content-disposition": 'attachment; filename="ac-breaker.svg"; filename*=UTF-8\'\'ac-breaker.svg',
-        "x-symbol-export-file-count": "1",
-        "x-symbol-export-exported-kinds": "ac-breaker"
-      },
-      bytes: new TextEncoder().encode("<svg><rect/></svg>")
-    }));
+  test("单图元：直接落 svg（不套 zip），按 image/svg+xml 落盘", async () => {
     const saved: Array<Record<string, unknown>> = [];
     const completions: unknown[][] = [];
     const exportStandalone = createExportComponentSymbolsStandalone({
@@ -295,49 +239,18 @@ describe("createExportComponentSymbolsStandalone（独立图元 SVG 导出）", 
       writeOperationLog: () => undefined
     });
 
-    expect(await exportStandalone([templateOf("ac-breaker")])).toBe(true);
-    expect(saved[0].filename).toBe("ac-breaker.svg");
+    expect(await exportStandalone([libraryTemplate(SINGLE_STATE_KIND)])).toBe(true);
+    expect(saved[0].filename).toBe(`${SINGLE_STATE_KIND}.svg`);
     expect(saved[0].mime).toBe("image/svg+xml");
     expect(saved[0].extensions).toEqual([".svg"]);
-    // 单文件（非 zip）也走导出完成弹框
     expect(completions).toHaveLength(1);
     expect(completions[0][0]).toBe("图元 SVG 导出完成");
     expect(String(completions[0][1])).toContain("已独立导出图元 SVG");
   });
 
-  test("content-disposition 里被 encodeURIComponent 的中文名要解回来", async () => {
-    const encoded = encodeURIComponent("图元-独立导出-20260101-000000.zip");
-    stubBinaryFetch(() => ({
-      contentType: "application/zip",
-      headers: {
-        // 只写 RFC 5987 形态，验证 filename* 优先与解码
-        "content-disposition": `attachment; filename*=UTF-8''${encoded}`,
-        "x-symbol-export-file-count": "1",
-        "x-symbol-export-exported-kinds": "ac-bus"
-      },
-      bytes: new Uint8Array([0x50, 0x4b])
-    }));
-    const saved: Array<Record<string, unknown>> = [];
-    const exportStandalone = createExportComponentSymbolsStandalone({
-      saveBlobFile: async (payload: Record<string, unknown>) => {
-        saved.push(payload);
-        return true;
-      },
-      setSymbolExportSchemesStatus: () => undefined,
-      showGlobalMessage: () => undefined,
-      writeOperationLog: () => undefined
-    });
-
-    expect(await exportStandalone([templateOf("ac-bus")])).toBe(true);
-    expect(saved[0].filename).toBe("图元-独立导出-20260101-000000.zip");
-  });
-
-  test("后端报错时如实上抛消息，不落盘", async () => {
-    stubBinaryFetch(() => ({
-      status: 404,
-      body: { error: { code: "template-not-found", message: "所选图元在后端图元库中均不存在：ghost。" } }
-    }));
+  test("空选：提示且不落盘、不弹完成框", async () => {
     const messages: unknown[][] = [];
+    const completions: unknown[][] = [];
     let savedCount = 0;
     const exportStandalone = createExportComponentSymbolsStandalone({
       saveBlobFile: async () => {
@@ -346,46 +259,16 @@ describe("createExportComponentSymbolsStandalone（独立图元 SVG 导出）", 
       },
       setSymbolExportSchemesStatus: () => undefined,
       showGlobalMessage: (...args: unknown[]) => messages.push(args),
-      writeOperationLog: () => undefined
-    });
-
-    expect(await exportStandalone([templateOf("ghost")])).toBe(false);
-    expect(savedCount).toBe(0);
-    expect(String(messages[0][0])).toContain("所选图元在后端图元库中均不存在");
-    expect(messages[0][1]).toBe("error");
-  });
-
-  test("空选不发请求；missingKinds 降级 warning", async () => {
-    const calls = stubBinaryFetch(() => ({
-      contentType: "application/zip",
-      headers: {
-        "x-symbol-export-file-count": "1",
-        "x-symbol-export-exported-kinds": "ac-breaker",
-        "x-symbol-export-missing-kinds": "ac-ghost"
-      },
-      bytes: new Uint8Array([0x50, 0x4b])
-    }));
-    const messages: unknown[][] = [];
-    const completions: unknown[][] = [];
-    const exportStandalone = createExportComponentSymbolsStandalone({
-      saveBlobFile: async () => true,
-      setSymbolExportSchemesStatus: () => undefined,
-      showGlobalMessage: (...args: unknown[]) => messages.push(args),
       showStandaloneExportCompletion: (...args: unknown[]) => completions.push(args),
       writeOperationLog: () => undefined
     });
 
     expect(await exportStandalone([])).toBe(false);
     expect(await exportStandalone(null)).toBe(false);
-    expect(calls).toHaveLength(0);
-    // 两次空选各提示一次「请至少选择一个」，空选不弹完成框
+    expect(savedCount).toBe(0);
     expect(String(messages[0][0])).toContain("请至少选择一个");
     expect(String(messages[1][0])).toContain("请至少选择一个");
     expect(completions).toHaveLength(0);
-
-    expect(await exportStandalone([templateOf("ac-breaker"), templateOf("ac-ghost")])).toBe(true);
-    expect(completions).toHaveLength(1);
-    expect(String(completions[0][1])).toContain("保存图元库");
   });
 });
 

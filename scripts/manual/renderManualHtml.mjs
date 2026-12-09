@@ -201,7 +201,7 @@ export function renderManualHtmlDocument({
   conclusionChapter,
   resolveImgSrc,
   standalone = false,
-  apiDownloadPrefix = "/webgrp/user-manual/download",
+  manualDownloadBase = "./电力能源系统图上建模平台-软件说明书",
   generatedDate = "2026-12",
   totalScreenshots = 78
 }) {
@@ -315,8 +315,9 @@ export function renderManualHtmlDocument({
     renderChapter(conclusionChapter, resolveImgSrc)
   ].join("\n");
 
-  const htmlDownloadHref = standalone ? "#download-self-html" : `${apiDownloadPrefix}?format=html`;
-  const pdfDownloadHref = standalone ? "#print-to-pdf" : `${apiDownloadPrefix}?format=pdf`;
+  // 下载走同源静态文件（与 index.html 同目录），不经后端 /webgrp/user-manual/download
+  const htmlDownloadHref = standalone ? "#download-self-html" : `${manualDownloadBase}.html`;
+  const pdfDownloadHref = standalone ? "#print-to-pdf" : `${manualDownloadBase}.pdf`;
 
   return `<!DOCTYPE html>
 <html lang="zh-CN" data-theme="minimalist-light" data-paper="a4" data-standalone="${standalone ? "true" : "false"}">

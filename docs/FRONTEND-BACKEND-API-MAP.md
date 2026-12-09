@@ -177,8 +177,8 @@
 |---|---|---|
 | 读取已保存 Symbol 方案 | `GET /webgrp/symbol-export-schemes` | `appSymbolExportFactories.tsx:199-225` |
 | 保存/删除 Symbol 方案 | `PUT /webgrp/symbol-export-schemes` | `appSymbolExportFactories.tsx:228-318`；删除也是写入删除后的完整列表 |
-| 合成 Symbol SVG 导出 | `POST /webgrp/symbol-export`，JSON `{kinds}` | `requestBackendSymbolExport()`，`appPersistenceLibraryExport.tsx:577-594`；UI 工厂 `appSymbolExportFactories.tsx:65-130` |
-| 独立 SVG/ZIP 导出 | `POST /webgrp/symbol-export-standalone`，JSON `{kinds}` | `requestBackendStandaloneSymbolExport()`，`appPersistenceLibraryExport.tsx:643-672`；UI 工厂 `appSymbolExportFactories.tsx:140-198` |
+| 合成 Symbol SVG 导出 | 前端本地生成，不请求后端 | `buildSymbolExportDownload()`（`appPersistenceLibraryExport.tsx`）；UI 工厂 `appSymbolExportFactories.tsx` |
+| 独立 SVG/ZIP 导出 | 前端本地生成，不请求后端（ZIP 用 `fflate`） | `buildStandaloneSymbolDownload()`（`appPersistenceLibraryExport.tsx`）；UI 工厂 `appSymbolExportFactories.tsx` |
 
 ## 6. 主应用：全局线路和全网拓扑
 

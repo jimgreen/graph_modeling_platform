@@ -10,7 +10,7 @@ compatibility: Requires the repository-local docs/FRONTEND-INTERNAL-API-CONTRACT
 
 Use the project API contract as the source of observable behavior. Keep frontend callers, backend routes, request encoding, response shapes, error semantics, space context, caching, and binary content types aligned so an independent implementation can replace the current server without changing the page. `check` is runtime-first: send real requests before reading source code.
 
-The contract also contains a special frontend-generation export class: the browser generates CIM/XML, E, and SVG after a successful model save and sends them as multipart POSTs to the current page origin plus `/webgrp/export/...`. These are frontend caller contracts whose receiver may be supplied by a deployment or integration service; they are not automatically local `server/` routes.
+The contract also contains a special frontend-generation export class: the browser generates CIM/XML, E, and SVG after a successful model save and sends them as multipart POSTs to **the current page origin plus `/export/<format>`** (contract §6.9, corrected 2026-12 — there is **no** `/webgrp` prefix, see `src/frontendExport.ts:195`). These are frontend caller contracts whose receiver may be supplied by a deployment or integration service; they are not automatically local `server/` routes.
 
 ## Invocation
 
@@ -29,6 +29,7 @@ Runtime options are passed to `scripts/check-api.mjs`:
 --base-url <url>       backend URL, default http://127.0.0.1:5174
 --space <id>           gmp_space value, default default
 --frontend-base <path> static frontend base, default /app
+--static-base <path>   icon-library static prefix, default /icon-library (pass /app/icon-library when --base-url is the Vite dev server)
 --timeout-ms <ms>      request timeout
 --report <path>        write the runtime JSON report
 ```
@@ -45,6 +46,23 @@ Use the contract for URL, method, query encoding, headers, body schema, response
 
 Use the repository guidance in `AGENTS.md` for scope, search, testing, data, and change rules. Keep the existing `src/config.ts` `apiPath()` boundary and current internal-vs-v1 response distinction unless the user explicitly changes the contract.
 
+## Scope supplement (2026-12 decisions)
+
+Contract §13 is the binding supplement. Read it together with the main sections — the main text predates these endpoints, so **§13 wins on any conflict** (most importantly the `/export/*` URL).
+
+| Endpoint | Class | Note |
+|---|---|---|
+| `PUT`/`DELETE /webgrp/global-lines/record` | **must implement** | Frontend sends `{id}` (contract §13.1); `{lineId}` is the swagger spelling — accept both. Delete only when `references.length === 0`, else 409 |
+| `GET`/`PUT /webgrp/interface-customization` | **must implement** | GET returns a bare config object (no envelope) or `{readError:{message}}`; PUT returns `{ok:true,...config}` |
+| `POST /export/cim\|e\|svg` | **must implement** (receiver) | `multipart/form-data`, no `/webgrp` prefix; only 2xx is success; 30 s per request |
+| `POST /webgrp/exports/native/*` (4 paths) | optional | Answer 501 = unsupported; the frontend then falls back to a browser download. 501 here is a documented meaning, not a stub |
+| `GET /webgrp/ai/*` (8 paths) | optional, default off | Envelope `{ok,data}`; `/ai/chat` is SSE; several tools need the runtime WS, so quality degrades without it |
+| `/webgrp/v1/schemes/model/export*`, `/v1/schemes/model/send`, `/v1/runtime/*`, `/v1/control/*`, `/v1/topology`, `/v1/subscriptions/ws`, `/webgrp/ws`, `/webgrp/mcp`, `/webgrp/symbol-export*`, `/webgrp/user-manual/download` | **not implemented** | Return 404 + `{error:{code:"not-found",...}}` |
+
+Respect the split when reporting: an entry may be "must implement" in the contract yet still unimplemented here — that is a finding, not a contract bug. The `/webgrp/symbol-export*` pair is still routed by **this repo's** Node server, but the browser stopped calling it (symbol export is generated locally with `fflate`), so a third-party backend that returns 404 there is conforming, not defective — do not report it as a finding.
+
+When a must-implement endpoint is missing from `scripts/check-api.mjs`, extend the probe table in the same change: read probes for new GETs, and safe invalid-payload probes (expecting 400/404/409) for new writes. Never add a probe that could mutate real data.
+
 ## Core rules
 
 1. **Separate the three facts.** A contract entry can be implemented by a backend route, called by a frontend helper, and still be nonconforming. Report route existence, frontend usage, runtime result, and contract compliance independently.
@@ -54,7 +72,7 @@ Use the repository guidance in `AGENTS.md` for scope, search, testing, data, and
 5. **Treat encoding as part of the API.** `schemePath` is JSON serialized and URL encoded once. Folder IDs, image IDs, and other path segments are URL encoded.
 6. **Runtime before source.** Run the probe script first. Only failed, skipped, timed-out, or structurally invalid requests trigger static source audit and root-cause analysis.
 7. **Keep probes safe.** Read endpoints use real data. Write endpoints use invalid or missing payloads that should be rejected before mutation; never create, rename, delete, upload, import, or overwrite data unless the user explicitly authorizes a mutation probe.
-8. **Separate frontend export callers from receiver routes.** For `POST /webgrp/export/cim`, `POST /webgrp/export/e`, and `POST /webgrp/export/svg`, verify the browser caller, current `window.location.origin`, `/webgrp` prefix, multipart fields, and file encodings separately from receiver route availability. Do not mark the frontend caller missing merely because this repository has no matching `server/` handler.
+8. **Separate frontend export callers from receiver routes.** For `POST /export/cim`, `POST /export/e`, and `POST /export/svg`, verify the browser caller, current `window.location.origin`, the `/export/<format>` path, multipart fields, and file encodings separately from receiver route availability. Do not mark the frontend caller missing merely because this repository has no matching `server/` handler, and do not invent a `/webgrp` prefix for it.
 
 ## `create` subcommand
 
@@ -182,7 +200,7 @@ For each implemented or partial entry, check:
 - binary `Content-Type`, `Content-Disposition`, and no-store behavior;
 - request-size limits and normalization/migration fields;
 - frontend response parsing and user-visible error handling.
-- frontend-generation URL uses the current page origin and `/webgrp` prefix rather than a configured backend origin;
+- frontend-generation URL uses the current page origin and the `/export/<format>` path (no `/webgrp` prefix) rather than a configured backend origin;
 - frontend-generation multipart field names: `model_id`, `model_name`, `scheme_path`, `format`, `sent_at`, plus `cim_file`, `e_file`, or `svg_file`;
 - frontend-generation file bytes and declared encodings: CIM/SVG UTF-8, E GBK;
 - save ordering, 30-second per-request timeout, 2xx-only success, and no rollback of a saved model when an export POST fails.
@@ -240,7 +258,10 @@ Order findings by impact: contract-breaking response/request behavior first, mis
 - Treating a summary model with `__summaryOnly` as a complete model.
 - Reporting an endpoint as space-safe while omitting Cookie/header/query context.
 - Treating a static `/icon-library/*` resource as a `/webgrp` API route.
-- Treating `/webgrp/export/cim`, `/webgrp/export/e`, or `/webgrp/export/svg` as missing solely because `server/` has no local handler; these are frontend-generation receiver contracts.
+- Treating `/export/cim`, `/export/e`, or `/export/svg` as missing solely because `server/` has no local handler; these are frontend-generation receiver contracts.
+- Adding a `/webgrp` prefix to the frontend-generation export URL because every other internal API has it, or trusting the older `/webgrp/export/*` wording over `src/frontendExport.ts`.
+- Reporting `POST /webgrp/symbol-export*` as a missing endpoint: the frontend now builds those files locally and no longer calls them.
+- Reporting `/webgrp/exports/native/*` returning 501 as a defect: 501 is the documented "unsupported" answer that triggers the browser-download fallback.
 - Using `BACKEND_ORIGIN` or `backend.port` for frontend-generation export URLs instead of `window.location.origin`.
 - Describing a frontend-generation POST without its multipart fields, file encoding, timeout, or save-before-send ordering.
 - Calling an API “implemented” because a route exists even though the frontend never invokes it.

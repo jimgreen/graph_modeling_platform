@@ -1,5 +1,5 @@
 // 【导出图元 Symbol】的 App 作用域工厂：
-// - 导出落盘（单模板正文复用 buildDeviceTemplateIconSvg，与右键「导出图元为 SVG」同源）
+// - 导出**本地**生成并落盘（合成 / 独立两种；纯函数就在 src/symbolExportSvg.ts，不再 POST 后端）
 // - 方案的后端读写（<空间>/settings/symbol-export-schemes.json）
 //
 // 与其它工厂同约定：入参是 __appScope（Object.assign 注册的共享作用域），返回可直接注册的闭包。
@@ -9,18 +9,19 @@ import type { SavedExportFile } from "../fileIO";
 import {
   normalizeSymbolExportSchemes,
   removeSymbolExportScheme,
+  summarizeKindList,
   symbolExportSchemeIdFromName,
   upsertSymbolExportScheme,
   type SymbolExportFilterKey,
   type SymbolExportScheme
 } from "../symbolExportSvg";
 import {
+  buildStandaloneSymbolDownload,
+  buildSymbolExportDownload,
   fetchBackendSymbolExportSchemes,
-  requestBackendStandaloneSymbolExport,
-  requestBackendSymbolExport,
   saveBackendSymbolExportSchemes,
-  type BackendStandaloneSymbolExportResult,
-  type BackendSymbolExportResult
+  type StandaloneSymbolDownloadResult,
+  type SymbolExportDownloadResult
 } from "./appPersistenceLibraryExport";
 
 type SymbolExportSchemeDraft = {
@@ -29,39 +30,33 @@ type SymbolExportSchemeDraft = {
   filterKeys: SymbolExportFilterKey[];
 };
 
-function summarizeKindList(kinds: readonly string[], limit = 5) {
-  const shown = kinds.slice(0, limit).join("、");
-  return kinds.length > limit ? `${shown} 等 ${kinds.length} 个` : shown;
+/** 已选模板 → 按 kind 去重的模板列表（保序、剔除空 kind）。顺序即产物输出顺序。 */
+function collectExportTemplates(templates: DeviceTemplate[] | null | undefined): DeviceTemplate[] {
+  const seen = new Set<string>();
+  const picked: DeviceTemplate[] = [];
+  for (const template of Array.isArray(templates) ? templates : []) {
+    const kind = String(template?.kind ?? "").trim();
+    if (!kind || seen.has(kind)) {
+      continue;
+    }
+    seen.add(kind);
+    picked.push(template);
+  }
+  return picked;
 }
 
-/** 已选模板 → 去重后的 kind 列表（保序、剔除空白）。 */
-function collectExportKinds(templates: DeviceTemplate[] | null | undefined): string[] {
-  return Array.from(new Set(
-    (Array.isArray(templates) ? templates : [])
-      .map((template) => String(template?.kind ?? "").trim())
-      .filter(Boolean)
-  ));
-}
-
-/** 两种「没导出来」的备注：定义异常（跳过）与库里没有（缺失），拼接为括号尾注；无则空串。 */
-function buildExportResultNotes(exported: { skippedKinds: string[]; missingKinds: string[] }): string {
-  const notes: string[] = [];
-  if (exported.skippedKinds.length > 0) {
-    notes.push(`跳过 ${summarizeKindList(exported.skippedKinds)}`);
-  }
-  if (exported.missingKinds.length > 0) {
-    notes.push(`后端图元库中不存在 ${summarizeKindList(exported.missingKinds)}（请先保存图元库）`);
-  }
-  return notes.length > 0 ? `（${notes.join("；")}）` : "";
+/** 定义异常未能导出的图元备注；无则空串。 */
+function buildExportResultNotes(exported: { skippedKinds: string[] }): string {
+  return exported.skippedKinds.length > 0
+    ? `（跳过 ${summarizeKindList(exported.skippedKinds)}：定义异常，未能生成图形）`
+    : "";
 }
 
 /**
  * 导出选中的图元为 SVG（只含 <style> 与 <defs><symbol>）。
  *
- * 合成走后端 POST /symbol-export：服务端跑的是与画布同源的那一份单模板正文实现，
- * 前端只负责「选哪些」与「把返回的 SVG 落盘」。
- *
- * 不做本地兜底合成 —— 兜底会让前后端产出悄悄分叉，比直接报错更难排查。
+ * 合成在浏览器本地跑 buildSymbolExportSvg —— 与画布渲染、与后端 server/symbolExport.mjs
+ * 用的是同一份纯函数，不存在「前后端产出分叉」这个问题。
  */
 export function createExportComponentSymbols(__appScope: Record<string, any>) {
   return async (templates: DeviceTemplate[] | null | undefined) => {
@@ -72,16 +67,16 @@ export function createExportComponentSymbols(__appScope: Record<string, any>) {
       showGlobalMessage = () => undefined,
       writeOperationLog = () => undefined
     } = __appScope;
-    const kinds = collectExportKinds(templates);
-    if (kinds.length === 0) {
+    const selected = collectExportTemplates(templates);
+    if (selected.length === 0) {
       showGlobalMessage("请至少选择一个要导出的图元。");
       return false;
     }
-    let result: BackendSymbolExportResult;
+    let result: SymbolExportDownloadResult;
     try {
-      result = await requestBackendSymbolExport(kinds);
+      result = buildSymbolExportDownload(selected);
     } catch (error) {
-      const message = error instanceof Error ? error.message : "后端导出图元 Symbol 失败。";
+      const message = error instanceof Error ? error.message : "导出图元 Symbol 失败。";
       setSymbolExportSchemesStatus(message);
       writeOperationLog(`导出图元 Symbol 失败：${message}`);
       showGlobalMessage(message, "error");
@@ -110,8 +105,7 @@ export function createExportComponentSymbols(__appScope: Record<string, any>) {
     if (!saved) {
       return false;
     }
-    // 两种「没导出来」要分开说：定义异常（服务端有模板但产不出 symbol）与
-    // 服务端库里根本没这个 kind（前端选了未保存的图元）——用户的下一步动作不同。
+    // 缺的 kind 只有一种来源：模板在本地但定义异常、产不出 symbol（原「服务端库里没有」那条已随本地生成下线）。
     const noteText = buildExportResultNotes(result);
     const message = `已导出 ${result.exportedKinds.length} 个图元 / ${result.symbolCount} 个 symbol：${result.fileName}${noteText}`;
     setSymbolExportSchemesStatus(message);
@@ -140,16 +134,16 @@ export function createExportComponentSymbolsStandalone(__appScope: Record<string
       showGlobalMessage = () => undefined,
       writeOperationLog = () => undefined
     } = __appScope;
-    const kinds = collectExportKinds(templates);
-    if (kinds.length === 0) {
+    const selected = collectExportTemplates(templates);
+    if (selected.length === 0) {
       showGlobalMessage("请至少选择一个要导出的图元。");
       return false;
     }
-    let result: BackendStandaloneSymbolExportResult;
+    let result: StandaloneSymbolDownloadResult;
     try {
-      result = await requestBackendStandaloneSymbolExport(kinds);
+      result = buildStandaloneSymbolDownload(selected);
     } catch (error) {
-      const message = error instanceof Error ? error.message : "后端独立导出图元 SVG 失败。";
+      const message = error instanceof Error ? error.message : "独立导出图元 SVG 失败。";
       setSymbolExportSchemesStatus(message);
       writeOperationLog(`独立导出图元 SVG 失败：${message}`);
       showGlobalMessage(message, "error");

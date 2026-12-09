@@ -18,6 +18,7 @@ function parseArgs(argv) {
     baseUrl: DEFAULT_BASE_URL,
     space: DEFAULT_SPACE,
     frontendBase: DEFAULT_FRONTEND_BASE,
+    staticBase: "/icon-library",
     timeoutMs: Number.isFinite(DEFAULT_TIMEOUT_MS) && DEFAULT_TIMEOUT_MS > 0 ? DEFAULT_TIMEOUT_MS : 8_000,
     report: "",
     help: false
@@ -33,6 +34,7 @@ function parseArgs(argv) {
     if (key === "--base-url") options.baseUrl = readValue();
     else if (key === "--space") options.space = readValue();
     else if (key === "--frontend-base") options.frontendBase = readValue();
+    else if (key === "--static-base") options.staticBase = readValue();
     else if (key === "--timeout-ms") options.timeoutMs = Number(readValue());
     else if (key === "--report") options.report = readValue();
     else throw new Error(`未知参数：${arg}`);
@@ -49,7 +51,8 @@ Usage:
 Options:
   --base-url <url>        Backend base URL (default: ${DEFAULT_BASE_URL})
   --space <id>            Space id for gmp_space (default: ${DEFAULT_SPACE})
-  --frontend-base <path>  Static frontend base (default: ${DEFAULT_FRONTEND_BASE})
+  --frontend-base <path>  Frontend base path used in generated URLs (default: ${DEFAULT_FRONTEND_BASE})
+  --static-base <path>    Icon-library static prefix (default: /icon-library; use /app/icon-library when probing the Vite dev server)
   --timeout-ms <ms>       Request timeout (default: ${DEFAULT_TIMEOUT_MS})
   --report <path>         Write JSON runtime report to this path
   --help                  Show this help
@@ -281,7 +284,7 @@ async function run(options) {
     validateJsonStatus(probe, [200], value => isObject(value) && typeof value.exists === "boolean" && isObject(value.groupDefaults) && Array.isArray(value.measurementTypes) && Array.isArray(value.deviceProfiles), "量测配置结构"));
   await doGet({ id: "symbol-export-schemes.get", method: "GET", path: "/webgrp/symbol-export-schemes", kind: "config" }, probe =>
     validateJsonStatus(probe, [200], value => isObject(value) && Array.isArray(value.schemes) && typeof value.exists === "boolean", "Symbol 方案结构"));
-  await doGet({ id: "interface-customization.get", method: "GET", path: "/webgrp/interface-customization", kind: "extra-contract-gap" }, probe =>
+  await doGet({ id: "interface-customization.get", method: "GET", path: "/webgrp/interface-customization", kind: "config" }, probe =>
     validateJsonStatus(probe, [200], value => isObject(value) && typeof value.schemaVersion === "number" && isObject(value.buttons) && isObject(value.modules), "界面定制配置结构"));
   await doGet({ id: "global-lines.list", method: "GET", path: "/webgrp/global-lines", kind: "global-line" }, probe =>
     validateJsonStatus(probe, [200], value => isObject(value) && value.ok === true && Array.isArray(value.records), "ok 和 records 字段"));
@@ -332,7 +335,7 @@ async function run(options) {
     expectedErrorProbe("schemes.scheme.save.safe", "PUT", "/webgrp/schemes/scheme", JSON.stringify({})),
     expectedErrorProbe("schemes.scheme.delete.safe", "DELETE", "/webgrp/schemes/scheme", JSON.stringify({})),
     expectedErrorProbe("schemes.import.safe", "POST", "/webgrp/schemes/import?parentPath=%5B%5D&fileName=check.zip&mode=check", ""),
-    expectedErrorProbe("image-folder.create.safe", "POST", "/webgrp/image-folders", JSON.stringify({})),
+    expectedErrorProbe("image-folder.create.safe", "POST", "/webgrp/image-folders", "{"),
     expectedErrorProbe("image-folder.rename.safe", "PUT", "/webgrp/image-folders/root", JSON.stringify({ name: "__webgrp_check__" })),
     expectedErrorProbe("image-folder.delete.safe", "DELETE", "/webgrp/image-folders/root", undefined),
     expectedErrorProbe("image.upload.safe", "POST", "/webgrp/images", JSON.stringify({})),
@@ -343,16 +346,18 @@ async function run(options) {
     expectedErrorProbe("device-library.save.safe", "PUT", "/webgrp/device-library", "{"),
     expectedErrorProbe("measurement-config.save.safe", "PUT", "/webgrp/measurement-config", "{"),
     expectedErrorProbe("symbol-export-schemes.save.safe", "PUT", "/webgrp/symbol-export-schemes", "{"),
-    expectedErrorProbe("interface-customization.save.safe", "PUT", "/webgrp/interface-customization", "{")
+    expectedErrorProbe("interface-customization.save.safe", "PUT", "/webgrp/interface-customization", "{"),
+    expectedErrorProbe("global-lines.record.update.safe", "PUT", "/webgrp/global-lines/record", JSON.stringify({ id: "__webgrp_check_missing_global_line__" })),
+    expectedErrorProbe("global-lines.record.delete.safe", "DELETE", "/webgrp/global-lines/record", JSON.stringify({ id: "__webgrp_check_missing_global_line__" }))
   ];
   for (const endpoint of safeWrites) {
     await doSafeWrite(endpoint);
   }
 
-  const staticBase = normalizeFrontendBase(options.frontendBase);
+  const staticBase = normalizeFrontendBase(options.staticBase);
   for (const path of [
-    `${staticBase}/icon-library/catalog.json`,
-    `${staticBase}/icon-library/open-source-svg/manifest.json`
+    `${staticBase}/catalog.json`,
+    `${staticBase}/open-source-svg/manifest.json`
   ]) {
     await doGet({ id: `static:${path}`, method: "GET", path, kind: "static" }, probe =>
       validateJsonStatus(probe, [200], value => isObject(value), "静态 JSON 资源对象"), { headers: { cookie: "" } });
