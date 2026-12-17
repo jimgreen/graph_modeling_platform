@@ -187,7 +187,6 @@ export function createSetOperationLogText(__appScope: GraphMeasurementScope) {
     if (!element) {
       return;
     }
-    element.title = nextLog;
     element.textContent = `日志 ${nextLog}`;
   };
 }

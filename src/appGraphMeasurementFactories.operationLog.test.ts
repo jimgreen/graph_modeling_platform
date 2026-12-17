@@ -5,7 +5,7 @@ import { describe, expect, test, vi } from "vitest";
 import { createSetOperationLogText } from "./appExtracted/appGraphMeasurementFactories";
 
 describe("createSetOperationLogText", () => {
-  test("元素已挂载时同时写 title 与 textContent", () => {
+  test("元素已挂载时写 textContent，不写 native title（即时 tooltip 由状态栏提供）", () => {
     const operationLogRef: { current: any } = { current: "" };
     const element = { title: "", textContent: "" } as any;
     const operationLogStatusRef = { current: element };
@@ -13,7 +13,7 @@ describe("createSetOperationLogText", () => {
     createSetOperationLogText({ operationLogRef, operationLogStatusRef })("对齐 3 个节点");
 
     expect(operationLogRef.current).toBe("对齐 3 个节点");
-    expect(element.title).toBe("对齐 3 个节点");
+    expect(element.title).toBe("");
     expect(element.textContent).toBe("日志 对齐 3 个节点");
   });
 
@@ -35,7 +35,7 @@ describe("createSetOperationLogText", () => {
     expect(element.textContent).toBe("日志 ");
   });
 
-  test("读取时用的是同一个 DOM 桩（不新建元素）", () => {
+  test("读取时用的是同一个 DOM 桩（不新建元素），且不触发 native title", () => {
     const element = { title: "", textContent: "" } as any;
     const spy = vi.fn();
     Object.defineProperty(element, "title", {
@@ -47,6 +47,7 @@ describe("createSetOperationLogText", () => {
 
     createSetOperationLogText({ operationLogRef, operationLogStatusRef: { current: element } })("a");
 
-    expect(spy).toHaveBeenCalledWith("a");
+    expect(element.textContent).toBe("日志 a");
+    expect(spy).not.toHaveBeenCalled();
   });
 });

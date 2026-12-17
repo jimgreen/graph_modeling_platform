@@ -3,6 +3,7 @@
 import type { ProjectCanvasScope } from "./appScopeTypes";
 import { createRafLatestScheduler, sharedElementRectCache, type RafLatestScheduler } from "../lib/rafCoalescer";
 import { applyImperativeMarqueeRect } from "./imperativeMarquee";
+import { promptText } from "../globalDialogs";
 
 // 滚轮连续缩放时的视口裁剪静默窗口（ms）：避免在 16k SVG 上施加 CSS transform 引发重光栅化，
 // 同时在连续缩放期间抑制视口子集裁剪重渲染，停手后补一次精确 canvasVisibleViewBox 同步
@@ -114,6 +115,9 @@ import {
   withNodeUpdates,
 } from "../acContainer";
 import {
+  AUTO_ALIGN_DEFAULT_THRESHOLD_PX,
+  AUTO_ALIGN_MAX_THRESHOLD_PX,
+  AUTO_ALIGN_MIN_THRESHOLD_PX,
   arrangeContainerInteriors,
   autoAlignEdgeWithoutStoredRoute,
   autoAlignStoredRouteDrops,
@@ -2453,7 +2457,7 @@ export function createAutoSpreadCanvasGraphics(__appScope: ProjectCanvasScope) {
  */
 function autoAlignQualitySuffix(report: AutoAlignQualityReport): string {
   if (report.revertedByVerification) {
-    return "（未找到线路评分不变差的更规整布局，已保留原图）";
+    return "（对齐会使线路拐点/交叉增加，已放弃本次对齐）";
   }
   if (report.frozenUnitCount > 0) {
     return `（为避免线路质量变差，${report.frozenUnitCount} 个图元保持原位）`;
@@ -2494,21 +2498,22 @@ function autoAlignOperationLog(options: {
   cleanedRouteCount: number;
   cleanedSegment: string;
   qualitySuffix: string;
+  gridSpacing: number;
 }): string {
-  const { movedCount, readjustedRouteCount, cleanedRouteCount, cleanedSegment, qualitySuffix } = options;
+  const { movedCount, readjustedRouteCount, cleanedRouteCount, cleanedSegment, qualitySuffix, gridSpacing } = options;
   if (movedCount > 0) {
-    return `自动对齐 ${movedCount} 个图元${cleanedSegment}${qualitySuffix}`;
+    return `自动对齐 ${movedCount} 个图元${cleanedSegment}，网格间距 ${gridSpacing}px${qualitySuffix}`;
   }
   if (readjustedRouteCount > 0) {
-    return `自动对齐未移动图元，已整理 ${readjustedRouteCount} 条母线连接落点${cleanedSegment}${qualitySuffix}`;
+    return `自动对齐未移动图元，已整理 ${readjustedRouteCount} 条母线连接落点${cleanedSegment}，网格间距 ${gridSpacing}px${qualitySuffix}`;
   }
   if (cleanedRouteCount > 0) {
-    return `自动对齐未移动图元${cleanedSegment}${qualitySuffix}`;
+    return `自动对齐未移动图元${cleanedSegment}，网格间距 ${gridSpacing}px${qualitySuffix}`;
   }
   if (qualitySuffix) {
-    return `自动对齐未移动图元${qualitySuffix}`;
+    return `自动对齐未移动图元，网格间距 ${gridSpacing}px${qualitySuffix}`;
   }
-  return "图元已处于拓扑稳定布局";
+  return `图元中心已位于 ${gridSpacing}px 网格交叉点`;
 }
 
 /**
@@ -2540,7 +2545,7 @@ function emitLayoutOperationFeedback(
 
 export function createAutoAlignCanvasGraphics(__appScope: ProjectCanvasScope) {
   return async () => {
-    const { activeLayerEdges, activeLayerGroups, activeLayerNodes, autoAlignAbortControllerRef, canvasBounds, cleanupStaleConnectionRoutes, commitLayoutNodePositions, editModeRouteRenderOptions, edges, nodes, readjustActiveLayerBusEndpointRoutes, requireEditMode, routedEdges, setAutoAlignProgress } = __appScope;
+    const { activeLayerNodes, autoAlignAbortControllerRef, cleanupStaleConnectionRoutes, commitLayoutNodePositions, readjustActiveLayerBusEndpointRoutes, requireEditMode, setAutoAlignProgress } = __appScope;
     if (typeof requireEditMode === "function" && !requireEditMode("自动对齐")) {
       return;
     }
@@ -2552,21 +2557,37 @@ export function createAutoAlignCanvasGraphics(__appScope: ProjectCanvasScope) {
     if (autoAlignAbortControllerRef?.current) {
       return;
     }
+    const rawGridSpacing = await promptText(
+      `请输入自动对齐网格间距（${AUTO_ALIGN_MIN_THRESHOLD_PX}-${AUTO_ALIGN_MAX_THRESHOLD_PX}px）`,
+      String(AUTO_ALIGN_DEFAULT_THRESHOLD_PX)
+    );
+    if (rawGridSpacing === null) {
+      return;
+    }
+    const trimmedGridSpacing = rawGridSpacing.trim();
+    const parsedGridSpacing = trimmedGridSpacing === "" ? Number.NaN : Number(trimmedGridSpacing);
+    if (!Number.isFinite(parsedGridSpacing)) {
+      emitLayoutOperationFeedback(__appScope, "自动对齐网格间距无效", "error");
+      return;
+    }
+    const gridSpacing = clampNumber(Math.round(parsedGridSpacing), AUTO_ALIGN_MIN_THRESHOLD_PX, AUTO_ALIGN_MAX_THRESHOLD_PX);
     const controller = new AbortController();
     if (autoAlignAbortControllerRef) {
       autoAlignAbortControllerRef.current = controller;
     }
     setAutoAlignProgress?.({ percent: 0, stage: "正在准备自动对齐" });
     try {
+      const latestScope = (__appScope.__appScopeRef?.current ?? __appScope) as ProjectCanvasScope;
       const plan = await runAutoAlignPlanInWorker({
-        nodes,
-        activeLayerNodes,
-        activeLayerEdges: activeLayerEdges ?? [],
-        activeLayerGroups: activeLayerGroups ?? [],
-        edges: edges ?? [],
-        routedEdges: routedEdges ?? [],
-        canvasBounds,
-        editModeRouteRenderOptions: editModeRouteRenderOptions ?? {}
+        nodes: latestScope.nodes,
+        activeLayerNodes: latestScope.activeLayerNodes,
+        activeLayerEdges: latestScope.activeLayerEdges ?? [],
+        activeLayerGroups: latestScope.activeLayerGroups ?? [],
+        edges: latestScope.edges ?? [],
+        routedEdges: latestScope.routedEdges ?? [],
+        canvasBounds: latestScope.canvasBounds,
+        gridSpacing,
+        editModeRouteRenderOptions: latestScope.editModeRouteRenderOptions ?? {}
       }, undefined, undefined, {
         signal: controller.signal,
         onProgress: (progress) => setAutoAlignProgress?.(progress)
@@ -2582,7 +2603,7 @@ export function createAutoAlignCanvasGraphics(__appScope: ProjectCanvasScope) {
         const cleanedSegment = cleanedRouteCount > 0 ? `，已整理 ${cleanedRouteCount} 条线路折线` : "";
         emitLayoutOperationFeedback(
           __appScope,
-          autoAlignOperationLog({ movedCount: 0, readjustedRouteCount: 0, cleanedRouteCount, cleanedSegment, qualitySuffix: autoAlignQualitySuffix(plan.qualityReport) }),
+          autoAlignOperationLog({ movedCount: 0, readjustedRouteCount: 0, cleanedRouteCount, cleanedSegment, qualitySuffix: autoAlignQualitySuffix(plan.qualityReport), gridSpacing }),
           autoAlignFeedbackType(plan.qualityReport)
         );
         return;
@@ -2605,7 +2626,8 @@ export function createAutoAlignCanvasGraphics(__appScope: ProjectCanvasScope) {
           readjustedRouteCount,
           cleanedRouteCount,
           cleanedSegment,
-          qualitySuffix
+          qualitySuffix,
+          gridSpacing
         }),
         // 严重程度取自**结构化**质量报告,而非在渲染文案里做子串匹配 ——
         // 「已放弃本次对齐」「X 个图元保持原位」「超出耗时预算」都是没达到预期的结局,

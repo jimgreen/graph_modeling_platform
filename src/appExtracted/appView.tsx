@@ -2609,10 +2609,6 @@ export function renderAppView(__appScope: Record<string, any>) {
     if (zoomBtn.textContent !== text) {
       zoomBtn.textContent = text;
     }
-    const nextTitle = `当前视图缩放比 ${currentZoomPercent}%，点击回到 100%`;
-    if (zoomBtn.title !== nextTitle) {
-      zoomBtn.title = nextTitle;
-    }
   }, [currentZoomPercent]);
 
   const rightPanelInputs = [
@@ -2914,4 +2910,3 @@ export function renderAppView(__appScope: Record<string, any>) {
       <PluginPanelModal plugin={pluginLoaded.find((item: { manifest: { id: string } }) => item.manifest.id === activePluginId)} open={Boolean(activePluginId)} scope={__appScope} onClose={() => setActivePluginId(null)} />
     </div></>);
 }
-

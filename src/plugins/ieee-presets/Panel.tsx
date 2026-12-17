@@ -5,13 +5,7 @@ import { IEEE_PRESETS } from "./presets/index.ts";
 import { DRAG_TYPE } from "./dragType";
 import type { PluginPanelProps } from "../pluginPanel";
 import type { IeeePreset } from "./types.ts";
-
-interface SchemeNode {
-  id: number | string;
-  schemeId?: number;
-  name?: string;
-  children?: SchemeNode[];
-}
+import { collectSchemeOptions, type SchemeNode } from "../schemeOptions";
 
 export interface IeeePresetsScope {
   schemes?: SchemeNode[];
@@ -25,24 +19,7 @@ export interface IeeePresetsScope {
   showGlobalMessage?: (message: string, kind?: string) => void;
 }
 
-interface SchemeOption {
-  value: number;
-  rawId: number | string;
-  label: string;
-}
-
 // schemeId 由宿主归一化：优先数值 schemeId，否则回退 Number(id)。
-function collectSchemeOptions(nodes: SchemeNode[] | undefined, depth = 0, out: SchemeOption[] = []): SchemeOption[] {
-  for (const node of Array.isArray(nodes) ? nodes : []) {
-    const named = typeof node?.schemeId === "number" ? node.schemeId : Number(node?.id);
-    if (Number.isSafeInteger(named) && named > 0) {
-      out.push({ value: named, rawId: node.id, label: `${"　".repeat(depth)}${node.name ?? named}` });
-    }
-    collectSchemeOptions(node?.children, depth + 1, out);
-  }
-  return out;
-}
-
 function presetSummary(preset: IeeePreset): string {
   const loadCount = preset.loads?.length ?? preset.buses.filter((bus) => bus.loadP || bus.loadQ).length;
   return `${preset.buses.length} 母线 · ${preset.branches.length} 支路 · ${preset.sources.length} 电源 · ${loadCount} 负荷 · ${preset.baseMva} MVA 基准`;
@@ -181,4 +158,3 @@ export function IeeePresetsPanel({ host, close }: PluginPanelProps) {
     </div>
   );
 }
-

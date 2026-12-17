@@ -40,7 +40,6 @@ import {
   canvasGroupMemberNodeIds,
   canvasClipboardBounds,
   cloneCanvasClipboard,
-  compareAutoAlignLayoutRegularity,
   compareAutoAlignRouteQuality,
   countAutoAlignRouteBends,
   countAutoAlignRouteLength,
@@ -53,9 +52,6 @@ import {
   dissolveSelectedCanvasGroups,
   expandSelectionByGroups,
   mergeContainerLayoutUnits,
-  localAutoAlignNodeLayoutCandidates,
-  scoreAutoAlignLayoutRegularity,
-  topologyAutoAlignNodeLayoutUnits,
   randomSource,
   reorderItemsByDisplayLayer,
   resolveCanvasSelection,
@@ -71,76 +67,11 @@ describe("canvas selection actions", () => {
     expect(AUTO_ALIGN_MAX_THRESHOLD_PX).toBe(200);
   });
 
-  test("topology-first layout ignores stored route points and is idempotent", () => {
-    const root = createDefaultNode("ac-source", { x: 420, y: 360 });
-    const left = createDefaultNode("ac-load", { x: 80, y: 40 });
-    const right = createDefaultNode("ac-load", { x: 760, y: 40 });
-    const edges: Edge[] = [
-      { id: "edge-root-left", sourceId: root.id, targetId: left.id, routePoints: [{ x: 1, y: 2 }, { x: 3, y: 4 }] },
-      { id: "edge-root-right", sourceId: root.id, targetId: right.id, routePoints: [{ x: 9, y: 8 }, { x: 7, y: 6 }] }
-    ];
-    const nodes = [root, left, right];
-    const units = buildCanvasLayoutUnits([], nodes, nodes.map((node) => node.id), []);
-
-    const first = topologyAutoAlignNodeLayoutUnits(nodes, units, edges);
-    const secondUnits = buildCanvasLayoutUnits([], first, first.map((node) => node.id), []);
-    const second = topologyAutoAlignNodeLayoutUnits(first, secondUnits, edges.map((edge) => ({ ...edge, routePoints: undefined })));
-
-    expect(second.map((node) => [node.id, node.position])).toEqual(first.map((node) => [node.id, node.position]));
-    expect(new Set(first.map((node) => `${node.position.x},${node.position.y}`)).size).toBe(first.length);
-  });
-
   test("route scoring compares crossings, bends, then length", () => {
     expect(compareAutoAlignRouteQuality({ crossings: 1, bends: 100, length: 10_000 }, { crossings: 2, bends: 0, length: 1 })).toBeLessThan(0);
     expect(compareAutoAlignRouteQuality({ crossings: 2, bends: 3, length: 10_000 }, { crossings: 2, bends: 4, length: 1 })).toBeLessThan(0);
     expect(compareAutoAlignRouteQuality({ crossings: 2, bends: 4, length: 100 }, { crossings: 2, bends: 4, length: 101 })).toBeLessThan(0);
     expect(compareAutoAlignRouteQuality({ crossings: 2, bends: 4, length: 100 }, { crossings: 2, bends: 4, length: 100 })).toBe(0);
-  });
-
-  test("regularity ranking values balanced X/Y alignment after shape and compactness", () => {
-    const square = {
-      overlapCount: 0,
-      aspectRatioDeviation: 0,
-      occupiedArea: 40_000,
-      balancedAxisPairCount: 2,
-      totalAxisPairCount: 4
-    };
-    const longRow = {
-      overlapCount: 0,
-      aspectRatioDeviation: Math.log(4),
-      occupiedArea: 40_000,
-      balancedAxisPairCount: 0,
-      totalAxisPairCount: 6
-    };
-    expect(compareAutoAlignLayoutRegularity(square, longRow)).toBeLessThan(0);
-
-    const unit = (id: string, left: number, top: number): CanvasLayoutUnit => {
-      const bounds = { left, top, right: left + 100, bottom: top + 60 };
-      return { id, kind: "node", nodeIds: [id], edgeIds: [], bounds, layoutBounds: bounds, collisionRects: [bounds] };
-    };
-    const score = scoreAutoAlignLayoutRegularity([
-      unit("square-1", 0, 0), unit("square-2", 200, 0),
-      unit("square-3", 0, 150), unit("square-4", 200, 150)
-    ]);
-    expect(score.overlapCount).toBe(0);
-    expect(score.balancedAxisPairCount).toBe(2);
-  });
-
-  test("local axis candidates align near centers deterministically", () => {
-    const nodes = [
-      { ...createDefaultNode("ac-load", { x: 100, y: 100 }), id: "near-a" },
-      { ...createDefaultNode("ac-load", { x: 102, y: 300 }), id: "near-b" }
-    ];
-    const units = buildCanvasLayoutUnits([], nodes, nodes.map((node) => node.id), []);
-    const candidates = localAutoAlignNodeLayoutCandidates(nodes, units);
-    const secondRun = localAutoAlignNodeLayoutCandidates(nodes, units);
-    const hasXAlignedCandidate = candidates.some((candidate) => {
-      const byId = new Map(candidate.nodes.map((node) => [node.id, node]));
-      return Math.abs(byId.get("near-a")!.position.x - byId.get("near-b")!.position.x) <= 0.5;
-    });
-
-    expect(hasXAlignedCandidate).toBe(true);
-    expect(secondRun).toEqual(candidates);
   });
 
   test("deletes selected graphics including nodes and connection lines", () => {

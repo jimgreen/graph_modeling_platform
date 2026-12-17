@@ -79,12 +79,13 @@
     },
     "componentLibraries": {},
     "devices": {
-      "交流设备::ACContainer::ac-switch-box": false,
-      "交流设备::ACContainer::ac-distribution-box": false
+      "交流设备::ACContainer::ac-switch-box": true,
+      "交流设备::ACContainer::ac-distribution-box": true,
+      "直流设备::DCSwitch::dc-switch": true
     },
     "categoryOrder": [],
     "componentOrder": {},
     "deviceOrder": {}
   },
-  "savedAt": "2026-12-02T10:40:05.165Z"
+  "savedAt": "2026-12-17T12:19:02.782Z"
 }

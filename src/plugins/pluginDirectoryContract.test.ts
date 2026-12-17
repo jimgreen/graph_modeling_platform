@@ -6,7 +6,8 @@ describe("built-in plugin directory contract", () => {
     expect(builtinPlugins.map((plugin) => plugin.manifest.id)).toEqual([
       "state-estimation",
       "topology-validation",
-      "ieee-presets"
+      "ieee-presets",
+      "all-elements"
     ]);
     for (const plugin of builtinPlugins) {
       expect(plugin.manifest.toolbar?.label).toBeTruthy();

@@ -4,7 +4,7 @@ import type { CustomValidationResult, CustomValidationRule } from "./topology-va
 import type { ModelNode, Edge } from "../model";
 
 export type PluginPermission = "http.shortCircuit" | "dom.mount" | "commands.register";
-export type PluginManifest = { id: string; version: string; name?: string; description?: string; permissions?: PluginPermission[]; requires?: string[]; hotUnload?: boolean; enabledByDefault?: boolean; toolbar?: { label: string; icon?: string; order?: number }; panel?: boolean };
+export type PluginManifest = { id: string; version: string; name?: string; description?: string; permissions?: PluginPermission[]; requires?: string[]; hotUnload?: boolean; enabledByDefault?: boolean; toolbar?: { label: string; icon?: string; order?: number }; panel?: boolean; panelWidth?: number };
 export type PluginCommand = { name: string; execute: (params: Record<string, unknown>, context: unknown) => unknown | Promise<unknown> };
 export type PluginEventName = "model.changed" | "selection.changed" | "space.changed";
 export type PluginPanelProps = { host: PluginHost; close: () => void; scope: Record<string, unknown> };

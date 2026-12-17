@@ -1,4 +1,4 @@
-import { runAutoAlignPlan, type AutoAlignPlanInput, type AutoAlignPlanResult, type AutoAlignPlanOptions, type AutoAlignProgress } from "./autoAlignPlan";
+import { createAutoAlignAbortError, runAutoAlignPlan, type AutoAlignPlanInput, type AutoAlignPlanResult, type AutoAlignPlanOptions, type AutoAlignProgress } from "./autoAlignPlan";
 
 type WorkerResponse =
   | { type: "progress"; progress: AutoAlignProgress }
@@ -7,12 +7,6 @@ type WorkerResponse =
 
 type WorkerFactory = () => Worker;
 type AutoAlignWorkerOptions = Pick<AutoAlignPlanOptions, "signal" | "onProgress">;
-
-function createAbortError(): Error {
-  const error = new Error("自动对齐已终止");
-  error.name = "AbortError";
-  return error;
-}
 
 /**
  * worker 静默挂起（死循环 / OOM / 消息丢失）时，onmessage / onerror 都不会到达，
@@ -29,7 +23,7 @@ export function runAutoAlignPlanInWorker(
 ): Promise<AutoAlignPlanResult> {
   const { signal, onProgress } = options;
   if (signal?.aborted) {
-    return Promise.reject(createAbortError());
+    return Promise.reject(createAutoAlignAbortError());
   }
   const createWorker = workerFactory ?? (typeof window === "undefined" || typeof Worker === "undefined" ? undefined : () => new Worker(
     new URL("./autoAlign.worker.ts", import.meta.url),
@@ -46,7 +40,7 @@ export function runAutoAlignPlanInWorker(
   return new Promise<AutoAlignPlanResult>((resolve, reject) => {
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const onAbort = () => finish(() => reject(createAbortError()));
+    const onAbort = () => finish(() => reject(createAutoAlignAbortError()));
     const finish = (callback: () => void) => {
       if (settled) return;
       settled = true;

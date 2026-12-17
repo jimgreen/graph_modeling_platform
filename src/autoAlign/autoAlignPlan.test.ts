@@ -45,6 +45,7 @@ const input = () => ({
   edges: [],
   routedEdges: [],
   canvasBounds: { width: 800, height: 600 },
+  gridSpacing: 50,
   editModeRouteRenderOptions: { preserveManualRouteDisplay: true }
 });
 
@@ -76,6 +77,7 @@ const alignInput = (): AutoAlignPlanInput => ({
   edges: [],
   routedEdges: [],
   canvasBounds: { width: 800, height: 600 },
+  gridSpacing: 50,
   editModeRouteRenderOptions: { preserveManualRouteDisplay: true }
 });
 
@@ -137,13 +139,16 @@ describe("auto-align plan", () => {
     expect(value).toEqual(original);
   });
 
-  test("拓扑布局使用固定 canonical step", () => {
+  test("松散单元排完后落回网格（gridSpacing 的倍数）", () => {
     const value = input();
+    value.gridSpacing = 80;
+    value.nodes = [makeNode("node-1", 107, 113), makeNode("node-2", 418, 419)];
+    value.activeLayerNodes = value.nodes.map((node) => makeNode(node.id, node.position.x, node.position.y));
     const result = runAutoAlignPlan(value);
 
     for (const node of result.arranged) {
-      expect(node.position.x % 50, `x=${node.position.x}`).toBe(0);
-      expect(node.position.y % 50, `y=${node.position.y}`).toBe(0);
+      expect(node.position.x % value.gridSpacing, `x=${node.position.x}`).toBe(0);
+      expect(node.position.y % value.gridSpacing, `y=${node.position.y}`).toBe(0);
     }
   });
 
@@ -169,8 +174,8 @@ describe("auto-align plan", () => {
     runAutoAlignPlan(input(), { onProgress: (value) => progress.push(value) });
 
     expect(progress.map((value) => value.percent)[0]).toBe(5);
-    expect(progress.some((value) => value.stage === "正在生成拓扑布局候选")).toBe(true);
-    expect(progress.some((value) => value.stage.startsWith("正在筛选布局候选"))).toBe(true);
+    expect(progress.some((value) => value.stage === "正在计算网格对齐方案")).toBe(true);
+    expect(progress.some((value) => value.stage === "正在校验线路质量")).toBe(true);
     expect(progress.every((value, index) => index === 0 || progress[index - 1].percent <= value.percent)).toBe(true);
     expect(progress.at(-1)?.stage).toBe("自动对齐完成");
   });
@@ -182,11 +187,14 @@ describe("auto-align plan", () => {
     expect(value.nodes[0].position.x).toBe(107);
   });
 
-  test("没有网格输入时仍会整理，并且第二次执行逐字段不变", () => {
+  test("同一网格间距下第二次执行逐字段不变", () => {
     const firstInput = input();
     const first = runAutoAlignPlan(firstInput);
 
-    expect(first.arranged.every((node) => node.position.x % 50 === 0 && node.position.y % 50 === 0)).toBe(true);
+    expect(first.arranged.every((node) =>
+      node.position.x % firstInput.gridSpacing === 0 &&
+      node.position.y % firstInput.gridSpacing === 0
+    )).toBe(true);
 
     const secondInput = {
       ...firstInput,
@@ -200,68 +208,6 @@ describe("auto-align plan", () => {
     expect(second.qualityReport.revertedByVerification).toBe(first.qualityReport.revertedByVerification);
   });
 
-  test("无线路约束时优先选择更接近正方且双轴对齐更多的候选，并保持幂等", () => {
-    const value = input();
-    const nodes = [
-      makeNode("isolated-a", 100, 200),
-      makeNode("isolated-b", 400, 200),
-      makeNode("isolated-c", 700, 200),
-      makeNode("isolated-d", 1000, 200)
-    ];
-    value.nodes = nodes;
-    value.activeLayerNodes = nodes.map((node) => ({ ...node, position: { ...node.position } }));
-
-    const measure = (layout: ModelNode[]) => {
-      const left = Math.min(...layout.map((node) => node.position.x));
-      const right = Math.max(...layout.map((node) => node.position.x + node.size.width));
-      const top = Math.min(...layout.map((node) => node.position.y));
-      const bottom = Math.max(...layout.map((node) => node.position.y + node.size.height));
-      const pairCount = (axis: "x" | "y") => {
-        const counts = new Map<number, number>();
-        for (const node of layout) {
-          const center = axis === "x"
-            ? node.position.x + node.size.width / 2
-            : node.position.y + node.size.height / 2;
-          const key = Math.round(center * 2) / 2;
-          counts.set(key, (counts.get(key) ?? 0) + 1);
-        }
-        return [...counts.values()].reduce((sum, count) => sum + count * (count - 1) / 2, 0);
-      };
-      return {
-        aspectRatioDeviation: Math.abs(Math.log((right - left) / (bottom - top))),
-        balancedAxisPairs: Math.min(pairCount("x"), pairCount("y"))
-      };
-    };
-    const beforeScore = measure(nodes);
-    const first = runAutoAlignPlan(value);
-    const afterScore = measure(first.arranged);
-    const second = runAutoAlignPlan({
-      ...value,
-      nodes: first.arranged,
-      activeLayerNodes: first.arranged.map((node) => ({ ...node, position: { ...node.position } }))
-    });
-
-    expect(afterScore.aspectRatioDeviation).toBeLessThan(beforeScore.aspectRatioDeviation);
-    expect(afterScore.balancedAxisPairs).toBeGreaterThan(beforeScore.balancedAxisPairs);
-    expect(second).toEqual(first);
-  });
-
-  test("选择的拓扑布局不使线路评分变差", () => {
-    const value = input() as any;
-    const first = value.nodes[0];
-    const second = value.nodes[1];
-    const edge: Edge = { id: "e-cross", sourceId: first.id, targetId: second.id };
-    value.nodes = [
-      { ...first, position: { x: 100, y: 100 } },
-      { ...second, position: { x: 300, y: 300 } }
-    ];
-    value.activeLayerNodes = value.nodes.map((node: ModelNode) => ({ ...node, position: { ...node.position } }));
-    value.edges = [edge];
-    value.activeLayerEdges = [edge];
-    const result = runAutoAlignPlan(value);
-
-    expect(routeScoreIsNotWorse(routeQualityFor(value, result.arranged), routeQualityFor(value, value.nodes))).toBe(true);
-  });
 });
 
 describe("少于两个布局单元时整段早退", () => {
@@ -457,27 +403,6 @@ describe("存档折线清理与线路质量回退", () => {
     const result = runAutoAlignPlan(value);
 
     expect(routeScoreIsNotWorse(routeQualityFor(value, result.arranged), routeQualityFor(value, value.nodes))).toBe(true);
-  });
-
-  test("线路评分不劣的布局可接受，并且第二次执行位置与折线清单稳定", () => {
-    const value = withDetour([makeNode("n1", 100, 100), makeNode("n2", 300, 100)]);
-    const result = runAutoAlignPlan(value);
-    const dropsById = new Map(result.storedRouteDrops.map((drop) => [drop.edgeId, drop]));
-    const edgesAfterDrops = value.edges.map((edge) => {
-      const drop = dropsById.get(edge.id);
-      return drop ? { ...autoAlignEdgeWithoutStoredRoute(edge), routePoints: drop.points.map((point) => ({ ...point })) } : edge;
-    });
-    const second = runAutoAlignPlan({
-      ...value,
-      nodes: result.arranged,
-      activeLayerNodes: result.arranged.map((node) => ({ ...node, position: { ...node.position } })),
-      edges: edgesAfterDrops,
-      activeLayerEdges: edgesAfterDrops
-    });
-    expect(positionsOf(second.arranged)).toEqual(positionsOf(result.arranged));
-    expect(result.layoutUnitCount).toBe(2);
-    expect(routeScoreIsNotWorse(routeQualityFor(value, result.arranged), routeQualityFor(value, value.nodes))).toBe(true);
-    expect(second.storedRouteDrops).toEqual([]);
   });
 
   test("存档折线拐点不更多时判不出陈迹（反证：上面的非空来自拐点比较，不是「有边就清」）", () => {

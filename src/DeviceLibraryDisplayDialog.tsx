@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Modal, Tree } from "antd";
 import type { TreeProps } from "antd/es/tree";
 import { Check, Eye, EyeOff, Folder, Layers2 } from "lucide-react";
-import { createNodeFromTemplate } from "./model-node-ops";
 import { MemoDeviceGlyph } from "./DeviceGlyph";
+import { buildDeviceLibraryPreview } from "./deviceLibraryPreview";
+export { buildDeviceLibraryPreview };
 import {
   deviceLibraryComponentKey,
   deviceLibraryTemplateKey,
@@ -45,14 +46,6 @@ function treeKeyForCategory(name: string) {
 
 function treeKeyForComponent(category: string, section: string) {
   return `component:${deviceLibraryComponentKey(category, section)}`;
-}
-
-export function buildDeviceLibraryPreview(template: DeviceTemplate) {
-  return {
-    node: createNodeFromTemplate(template, { x: 0, y: 0 }),
-    miniature: true,
-    scale: 2
-  } as const;
 }
 
 export function reorderDeviceLibraryKeys(keys: readonly string[], dragKind: string, dropKind: string, before: boolean): string[] | null {

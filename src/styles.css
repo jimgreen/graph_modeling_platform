@@ -2454,19 +2454,94 @@ button:not(.ant-btn):disabled {
   min-height: 24px;
   max-width: 260px;
   min-width: 0;
-  padding: 0 8px;
-  border: 1px solid #d8dee8;
+  padding: 0 6px;
+  border: 1px solid transparent;
   border-radius: 6px;
-  background: #ffffff;
-  color: #475569;
+  background: transparent;
+  color: #64748b;
   font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  cursor: default;
+  user-select: text;
 }
 
-.bottom-statusbar .status-model {
-  max-width: 220px;
+/* 可点击格：蓝色描边 + 淡蓝底 + 阴影 + 右侧箭头，不依赖 hover 就能和只读纯文本区分开 */
+.bottom-statusbar .status-action {
+  appearance: none;
+  flex: 0 0 auto;
+  padding: 0 9px;
+  border: 1px solid #93c5fd;
+  border-radius: 6px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.18);
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    transform 0.12s ease;
+}
+
+.bottom-statusbar .status-action::after {
+  content: "›";
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0.75;
+  margin-left: 1px;
+}
+
+.bottom-statusbar .status-action:hover {
+  color: #1e40af;
+  border-color: #60a5fa;
+  background: #dbeafe;
+  box-shadow: 0 3px 8px rgba(37, 99, 235, 0.22);
+  transform: translateY(-1px);
+}
+
+.bottom-statusbar .status-action:active {
+  color: #1e3a8a;
+  border-color: #3b82f6;
+  background: #bfdbfe;
+  box-shadow: none;
+  transform: translateY(0) scale(0.97);
+}
+
+.bottom-statusbar .status-action:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 1px;
+}
+
+.bottom-statusbar .id-copy-cell,
+.param-table .id-copy-cell {
+  display: inline-block;
+  max-width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  user-select: all;
+}
+
+.bottom-statusbar .id-copy-cell {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.bottom-statusbar .id-copy-cell-empty {
+  cursor: default;
+  user-select: none;
 }
 
 .bottom-statusbar .status-transform {
@@ -2484,38 +2559,72 @@ button:not(.ant-btn):disabled {
 
 .bottom-statusbar .topology-success {
   color: #166534;
-  border-color: #bbf7d0;
-  background: #f0fdf4;
 }
 
 .bottom-statusbar .topology-failed,
 .bottom-statusbar .warning-active {
   color: #991b1b;
-  border-color: #fecaca;
-  background: #fef2f2;
-}
-
-.bottom-statusbar .warning-active {
-  cursor: pointer;
 }
 
 .bottom-statusbar .topology-idle {
   color: #92400e;
-  border-color: #fde68a;
-  background: #fffbeb;
 }
 
 .bottom-statusbar .warning-idle {
   color: #166534;
-  border-color: #bbf7d0;
-  background: #f0fdf4;
+}
+
+.bottom-statusbar .topology-success::before,
+.bottom-statusbar .topology-failed::before,
+.bottom-statusbar .topology-idle::before,
+.bottom-statusbar .warning-idle::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.bottom-statusbar .status-action.status-action-danger {
+  color: #b91c1c;
+  border-color: #f87171;
+  background: #fef2f2;
+  box-shadow: 0 1px 2px rgba(220, 38, 38, 0.18);
+}
+
+.bottom-statusbar .status-action.status-action-danger:hover {
+  color: #991b1b;
+  border-color: #ef4444;
+  background: #fee2e2;
+  box-shadow: 0 3px 8px rgba(220, 38, 38, 0.22);
+}
+
+.bottom-statusbar .status-action.status-action-warn {
+  color: #b45309;
+  border-color: #fcd34d;
+  background: #fffbeb;
+  box-shadow: 0 1px 2px rgba(217, 119, 6, 0.18);
+}
+
+.bottom-statusbar .status-action.status-action-warn:hover {
+  color: #92400e;
+  border-color: #f59e0b;
+  background: #fef3c7;
+  box-shadow: 0 3px 8px rgba(217, 119, 6, 0.22);
 }
 
 .bottom-statusbar strong {
   flex: 0 0 auto;
-  color: #1d4ed8;
-  border-color: #bfdbfe;
-  background: #eff6ff;
+  color: #334155;
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bottom-statusbar .status-action:hover,
+  .bottom-statusbar .status-action:active {
+    transform: none;
+  }
 }
 
 .canvas-frame {
@@ -14707,27 +14816,16 @@ body.canvas-drawing-mode .image-picker-backdrop * {
   cursor: default;
 }
 
-.param-table .id-copy-cell,
-.bottom-statusbar .id-copy-cell {
-  display: inline-block;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
+.param-table .id-copy-cell {
   color: #334155;
   background: #f1f5f9;
   border: 1px solid transparent;
   border-radius: 4px;
   padding: 2px 8px;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
   transition: background-color 120ms ease, border-color 120ms ease;
-  user-select: all;
 }
 
-.param-table .id-copy-cell:hover,
-.bottom-statusbar .id-copy-cell:hover {
+.param-table .id-copy-cell:hover {
   background: #e2e8f0;
   border-color: #cbd5e1;
 }
@@ -18659,48 +18757,6 @@ body.canvas-drawing-mode .image-picker-backdrop * {
   border: 1px solid var(--canvas-ruler-border, #d8dee8);
   border-radius: 2px;
   background-color: var(--canvas-ruler-background, #f8fafc);
-}
-
-/* 状态栏缩放标签：点击回到 100%，带悬浮/点击反馈 */
-.bottom-statusbar .status-zoom-pill {
-  appearance: none;
-  cursor: pointer;
-  font: inherit;
-  font-size: 12px;
-  transition:
-    transform 0.12s ease,
-    color 0.15s ease,
-    background-color 0.15s ease,
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-
-.bottom-statusbar .status-zoom-pill:hover {
-  color: #1d4ed8;
-  border-color: #bfdbfe;
-  background: #eff6ff;
-  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.16);
-  transform: translateY(-1px);
-}
-
-.bottom-statusbar .status-zoom-pill:active {
-  color: #1e40af;
-  background: #dbeafe;
-  border-color: #93c5fd;
-  box-shadow: none;
-  transform: translateY(0) scale(0.96);
-}
-
-.bottom-statusbar .status-zoom-pill:focus-visible {
-  outline: 2px solid #93c5fd;
-  outline-offset: 1px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .bottom-statusbar .status-zoom-pill:hover,
-  .bottom-statusbar .status-zoom-pill:active {
-    transform: none;
-  }
 }
 
 /* ---------- 首次引导 tooltip（简约大气） ---------- */

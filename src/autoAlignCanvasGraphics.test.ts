@@ -84,11 +84,14 @@ const projectAvailable = existsSync(PROJECT_FILE);
 
 describe("canvas automatic grid alignment", () => {
   const originalWindow = (globalThis as { window?: unknown }).window;
+  let promptMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     // 精确到这一个 spy 的重置：保证每条用例的计划结果都来自它自己那次 mockResolvedValue，
     // 而不是上一条用例残留的实现（跨用例串味与跨文件串味是同一类病，只是范围更小）。
     runPlan.mockReset();
+    promptMock = vi.fn(() => "50");
+    (globalThis as { window?: unknown }).window = { prompt: promptMock };
   });
 
   afterEach(() => {
@@ -99,11 +102,8 @@ describe("canvas automatic grid alignment", () => {
     }
   });
 
-  test("does not prompt for a grid spacing and reports a deterministic alignment", async () => {
-    const prompt = vi.fn(() => {
-      throw new Error("自动对齐不应再读取网格间距");
-    });
-    (globalThis as { window?: unknown }).window = { prompt };
+  test("prompts for a grid spacing and sends it to the plan", async () => {
+    promptMock.mockReturnValue("75");
     const nodes = [
       { id: "node-1", kind: "device", position: { x: 112, y: 113 } },
       { id: "node-2", kind: "device", position: { x: 118, y: 119 } }
@@ -144,23 +144,59 @@ describe("canvas automatic grid alignment", () => {
       writeOperationLog
     } as any)();
 
-    expect(prompt).not.toHaveBeenCalled();
+    expect(promptMock).toHaveBeenCalledWith("请输入自动对齐网格间距（5-200px）", "50");
     expect(runPlan).toHaveBeenCalledWith(expect.objectContaining({
       nodes,
       activeLayerNodes: nodes,
       edges: [],
-      routedEdges: []
+      routedEdges: [],
+      gridSpacing: 75
     }), undefined, undefined, expect.objectContaining({
       signal: expect.any(AbortSignal),
       onProgress: expect.any(Function)
     }));
     expect(commitLayoutNodePositions).toHaveBeenCalledWith(["node-1", "node-2"], arranged, expect.objectContaining({ readjustBusEndpoints: true }));
-    expect(writeOperationLog).toHaveBeenCalledWith("自动对齐 2 个图元");
+    expect(writeOperationLog).toHaveBeenCalledWith("自动对齐 2 个图元，网格间距 75px");
+  });
+
+  test("cancelling or entering an invalid grid spacing does not start planning", async () => {
+    const nodes = [
+      { id: "node-1", kind: "device", position: { x: 112, y: 113 } },
+      { id: "node-2", kind: "device", position: { x: 118, y: 119 } }
+    ];
+    const writeOperationLog = vi.fn();
+    const { createAutoAlignCanvasGraphics } = await loadFactoriesWithMockedDeps();
+    const scope = {
+      activeLayerEdges: [],
+      activeLayerGroups: [],
+      activeLayerNodes: nodes,
+      canvasBounds: { width: 800, height: 600 },
+      commitLayoutNodePositions: vi.fn(),
+      edges: [],
+      editModeRouteRenderOptions: {},
+      nodes,
+      readjustActiveLayerBusEndpointRoutes: vi.fn(),
+      routedEdges: [],
+      writeOperationLog
+    };
+
+    promptMock.mockReturnValueOnce(null);
+    await createAutoAlignCanvasGraphics(scope as any)();
+    expect(runPlan).not.toHaveBeenCalled();
+    expect(writeOperationLog).not.toHaveBeenCalled();
+
+    promptMock.mockReturnValueOnce("not-a-number");
+    await createAutoAlignCanvasGraphics(scope as any)();
+    expect(runPlan).not.toHaveBeenCalled();
+    expect(writeOperationLog).toHaveBeenCalledWith("自动对齐网格间距无效");
+
+    promptMock.mockReturnValueOnce("50px");
+    await createAutoAlignCanvasGraphics(scope as any)();
+    expect(runPlan).not.toHaveBeenCalled();
+    expect(writeOperationLog).toHaveBeenLastCalledWith("自动对齐网格间距无效");
   });
 
   test("cancelling during planning does not commit or clean routes and clears the progress UI", async () => {
-    const prompt = vi.fn();
-    (globalThis as { window?: unknown }).window = { prompt };
     const nodes = [
       { id: "node-1", kind: "device", position: { x: 112, y: 113 } },
       { id: "node-2", kind: "device", position: { x: 118, y: 119 } }
@@ -193,6 +229,7 @@ describe("canvas automatic grid alignment", () => {
       writeOperationLog: vi.fn()
     } as any);
     const pending = operation();
+    await vi.waitFor(() => expect(runPlan).toHaveBeenCalled());
     const signal = runPlan.mock.calls[0][3].signal as AbortSignal;
     autoAlignAbortControllerRef.current?.abort();
     await pending;
@@ -201,7 +238,7 @@ describe("canvas automatic grid alignment", () => {
     expect(commitLayoutNodePositions).not.toHaveBeenCalled();
     expect(cleanupStaleConnectionRoutes).not.toHaveBeenCalled();
     expect(setAutoAlignProgress).toHaveBeenLastCalledWith(null);
-    expect(prompt).not.toHaveBeenCalled();
+    expect(promptMock).toHaveBeenCalled();
   });
 
   test("route-quality rejection skips node commit, stored-route cleanup, and bus-endpoint adjustment", async () => {
@@ -248,7 +285,7 @@ describe("canvas automatic grid alignment", () => {
     expect(commitLayoutNodePositions).not.toHaveBeenCalled();
     expect(cleanupStaleConnectionRoutes).not.toHaveBeenCalled();
     expect(readjustActiveLayerBusEndpointRoutes).not.toHaveBeenCalled();
-    expect(writeOperationLog).toHaveBeenCalledWith(expect.stringContaining("已保留原图"));
+    expect(writeOperationLog).toHaveBeenCalledWith(expect.stringContaining("已放弃本次对齐"));
   });
 
   test("route-quality rejection may clean a strictly simpler stored route without moving nodes", async () => {
