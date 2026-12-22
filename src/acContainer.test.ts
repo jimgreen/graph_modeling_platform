@@ -7,6 +7,7 @@ import {
   assignPermanentDeviceIndex,
   buildContainerDeviceParameterViews,
   calculateNodeVisualBounds,
+  containerAncestorsById,
   createDefaultNode,
   deriveDeviceIndexCounters,
   deviceIndexCounterKey,
@@ -43,12 +44,14 @@ import {
   containerDragGroup,
   applyDragContainerMembership,
   commitContainerMembership,
+  sortNodesForRenderOrder,
   containerDeletionWarning,
   containerDeletionFinalize,
   containerGatewayUnbindNotice,
   finalizeContainerAfterNodeDeletion,
   refitContainersAfterTransform,
   containerResizeMinSize,
+  autoShrinkContainerUpdates,
 } from "./acContainer";
 
 // 测试用最小节点。rotation/scale 必填:calculateNodeVisualBounds 依赖它们算半宽高,
@@ -240,11 +243,21 @@ describe("acContainer 布局", () => {
     expect(boundsGap(calculateNodeVisualBounds(shifted(near, dec.patch[0]) as any), rectOf(fitted))).toBe(CONTAINER_CLEARANCE);
   });
 
-  test("挤出豁免:已归属存活容器的设备不被推(即使与另一容器间隙不足)", () => {
+  test("挤出:归属**别的**容器的设备照样被推(容器与不属于它的设备互斥)", () => {
     const c = node("c1", "ac-vpp-box", 0, 0, 200, 200);
     const c2 = node("c2", "ac-switch-box", 900, 0, 180, 112);
-    const owned = { ...node("o", "ac-load", 140, 0), containerId: "c2" }; // 间隙 20 但归属 c2
-    expect(ejectOutsiders(c as any, [c, c2, owned] as any)).toEqual([]);
+    const owned = { ...node("o", "ac-load", 140, 0), containerId: "c2" }; // 间隙 20 且归属 c2(另一个容器)
+    const patches = ejectOutsiders(c as any, [c, c2, owned] as any);
+    // 旧口径把这台设备当「已归属,豁免」→ 拖一个容器压在别的容器成员上就叠在一起
+    expect(patches.map((p) => p.nodeId)).toEqual(["o"]);
+    expect(boundsGap(calculateNodeVisualBounds(shifted(owned, patches[0]) as any), rectOf(c))).toBe(CONTAINER_CLEARANCE);
+  });
+
+  test("挤出豁免:本容器子树内(子容器的成员)不被父容器推走", () => {
+    const c = node("c1", "ac-vpp-box", 0, 0, 400, 400);
+    const c2 = { ...node("c2", "ac-switch-box", 0, 0, 180, 112), containerId: "c1" };
+    const inner = { ...node("i", "ac-load", 0, 0), containerId: "c2" }; // 落在 c1 矩形内,但属于 c1 的子容器
+    expect(ejectOutsiders(c as any, [c, c2, inner] as any)).toEqual([]);
   });
 
   test("挤出覆盖四个方向:左半/上半区域的非成员同样被挤出,推出后间隙 = 50", () => {
@@ -326,6 +339,37 @@ describe("acContainer 布局", () => {
     expect(sorted.map((n) => n.id)).toEqual(["c1", "c2", "a", "b"]);
     // 排序是派生数组行为:原数组顺序不受影响
     expect(arr.map((n) => n.id)).toEqual(["a", "c1", "b", "c2"]);
+  });
+
+  describe("三层嵌套的渲染辅助(裁剪链 / 绘制序)", () => {
+    const outer = { ...node("A", "ac-vpp-box", 0, 0), containerId: undefined };
+    const mid = { ...node("B", "ac-switch-box", 0, 0), containerId: "A" };
+    const inner = { ...node("C", "ac-endpoint-container", 0, 0), containerId: "B" };
+    const dev = { ...node("D", "ac-load", 0, 0), containerId: "C" };
+    const dev2 = { ...node("E", "ac-load", 0, 0), containerId: "C" };
+    const nodes = [outer, mid, inner, dev, dev2] as any[];
+    const byId = new Map(nodes.map((n) => [n.id, n] as const));
+    // 画布裁剪链:containerAncestorsById 给「近→远」,reverse 后即「最外层在前」
+    const clipChainOf = (id: string) => containerAncestorsById(byId, id).reverse();
+
+    test("裁剪祖先链:最外层在前,长度=祖先容器层数", () => {
+      expect(clipChainOf("A")).toEqual([]); // 容器自身不被自己裁
+      expect(clipChainOf("B")).toEqual(["A"]);
+      expect(clipChainOf("C")).toEqual(["A", "B"]);
+      expect(clipChainOf("D")).toEqual(["A", "B", "C"]); // 设备包三层矩形
+    });
+
+    test("绘制序:容器恒在设备前、按嵌套深度升序、同深度按 index 稳序", () => {
+      // 打乱输入顺序,顺带验证排序不是「原序碰巧对」
+      const shuffled = [dev, inner, dev2, outer, mid] as any[];
+      const indexById = new Map(shuffled.map((n, index) => [n.id, index] as const));
+      const sorted = sortNodesForRenderOrder(
+        shuffled,
+        (id: string) => byId.get(id)?.containerId,
+        indexById
+      );
+      expect(sorted.map((n) => n.id)).toEqual(["A", "B", "C", "D", "E"]);
+    });
   });
 });
 
@@ -737,11 +781,11 @@ describe("新建容器纯函数", () => {
 
 // ─── 右键菜单:谓词(选中口径)与提交应用 ─────────────────────────────────
 describe("acContainer 右键菜单", () => {
-  test("选中口径:只看普通图元,容器与未知 id 一律忽略", () => {
+  test("选中口径:普通图元与容器都算成员候选(多层嵌套),未知 id 忽略", () => {
     const c = node("c1", "ac-vpp-box", 0, 0);
     const a = node("a", "ac-load", 0, 0);
-    expect(containerMemberIdsFromSelection([c, a], ["c1"])).toEqual([]);
-    expect(containerMemberIdsFromSelection([c, a], ["c1", "a"])).toEqual(["a"]);
+    expect(containerMemberIdsFromSelection([c, a], ["c1"])).toEqual(["c1"]);
+    expect(containerMemberIdsFromSelection([c, a], ["c1", "a"])).toEqual(["c1", "a"]);
     expect(containerMemberIdsFromSelection([c, a], ["nope"])).toEqual([]);
   });
 
@@ -781,14 +825,16 @@ describe("acContainer 右键菜单", () => {
     const byId = new Map(next.map((n) => [n.id, n]));
     expect(byId.get("m1")!.containerId).toBe("c1");
     expect(byId.get("c0")!.size).toEqual({ ...CONTAINER_MIN_SIZE }); // 成员走光 → 收缩
-    expect(centerIn(m.position, rectOf(byId.get("c1")!))).toBe(true);
+    // 归属落地后成员必须在自己容器矩形内。注意位置可能被**别的**容器挤开(容器与非成员设备互斥),
+    // 故断言用落地后的位置而不是入参位置 —— 容器会随让位同步长大把成员包回来。
+    expect(centerIn(byId.get("m1")!.position, rectOf(byId.get("c1")!))).toBe(true);
   });
 
-  test("加入容器:容器自身不得被打上 containerId(不允许嵌套)", () => {
+  test("加入容器:内层容器可成为外层容器成员(多层嵌套),被加入的容器自身不得自指", () => {
     const inner = node("c2", "ac-switch-box", 0, 0);
     const outer = node("c1", "ac-vpp-box", 0, 0, 180, 112);
     const next = applyAddToContainer([inner, outer] as any, outer as any, ["c1", "c2"]);
-    expect("containerId" in next.find((n) => n.id === "c2")!).toBe(false);
+    expect(next.find((n) => n.id === "c2")!.containerId).toBe("c1");
     expect("containerId" in next.find((n) => n.id === "c1")!).toBe(false);
   });
 
@@ -969,12 +1015,14 @@ describe("拖动结束归属落地", () => {
   const member = (x = 50, y = 50) => ({ ...node("m1", "ac-load", x, y), containerId: "c1" } as any);
   const byIdOf = (updates: any[]) => new Map(updates.map((n) => [n.id, n]));
 
-  test("成员非 Alt 拖动 → 容器跟随重算(扩展跟随),归属不变", () => {
+  test("成员非 Alt 拖动 → 容器只扩不缩(原矩形保留,成员超出才向外扩),归属不变", () => {
     const nodes = [container(), member(300, 300)]; // 拖动后位置
     const { updates } = applyDragContainerMembership({ nodes, movedIds: ["m1"], altKey: false, repelNonMembers: true });
     const c1 = byIdOf(updates).get("c1")!;
-    expect(c1.size).toEqual({ ...CONTAINER_MIN_SIZE });
+    expect(c1.size.width).toBeGreaterThan(200); // 成员超出 → 向外扩
     expect(centerIn({ x: 300, y: 300 }, rectOf(c1))).toBe(true); // 容器已包住成员
+    expect(c1.position.x - c1.size.width / 2).toBeLessThanOrEqual(-100); // 原矩形仍完整保留(没有重新居中)
+    expect(c1.position.y - c1.size.height / 2).toBeLessThanOrEqual(-100);
     expect(updates.some((u) => u.id === "m1" && !u.containerId)).toBe(false);
   });
 
@@ -1413,6 +1461,14 @@ describe("容器手动尺寸", () => {
     expect(after.size).toEqual(fitContainerToMembers(manual, [far]).size);
   });
 
+  test("拖动容器内设备(不按 Alt):容器只扩不缩,不被打回成员包围盒", () => {
+    const manual = node("c1", "ac-vpp-box", 500, 400, 400, 300) as any;
+    const m = { ...node("m1", "ac-load", 500, 400, 60, 40), containerId: "c1" };
+    const { updates } = applyDragContainerMembership({ nodes: [manual, m], movedIds: ["m1"], altKey: false, repelNonMembers: true });
+    const after = updates.find((n) => n.id === "c1");
+    expect(after ? after.size : manual.size).toEqual({ width: 400, height: 300 });
+  });
+
   test("容器不在拖动集时照常 refit:成员 Alt 拖出 → 收缩回最小尺寸", () => {
     const bigMember = { ...node("m1", "ac-load", 500, 400, 300, 200), containerId: "c1" };
     const fitted = fitContainerToMembers(node("c1", "ac-vpp-box", 500, 400, 360, 224) as any, [bigMember]);
@@ -1440,6 +1496,38 @@ describe("容器手动尺寸", () => {
       nodes: [manual, node("d1", "ac-load", 900, 400) as any], movedIds: ["d1"], altKey: false, repelNonMembers: true
     });
     expect(updates.find((n) => n.id === "c1")!.size).toEqual({ ...CONTAINER_MIN_SIZE });
+  });
+});
+
+// ─── 自动收缩:选中容器 → 缩到恰好包住全部成员(内壁 CONTAINER_PADDING 固定间距) ──
+describe("自动收缩(autoShrinkContainerUpdates)", () => {
+  test("大容器 → 收缩到成员包围盒 + 四周 CONTAINER_PADDING,仍完整包住成员", () => {
+    const c = node("c1", "ac-vpp-box", 500, 400, 600, 500) as any;
+    const m = { ...node("m1", "ac-load", 500, 400, 200, 150), containerId: "c1" };
+    const updates = autoShrinkContainerUpdates([c, m], ["c1"]);
+    expect(updates).toHaveLength(1);
+    const after = updates[0];
+    expect(after.size).toEqual({ width: 200 + CONTAINER_PADDING * 2, height: 150 + CONTAINER_PADDING * 2 });
+    const r = rectOf(after);
+    const b = { left: m.position.x - 100, right: m.position.x + 100, top: m.position.y - 75, bottom: m.position.y + 75 };
+    expect(r.x1).toBeCloseTo(b.left - CONTAINER_PADDING);
+    expect(r.y1).toBeCloseTo(b.top - CONTAINER_PADDING);
+  });
+
+  test("已经恰好包住 → 无变化(空 updates);传入非容器 id 忽略", () => {
+    const c = node("c1", "ac-vpp-box", 500, 400, 200, 200) as any;
+    const m = { ...node("m1", "ac-load", 500, 400, 40, 30), containerId: "c1" };
+    const tight = fitContainerToMembers(c, [m]);
+    expect(autoShrinkContainerUpdates([tight, m], ["c1"])).toEqual([]);
+    expect(autoShrinkContainerUpdates([c, m], ["m1"])).toEqual([]);
+  });
+
+  test("无成员 → 缩到最小尺寸(中心不动)", () => {
+    const c = node("c1", "ac-vpp-box", 300, 200, 400, 300) as any;
+    const updates = autoShrinkContainerUpdates([c], ["c1"]);
+    expect(updates).toHaveLength(1);
+    expect(updates[0].size).toEqual({ ...CONTAINER_MIN_SIZE });
+    expect(updates[0].position).toEqual({ x: 300, y: 200 });
   });
 });
 
@@ -1521,7 +1609,7 @@ describe("缺省值兜底(无 name 的异常节点)", () => {
     const nameless = { ...node("c1", "ac-vpp-box", 0, 0, 200, 200), name: undefined } as any;
     const m = { ...node("m1", "ac-load", 50, 50), containerId: "c1" } as any;
     const text = containerDeletionWarning([nameless, m] as any, ["c1"])!;
-    expect(text).toBe("容器「」内有 1 个成员，删除后成员将散出（不随容器删除）。确认删除？");
+    expect(text).toBe("容器「」内有 1 个成员，删除时可选「级联删除」（连同内部图元一并删除）或「提升到外层」（成员保留）。请选择：");
     // 对照组:容器有 name → 文案带真名(证伪「恒空名」)
     expect(containerDeletionWarning([{ ...nameless, name: "虚拟电厂1" }, m] as any, ["c1"]))
       .toContain("容器「虚拟电厂1」内有 1 个成员");

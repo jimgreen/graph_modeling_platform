@@ -15,6 +15,7 @@ import { cloneEdgeEditablePoints, type AlignDirection,
   type Point,
   type RoutedEdge } from "./model";
 import { clampNumber } from "./canvasViewport";
+import { containerDescendantIds } from "./model";
 import { containerMemberNodes, isContainerNode } from "./acContainer";
 
 export const CANVAS_EMPTY_SELECTION_MESSAGE = "当前没有被选中图元。";
@@ -537,7 +538,19 @@ export function buildCanvasClipboard(
   );
   const nodeSelection = new Set(expandedSelection.nodeIds);
   const edgeSelection = new Set(expandedSelection.edgeIds);
-  if (shouldExpandGroups) {
+  const nodesById = new Map(nodes.map((node) => [node.id, node]));
+  // 选中容器 = 选中整棵子树(嵌套容器递归),否则复制/剪切出来的容器是空壳;
+  // 反向不成立:选中子设备不回选祖先容器(与拖动口径一致)
+  const selectedContainerIds = [...nodeSelection].filter((nodeId) => {
+    const node = nodesById.get(nodeId);
+    return node ? isContainerNode(node) : false;
+  });
+  for (const containerId of selectedContainerIds) {
+    for (const descendantId of containerDescendantIds(nodes, containerId)) {
+      nodeSelection.add(descendantId);
+    }
+  }
+  if (shouldExpandGroups || selectedContainerIds.length > 0) {
     for (const edge of edges) {
       if (nodeSelection.has(edge.sourceId) && nodeSelection.has(edge.targetId)) {
         edgeSelection.add(edge.id);
@@ -594,8 +607,8 @@ export function buildCanvasClipboard(
           params: { ...node.params },
           terminals: node.terminals.map((terminal) => ({ ...terminal, anchor: { ...terminal.anchor } }))
         };
-        // 副本不继承归属:粘贴后容器与成员的 id 全换,继承来的 containerId 恒悬空(跨模型粘贴更是必然)
-        delete copy.containerId;
+        // 副本的 containerId 保留到克隆期再处理:整棵子树一起复制时,克隆期能在 idMap 里
+        // 找到新父 id 并改指(跨模型/只复制子节点时找不到 → 删字段,语义仍是「副本不继承外部归属」)
         // 容器副本的绑定同样失效(绑的是原图设备 id):清绑定 + 关口置 0,避免粘贴出「开着口的空绑定」
         if (isContainerNode(node)) {
           delete copy.params.bound_device_id;
@@ -706,10 +719,14 @@ export function cloneCanvasClipboard(
       params: remapRoutableLineEndpointNodeRefs(node.params, idMap),
       terminals: node.terminals.map((terminal) => ({ ...terminal, anchor: { ...terminal.anchor } }))
     });
-    // 归属/绑定剥离的最后一关:粘贴、模板落点、以及**存量已持久化模板**(剪贴板 JSON 早于本功能落库,
-    // 构建期剥离对它无效)全部经此克隆。与 buildCanvasClipboard 处同款,重复执行是幂等的(删已删的键、
-    // 关口再置一次 "0"),不会双剥出 bug;副本 id 全换,继承来的归属与绑定恒悬空。
-    delete copy.containerId;
+    // 归属剥离的最后一关:粘贴、模板落点、以及**存量已持久化模板**(剪贴板 JSON 早于本功能落库,
+    // 构建期不再剥离)全部经此克隆。父容器也在本次复制范围内时改指新父 id(嵌套子树的父子关系随副本保留);
+    // 父不在副本里(跨模型粘贴、只复制子节点、老模板)→ 删字段,不留悬空归属。
+    if (node.containerId && idMap.has(node.containerId)) {
+      copy.containerId = idMap.get(node.containerId);
+    } else {
+      delete copy.containerId;
+    }
     if (isContainerNode(node)) {
       delete copy.params.bound_device_id;
       copy.params.is_gateway = "0";

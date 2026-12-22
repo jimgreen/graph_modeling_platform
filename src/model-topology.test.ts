@@ -2998,8 +2998,8 @@ test("treats duplicate identity and voltage setpoint deviations as non-blocking 
   expect(isBlockingTopologyValidationError({ type: "voltage-setpoint-deviation" })).toBe(false);
 });
 
-test("categorizeTopologyErrorType 把 23 种告警逐条分到四类（电压 / 容量 / 拓扑 / 其他）", () => {
-  // 分组表与 `TopologyValidationErrorType` 联合类型一一对应，23 条不多不少。
+test("categorizeTopologyErrorType 把 24 种告警逐条分到四类（电压 / 容量 / 拓扑 / 其他）", () => {
+  // 分组表与 `TopologyValidationErrorType` 联合类型一一对应，24 条不多不少。
   // 新增告警类型时这条会提醒补充分组（新增类型默认落 "other"，此处即期望）。
   const grouped: Record<"voltage" | "capacity" | "topology" | "other", string[]> = {
     voltage: [
@@ -3025,7 +3025,8 @@ test("categorizeTopologyErrorType 把 23 种告警逐条分到四类（电压 / 
       "terminal-type-mismatch",
       "same-bus-endpoints",
       "same-topology-node-endpoints",
-      "transformer-island-short"
+      "transformer-island-short",
+      "endpoint-container-external-link"
     ],
     other: [
       "device-enum-invalid",
@@ -3035,9 +3036,9 @@ test("categorizeTopologyErrorType 把 23 种告警逐条分到四类（电压 / 
     ]
   };
   const all = Object.values(grouped).flat();
-  expect(all).toHaveLength(23);
+  expect(all).toHaveLength(24);
   // 分组之间不得重名（否则同一个 type 会被两条断言同时覆盖）
-  expect(new Set(all).size).toBe(23);
+  expect(new Set(all).size).toBe(24);
 
   for (const [category, types] of Object.entries(grouped)) {
     for (const type of types) {
@@ -4257,14 +4258,55 @@ describe("模型关联项目索引：编表口径", () => {
     expect(modelAssociationProjectIndexesForSchemes(schemes as never)["厂站"]).toEqual(["3"]);
   });
 
-  test("交流端点容器自身参与拓扑，但其内部设备不产生拓扑错误", () => {
+  test("交流端点容器自身参与外部拓扑，内部设备自成一体但照样校验", () => {
     const container = createDefaultNode("ac-endpoint-container", { x: 100, y: 100 });
     container.terminals[0].vbase = "10";
+    container.params.container_topology_check = "1";
     const member = createDefaultNode("ac-load", { x: 120, y: 120 });
     member.containerId = container.id;
     const errors = validateTopology([container, member], [], { includeVoltageSetpointDeviations: false });
-    expect(errors.some((error) => error.nodeId === member.id)).toBe(false);
+    // 成员悬空：在容器内部域里报（不再被整体剔除）
+    expect(errors.some((error) => error.nodeId === member.id)).toBe(true);
+    // 容器自身顶部端子未接：在外部域里报
     expect(errors.some((error) => error.nodeId === container.id)).toBe(true);
+  });
+
+  test("端点容器内部成员互连后内部域不再报悬空，容器自身仍独立校验", () => {
+    const container = createDefaultNode("ac-endpoint-container", { x: 100, y: 100 });
+    container.terminals[0].vbase = "10";
+    container.params.container_topology_check = "1";
+    const source = createDefaultNode("ac-source", { x: 120, y: 120 });
+    const other = createDefaultNode("ac-source", { x: 120, y: 160 });
+    source.name = "内部电源A";
+    other.name = "内部电源B";
+    for (const node of [source, other]) {
+      node.containerId = container.id;
+      node.terminals[0].vbase = "10";
+    }
+    const errors = validateTopology([container, source, other], [
+      { id: "internal-edge", sourceId: source.id, targetId: other.id, sourceTerminalId: "t1", targetTerminalId: "t1" }
+    ], { includeVoltageSetpointDeviations: false });
+    expect(errors.some((error) => error.nodeId === source.id || error.nodeId === other.id)).toBe(false);
+    expect(errors.some((error) => error.nodeId === container.id)).toBe(true);
+  });
+
+  test("端点容器内部成员与外部设备直连时报跨边界错误", () => {
+    const container = createDefaultNode("ac-endpoint-container", { x: 100, y: 100 });
+    container.terminals[0].vbase = "10";
+    container.params.container_topology_check = "1";
+    const member = createDefaultNode("ac-source", { x: 120, y: 120 });
+    member.containerId = container.id;
+    member.terminals[0].vbase = "10";
+    const outside = createDefaultNode("ac-source", { x: 320, y: 120 });
+    outside.terminals[0].vbase = "10";
+    const errors = validateTopology([container, member, outside], [
+      { id: "cross-edge", sourceId: member.id, targetId: outside.id, sourceTerminalId: "t1", targetTerminalId: "t1" }
+    ], { includeVoltageSetpointDeviations: false });
+    expect(errors).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: "endpoint-container-external-link", edgeId: "cross-edge" })
+    ]));
+    expect(isBlockingTopologyValidationError({ type: "endpoint-container-external-link" })).toBe(true);
+    expect(categorizeTopologyErrorType("endpoint-container-external-link")).toBe("topology");
   });
 
   test("交流端点容器顶部端子可以连接普通交流设备", () => {
@@ -4302,9 +4344,37 @@ describe("模型关联项目索引：编表口径", () => {
 
   test("普通交流容器内部设备仍参与拓扑校验", () => {
     const container = createDefaultNode("ac-switch-box", { x: 100, y: 100 });
+    container.params.container_topology_check = "1";
     const member = createDefaultNode("ac-load", { x: 120, y: 120 });
     member.containerId = container.id;
     const errors = validateTopology([container, member], [], { includeVoltageSetpointDeviations: false });
     expect(errors.some((error) => error.nodeId === member.id)).toBe(true);
+  });
+
+  test("内部是否拓扑检查默认关闭:容器内部设备不参与校验,容器自身照旧参与", () => {
+    // 两种容器都要覆盖:开关是通用属性,不只端点容器有
+    for (const kind of ["ac-switch-box", "ac-endpoint-container"] as const) {
+      const container = createDefaultNode(kind, { x: 100, y: 100 });
+      container.terminals.forEach((terminal) => {
+        terminal.vbase = "10";
+      });
+      const member = createDefaultNode("ac-load", { x: 120, y: 120 });
+      member.containerId = container.id;
+      const errors = validateTopology([container, member], [], { includeVoltageSetpointDeviations: false });
+      // 成员悬空不报（默认关）
+      expect(errors.some((error) => error.nodeId === member.id)).toBe(false);
+    }
+  });
+
+  test("开启内部拓扑检查后成员重新参与校验（普通容器并入外部拓扑）", () => {
+    const container = createDefaultNode("ac-switch-box", { x: 100, y: 100 });
+    const member = createDefaultNode("ac-load", { x: 120, y: 120 });
+    member.containerId = container.id;
+    // 同一个成员两次校验:关着不报,父容器开关打开后立刻被查到
+    expect(validateTopology([container, member], [], { includeVoltageSetpointDeviations: false })
+      .some((error) => error.nodeId === member.id)).toBe(false);
+    const checked = { ...container, params: { ...container.params, container_topology_check: "1" } };
+    expect(validateTopology([checked, member], [], { includeVoltageSetpointDeviations: false })
+      .some((error) => error.nodeId === member.id)).toBe(true);
   });
 });

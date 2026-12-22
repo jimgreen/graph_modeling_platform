@@ -12,6 +12,7 @@ import {
   inferESection,
   resolveEffectiveTemplateParameterDefinitions,
   templateDerivedComponentLibraryInfo,
+  normalizeDeviceEnglishName,
   type DeviceParameterDefinition,
   type DeviceStateDefinition,
   type DeviceTemplate,
@@ -3526,7 +3527,7 @@ export function createSaveCustomDeviceTemplate(__appScope: DeviceDefinitionScope
     const template: DeviceTemplate = {
       kind: customKind,
       label: componentLabel,
-      englishName: requestedEnglishName,
+      englishName: normalizeDeviceEnglishName(requestedEnglishName) || requestedEnglishName,
       componentClass: classMetadata.className,
       categoryLibrary: categoryLibraryName,
       size: sourceDraft.size,
@@ -3902,7 +3903,7 @@ export function createSaveBuiltinDeviceDefinitionFromCustomDraft(__appScope: Dev
       ...existingExactOverride,
       kind: template.kind,
       label: componentLabel,
-      englishName: componentEnglishName,
+      englishName: normalizeDeviceEnglishName(componentEnglishName) || componentEnglishName,
       params: {
         ...(existingExactOverride?.params ?? {}),
         backgroundImage,

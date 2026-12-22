@@ -11,7 +11,9 @@ import {
   containerMemberOptions,
   containerMembershipCommit,
   containerSelectOptions,
+  containerTopologyCheckUpdates,
   isContainerNode,
+  isContainerTopologyCheckEnabled,
   withNodeUpdates,
 } from "../acContainer";
 import { BUILTIN_VOLTAGE_LEVELS, MODEL_TYPES, formatPowerBaseDisplayValue } from "../model";
@@ -494,20 +496,24 @@ function AppRightPanelContent({ scope, embedded = false }: { scope: Record<strin
     }
   };
 
-  // 容器下拉选项:nodes 未变则复用(逐渲染重建 = 每次两趟 O(n) 过滤);键含选中容器 id 的候选另算
-  const containerSelectItems = useMemo(() => containerSelectOptions(nodes), [nodes]);
+  // 容器下拉选项:nodes / 选中节点变才重建(逐渲染重建 = 每次两趟 O(n) 过滤)。
+  // 第二参排除「自己 + 全部后代」——否则把父容器挂到自己的子孙里会成环
+  const containerSelectItems = useMemo(
+    () => containerSelectOptions(nodes, inspectorSelectedNode?.id),
+    [nodes, inspectorSelectedNode?.id]
+  );
   const containerMemberSelectItems = useMemo(
     () => (inspectorSelectedNode && isContainerNode(inspectorSelectedNode) ? containerMemberOptions(nodes, inspectorSelectedNode.id) : []),
     [nodes, inspectorSelectedNode?.id]
   );
 
-  // 所属容器行:容器节点自身不显示(容器不允许嵌套);选项 = 画布上的容器节点。
+  // 所属容器行:容器节点也可嵌套(挂到外层容器),因此容器同样显示此行;选项已排除自身与全部后代(防环)。
   // 两张属性表都要挂(is_container 的容器设备走容器参数表,普通设备走通用参数表),漏一处该设备就看不到/解除不了归属。
   // 位置:紧随「所属模型」行(parent 行)之后 —— 两处都在 rows/keys 遍历里插在 parent 行后;
   // 仅当行集里没有 parent 行(如定义被清空)才回落渲染到表顶,保证该行不会整行消失。
   const renderContainerRow = () => {
     const node = inspectorSelectedNode;
-    if (!node || isContainerNode(node)) {
+    if (!node) {
       return null;
     }
     return (
@@ -533,7 +539,27 @@ function AppRightPanelContent({ scope, embedded = false }: { scope: Record<strin
     }
     const gateway = node.params?.is_gateway === "1" ? "1" : "0";
     const boundDeviceId = String(node.params?.bound_device_id ?? "");
+    const topologyChecked = isContainerTopologyCheckEnabled(node);
     return (<>
+      <tr>
+        {batchEditors.renderChineseParamHeader("container_topology_check", "内部是否拓扑检查")}
+        <td>
+          <InlineEditableValue
+            value={topologyChecked ? "1" : "0"}
+
+            options={[{ value: "0", label: "否" }, { value: "1", label: "是" }]}
+            onCommit={(nextValue) => {
+              // 继承口径:改父容器时连全部子孙容器一起写,不留「子容器持有相反值」的脏组合
+              const updates = containerTopologyCheckUpdates(nodes, node.id, nextValue === "1");
+              if (updates.length === 0) {
+                return;
+              }
+              pushUndoSnapshot(true, false, undoScopeForGraphPatch(updates.map((update) => update.id), []), "内部是否拓扑检查");
+              patchGraphNodes(updates);
+            }}
+          />
+        </td>
+      </tr>
       <tr>
         {batchEditors.renderChineseParamHeader("is_gateway", "是否作为关口设备")}
         <td>

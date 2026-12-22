@@ -1,5 +1,5 @@
 import { memo, useState, useRef } from "react";
-import { containerAssignedIdsFromSelection, containerMemberIdsFromSelection } from "../acContainer";
+import { containerAssignedIdsFromSelection, containerMemberIdsFromSelection, isContainerNode } from "../acContainer";
 import type { ViewSectionInputs } from "./appViewRenderBoundary";
 import type { GraphTemplate } from "./appCoreCanvasUtilities";
 
@@ -14,8 +14,8 @@ export const AppContextMenus = memo(function AppContextMenus({ scope }: AppConte
   const {
     AlignCenterHorizontal, ArrowDown, ArrowUp, ArrowUpRight, BoxSelect, ChevronRight, ChevronsDown, ChevronsUp, CircleDot,
     Copy, Download, FileInput, FolderOpen, Grid2X2, Group, Layers, Layers2,
-    Minus, Pencil, Plus, Redo2, Route, Save, ScanSearch, Scissors, Trash2, Type,
-    Undo2, Ungroup, Zap, ZapOff, activeLayerNodes, activeSelectedNodeIds, addDefaultMeasurementsToNode, addManualBendFromContextMenu, addToContainer,
+    Minus, Pencil, Plus, Redo2, Route, Save, ScanSearch, Scissors, Shrink, Trash2, Type,
+    Undo2, Ungroup, Zap, ZapOff, activeLayerNodes, activeSelectedNodeIds, addDefaultMeasurementsToNode, addManualBendFromContextMenu, addToContainer, autoShrinkContainer,
     addRoutableLineBendFromContextMenu, adjustSelectedDisplayLayer, autoAlignCanvasGraphics, autoSpreadCanvasGraphics, canAddTemplateFromSelection, canGroupSelectedGraphics, canUngroupSelectedGraphics, canvasClipboard,
     contextMeasurementGroup, contextMeasurementNode, contextMenu, contextMenuClassName, contextMenuForEdge, contextMenuForNode, contextMenuForRoutableLine, contextMenuForSelection,
     contextMenuFromElementTree, contextMenuJumpToModel, contextMenuRef, contextMenuStyle, contextMenuTarget, contextSelectionCount, copyProjectRecord, copySchemeRecord, copySelection,
@@ -44,6 +44,9 @@ export const AppContextMenus = memo(function AppContextMenus({ scope }: AppConte
   const containerMenuCountsVisible = Boolean(contextMenuForNode && isEditMode);
   const containerAddableCount = containerMenuCountsVisible ? containerMemberIdsFromSelection(nodes, activeSelectedNodeIds).length : 0;
   const containerAssignedCount = containerMenuCountsVisible ? containerAssignedIdsFromSelection(nodes, activeSelectedNodeIds).length : 0;
+  const containerShrinkableCount = containerMenuCountsVisible
+    ? activeSelectedNodeIds.filter((id: string) => { const node = nodes.find((n: any) => n.id === id); return Boolean(node && isContainerNode(node)); }).length
+    : 0;
   return (<>
 {contextMenu && (<div ref={contextMenuRef} className={contextMenuClassName(contextMenu)} data-canvas-context-menu="true" style={contextMenuStyle(contextMenu)}>
           {isEditMode && contextMenuFromElementTree && contextMenuForSelection && contextSelectionCount > 0 && (<button onClick={() => runContextMenuAction(deleteSelection)}>
@@ -149,6 +152,10 @@ export const AppContextMenus = memo(function AppContextMenus({ scope }: AppConte
               {contextMenuForNode && containerAssignedCount > 0 && (isEditMode ? (<button onClick={() => runContextMenuAction(removeFromContainer)}>
                   <Minus size={14}/>
                   移出容器
+                </button>) : null)}
+              {contextMenuForNode && containerShrinkableCount > 0 && (isEditMode ? (<button onClick={() => runContextMenuAction(autoShrinkContainer)}>
+                  <Shrink size={14}/>
+                  自动收缩
                 </button>) : null)}
               {contextMenuForNode && canAddTemplateFromSelection && (isEditMode ? (<button onClick={() => runContextMenuAction(openAddTemplateDialog)}>
                   <Grid2X2 size={14}/>

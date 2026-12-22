@@ -43,6 +43,7 @@ describe("createMoveSelection 容器接入", () => {
       boundedDeltaForNodes: (_ids: string[], _positions: unknown, dx: number, dy: number) => ({ x: dx, y: dy }),
       boundedDeltaForMoveGeometry: (_ids: string[], _edgeIds: unknown, _edges: unknown, _positions: unknown, _points: unknown, _routes: unknown, dx: number, dy: number) => ({ x: dx, y: dy }),
       applyCanvasBounds: vi.fn(),
+      canvasBoundsForAutoExpandedGraphContent: (bounds: any) => bounds,
       nextNodesForMovedGraphCommit: () => nodes,
       busNodeIdSet: new Set<string>(),
       synchronousEdgeAdjustmentCandidates: () => [],
@@ -91,6 +92,7 @@ describe("拖动落地 toast 接线", () => {
       scope: {
         adjustEdgesAfterNodeMove: (edges: unknown[]) => edges,
         applyCanvasBounds: vi.fn(),
+        canvasBoundsForAutoExpandedGraphContent: (bounds: any) => bounds,
         applyNodeTerminalSnap: (d: any) => d,
         boundedDeltaForMoveGeometry: (_a: unknown, _b: unknown, _c: unknown, _d: unknown, _e: unknown, _f: unknown, dx: number, dy: number) => ({ x: dx, y: dy }),
         buildMovedNodeUpdates: (ids: string[], positions: Record<string, { x: number; y: number }>, d: { x: number; y: number }) =>
@@ -583,6 +585,7 @@ describe("createFinishNodeDrag 提交前早退", () => {
     const routePreserveEdgeIdsForMovedNodes = vi.fn(() => new Set<string>(["e1"]));
     Object.assign(scope, {
       applyCanvasBounds: vi.fn(),
+      canvasBoundsForAutoExpandedGraphContent: (bounds: any) => bounds,
       buildMovedNodeUpdates: () => [],
       canvasBoundsForMoveDelta: () => ({ width: 800, height: 400 }),
       externalMoveCandidateEdges: () => [],

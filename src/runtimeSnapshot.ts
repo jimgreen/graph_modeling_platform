@@ -8,6 +8,7 @@ import { parseEDeviceDefinitionFile } from "./model-eexport";
 import { eDeviceTemplateSingleTypeMismatchMessage } from "./eDeviceTemplateTypePolicy";
 import { decodeAuto } from "./encoding/gbk";
 import { buildDomOutline, serializeDomHtml } from "./runtimeDom";
+import { isContainerKind, sanitizeContainerLinks } from "./model";
 
 /** 可用 runtime resource 类型 */
 export type RuntimeSnapshotResource =
@@ -230,20 +231,64 @@ const buildModelRows = (appScope: Record<string, any>): ParamRow[] => {
 
 // ---- tree tab：从 nodes + groups 构建简化树 ----
 
-const buildTreeNodes = (appScope: Record<string, any>): TreeNode[] => {
-  const nodes: any[] = appScope.nodes ?? [];
+// 树只需要这几列;显式给形状,别用 any(仓库有「显式 any 只减不增」守卫)
+type TreeSourceNode = { id: string; name?: unknown; kind?: unknown; containerId?: string | null; layerId?: string | null };
+
+export const buildTreeNodes = (appScope: Record<string, any>): TreeNode[] => {
+  // 只读输出通道:入口再清一次脏归属(恒等时返回同一引用,代价接近零)。
+  // 否则父链带环的节点两边都不是 root,会在树里整体消失且没有任何错误信号。
+  const nodes: TreeSourceNode[] = sanitizeContainerLinks(appScope.nodes ?? []);
   const groups: any[] = appScope.groups ?? [];
+  // 容器嵌套:父引用有效的节点挂到父容器的 children 下,其余为顶层条目。
+  // 判据逐层做(跨图层父引用按顶层处理 —— 图层各自独立渲染,跨层挂树只会让树与画布不一致)。
+  const nodeByIdForTree = new Map<string, TreeSourceNode>(nodes.map((n) => [n.id, n] as const));
+  const parentIdOf = (n: TreeSourceNode, layerMembers: Set<string>): string | null => {
+    const parentId = n.containerId ?? undefined;
+    if (!parentId || parentId === n.id || !layerMembers.has(parentId)) return null;
+    const parentKind = nodeByIdForTree.get(parentId)?.kind;
+    return typeof parentKind === "string" && isContainerKind(parentKind) ? parentId : null;
+  };
+  const buildNodeTree = (n: TreeSourceNode, childrenByParentId: Map<string, TreeSourceNode[]>, seen: Set<string>): TreeNode => {
+    const entry: TreeNode = { id: safeStr(n.id), name: safeStr(n.name), kind: safeStr(n.kind) };
+    const children = (childrenByParentId.get(n.id) ?? []).filter((child) => !seen.has(child.id));
+    if (children.length > 0) {
+      // 单 Set 进栈 add / 出栈 delete:每层拷一份是 O(n²) 分配,而树接口被 v1 / MCP 高频调用
+      seen.add(n.id);
+      for (const child of children) seen.add(child.id);
+      entry.children = children.map((child) => buildNodeTree(child, childrenByParentId, seen));
+      for (const child of children) seen.delete(child.id);
+      seen.delete(n.id);
+    }
+    return entry;
+  };
   // 按 layer 分组
   const byLayer = new Map<string, TreeNode>();
+  const nodesByLayer = new Map<string, TreeSourceNode[]>();
   for (const n of nodes) {
     const layerId: string = n.layerId ?? "";
-    if (!byLayer.has(layerId)) {
-      byLayer.set(layerId, { id: `layer:${layerId}`, name: `图层 ${layerId.slice(0, 8)}`, kind: "layer", children: [] });
+    const layerNodes = nodesByLayer.get(layerId);
+    if (layerNodes) layerNodes.push(n);
+    else nodesByLayer.set(layerId, [n]);
+  }
+  for (const [layerId, layerNodes] of nodesByLayer) {
+    const layerMembers = new Set<string>(layerNodes.map((n) => n.id));
+    const childrenByParentId = new Map<string, TreeSourceNode[]>();
+    const roots: TreeSourceNode[] = [];
+    for (const n of layerNodes) {
+      const parentId = parentIdOf(n, layerMembers);
+      if (!parentId) {
+        roots.push(n);
+        continue;
+      }
+      const bucket = childrenByParentId.get(parentId);
+      if (bucket) bucket.push(n);
+      else childrenByParentId.set(parentId, [n]);
     }
-    byLayer.get(layerId)!.children!.push({
-      id: safeStr(n.id),
-      name: safeStr(n.name),
-      kind: safeStr(n.kind)
+    byLayer.set(layerId, {
+      id: `layer:${layerId}`,
+      name: `图层 ${layerId.slice(0, 8)}`,
+      kind: "layer",
+      children: roots.map((n) => buildNodeTree(n, childrenByParentId, new Set([n.id])))
     });
   }
   // groups 作为独立组

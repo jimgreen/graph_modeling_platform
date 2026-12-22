@@ -51,6 +51,7 @@ import {
   DEFAULT_POWER_UNIT,
   DEFAULT_CURRENT_UNIT,
   DEVICE_LIBRARY_BY_KIND,
+  normalizeDeviceEnglishName,
   topologyNodeNumberForEField,
   normalizeTemplateDefinitionList,
   validateNodeEnumParameters,
@@ -75,6 +76,18 @@ import {
   containerSectionsForKind,
 } from "./e-section-schema.ts";
 
+/**
+ * E 设备类型（dev_type）取值 = 图元英文名。
+ *
+ * `englishName` 是图元库里的显示名（已统一成小写连字符），没有声明的内置图元回落 `kind`；
+ * 两者都不是设备类库名（ACGenerator 之类）——类库名只用于段名与接口定义键。
+ */
+export function deviceTypeEnglishName(kind: string): string {
+  const baseKind = baseDeviceKind(kind);
+  const template = DEVICE_LIBRARY_BY_KIND.get(baseKind);
+  return normalizeDeviceEnglishName(template?.englishName) || normalizeDeviceEnglishName(baseKind) || baseKind;
+}
+
 function getRawEParamValue(
   key: string,
   node: Pick<ModelNode, "kind" | "name" | "nodeNumber" | "terminals" | "params">,
@@ -85,13 +98,10 @@ function getRawEParamValue(
     return node.name;
   }
   if (key === "dev_type") {
-    // 容器例外:容器的 dev_type 是容器元件英文名(与容器段导出同值),段名 ACContainer 不是设备类,不能当默认值
+    // dev_type = 图元英文名(englishName，显示名已是小写连字符)，回落 kind。
+    // 容器同样走这条：容器英文名就是 kind(ac-switch-box 等)，段名 ACContainer 不是设备类，不能当默认值。
     const kindName = baseDeviceKind(node.kind);
-    if (isContainerKind(kindName)) {
-      return kindName;
-    }
-    const derivedInfo = templateDerivedComponentLibraryInfo({ kind: node.kind, params: node.params });
-    return derivedInfo?.derivedComponentLibrary || section || kindName;
+    return deviceTypeEnglishName(kindName);
   }
   if (section === "HydroStorage" && key === "rated_capacity") {
     return deviceParamValue(node.params, "rated_capacity") ?? deviceParamValue(node.params, "capacity") ?? "";
@@ -1181,10 +1191,9 @@ function applyEInterfaceDefinitionToRecord(
   const fields = eParameterFieldsFromInterfaceDefinition(record.section, interfaceDefinition);
   const params: Record<string, string> = {};
   for (const field of fields) {
-    // 容器例外:容器段 dev_type 是容器元件英文名(记录里已写好),不能按「段名即设备类」改写成 ACContainer
-    // 判据与 inferESection 同源(先 baseDeviceKind 再判,同 getRawEParamValue 的容器分支)
-    const sourceValue = field.sourceName === "dev_type" && !isContainerKind(baseDeviceKind(record.kind))
-      ? record.section || baseDeviceKind(record.kind.split(":", 1)[0])
+    // dev_type 一律取图元英文名(不是段名/类库名)；容器英文名就是 kind，两种走同一条。
+    const sourceValue = field.sourceName === "dev_type"
+      ? deviceTypeEnglishName(record.kind.split(":", 1)[0])
       : record.params[field.sourceName] ?? "";
     const value = field.definition ? enumExportValueForDefinition(field.definition, sourceValue) : sourceValue;
     if (value !== "") {
@@ -1303,6 +1312,25 @@ function finalizeContainerCrossRefs(
       record.params.container_id = isTemplateMode
         ? `${containerFinal.table}_${containerFinal.idx}`
         : containerFinal.idx;
+    }
+    // 多层嵌套:容器行的父容器行号定稿(裸 idx,与成员表 container_idx 同口径)。
+    // 父容器无记录/被列空守卫剔除时保留构建期局部 idx,不产出半个引用。
+    // 裸 idx 之所以够用:容器行按能流落四张互不相干的表(ACContainer/DCContainer/HydroContainer/HeatContainer),
+    // 跨族嵌套会让父行号指到别的表的同号行。**同族由成员规则保证**——judgeContainerMembership /
+    // enforceContainerMembership / containerSelectOptions / containerMembershipCommit / applyAddToContainer
+    // 一律拒绝跨族,加载/保存两侧 sanitizeContainerLinks 把跨族父按悬空清掉。此处不再加表名限定。
+    const parentContainerNodeId = String(record.params._parent_container_node_id ?? "");
+    if (parentContainerNodeId) {
+      // 列名统一叫 parent:既与 E 接口定义(模板态)的固定字段同名(见 e-file.ts 的
+      // E_DEVICE_INTERFACE_FIXED_FIELD_NAMES),也是内置列的列名。模板把该列裁掉时不写,不硬塞列。
+      const containerColumns = record.columns ?? E_SECTION_COLUMNS[record.section] ?? [];
+      const parentFinal = containerFinalById.get(parentContainerNodeId);
+      if (parentFinal && containerColumns.includes("parent")) {
+        record.params.parent = parentFinal.idx;
+      } else {
+        // 模板把 parent 列裁掉时,构建期那格「局部 idx 兜底」不能留在记录里 —— 会导出一个指向错行的父行号
+        delete record.params.parent;
+      }
     }
     // `_bound_device_id` 是构建阶段注入的内部字段(下划线前缀不成列),只容器记录带
     const boundDeviceId = String(record.params._bound_device_id ?? "");
@@ -1526,7 +1554,7 @@ function attachContainerIdToDeviceRecords(
     return;
   }
   for (const record of records) {
-    // 容器自身不属于任何容器(不允许嵌套)
+    // 容器行的归属列走 `parent`(见 finalizeContainerCrossRefs),不吃设备的 `container_id`
     if (CONTAINER_TABLE_SECTIONS.has(record.section)) {
       continue;
     }
@@ -1822,6 +1850,8 @@ export function buildEDeviceRecords(project: ProjectFile, options: EFileExportOp
         ? mergeRealbsSectionForTemplate(inferESection(boundNode.kind, boundNode.params), hasTemplateConfigValue, interfaceDefinitionBySection)
         : "";
       const boundTable = boundSection ? eOutputSectionName(boundSection, interfaceDefinitionBySection, options) : "";
+      // 多层嵌套:容器的父容器(仍存成员节点 id,与设备归属同源 containerId)
+      const parentContainerNodeId = String(node.containerId ?? "");
       const containerRecord = applyEInterfaceDefinitionToRecord({
         id: node.id,
         kind: node.kind,
@@ -1830,16 +1860,26 @@ export function buildEDeviceRecords(project: ProjectFile, options: EFileExportOp
           idx: node.params.idx ?? "",
           name: node.name,
           // 容器类型取容器元件英文名(ac-vpp-box 等):容器无 E 设备类,段名只会退化成 ACContainer 之类的容器段,故直接取 kind
-          dev_type: baseDeviceKind(node.kind),
+          dev_type: deviceTypeEnglishName(node.kind),
+          // 容器自身的拓扑节点号(**只取对外端子**):交流端点容器的对外连线连的就是这个节点号。
+          // 不走 topologyNodeNumberForEField 的通用回退 —— 那里在无端子时会退回节点自身编号,
+          // 会让 0 端子的普通容器也凭空得到一个「看起来像拓扑节点」的号。
+          // 取**有节点号**的对外端子:不假定「对外端子恒在第一个」,terminals 缺失也不抛
+          node: numericNodeReference((node.terminals ?? []).find((terminal) => terminal?.nodeNumber)?.nodeNumber),
           is_gateway: node.params.is_gateway ?? "0",
           // 绑定失效(设备已删/移出)或 idx 缺失 → 整列为空(沿用既有空值语义);段名取不到(绑定设备无 E 段)
           // → 退化为仅 idx,不丢既有信息
-          bound_device_idx: boundIdx ? (boundTable ? `${boundTable}_${boundIdx}` : boundIdx) : ""
+          bound_device_idx: boundIdx ? (boundTable ? `${boundTable}_${boundIdx}` : boundIdx) : "",
+          // 构建期先写父容器**局部** idx 兜底(父容器无记录/被模板过滤时不至于丢引用),定稿阶段再按最终行号重写
+          parent: parentContainerNodeId
+            ? String(nodeById.get(parentContainerNodeId)?.params.idx ?? "").trim()
+            : ""
         }
       }, containerDefinition);
       // 内部字段(下划线前缀不成列,与 _vbase 同款):带出绑定设备 id,供序列化前定稿引用 ——
       // 模板态按定义重建 params 时该键不被带出,故在此补注入,不能写进上面的 params 字面量
       containerRecord.params._bound_device_id = boundDeviceId;
+      containerRecord.params._parent_container_node_id = parentContainerNodeId;
       // 与通用路径同款守卫(模板定义了容器段但字段列表为空 → 记录被过滤,不落占位行)
       if ((containerRecord.columns ?? E_SECTION_COLUMNS[section] ?? []).length === 0) {
         continue;

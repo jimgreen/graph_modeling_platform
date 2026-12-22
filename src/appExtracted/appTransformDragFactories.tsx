@@ -8,10 +8,12 @@ import { CONTAINER_KINDS, modelAssociationDevicesModelTypeFailureMessage } from 
 import {
   applyAddToContainer,
   applyRemoveFromContainer,
+  autoShrinkContainerUpdates,
   buildNewContainer,
   containerAddIsNoop,
   containerAssignedIdsFromSelection,
   containerDeletionFinalize,
+  containerDeletionPlan,
   containerDeletionWarning,
   containerGatewayUnbindNotice,
   containerKindOptions,
@@ -21,7 +23,9 @@ import {
   containerNamePick,
   containerNameSearch,
   commitContainerMembership,
+  containerDecisionNodeUpdates,
   defaultContainerName,
+  enforceContainerMembership,
   finalizeContainerAfterNodeDeletion,
   hasContainer,
   isContainerNode,
@@ -1002,17 +1006,22 @@ export function createCutSelection(__appScope: SelectionDragScope) {
     setCanvasClipboard(clipboard);
     pushUndoSnapshot();
     const selectedEdges = new Set(activeSelectedEdgeIds);
-    const result = activeSelectedNodeIds.length > 0
-      ? deleteNodesWithConnectedEdges(nodes, edges, activeSelectedNodeIds)
+    // 剪走容器 = 剪走它复制出去的那整棵子树(剪贴板已按容器展开后代),否则子元素留在原图里成了孤儿,
+    // 粘贴后同一棵子树在两边各有一份
+    const cutNodeIds = clipboard.nodes.length > 0
+      ? clipboard.nodes.map((node: ModelNode) => node.id)
+      : activeSelectedNodeIds;
+    const result = cutNodeIds.length > 0
+      ? deleteNodesWithConnectedEdges(nodes, edges, cutNodeIds)
       : { nodes, edges };
     const nextEdges = result.edges.filter((edge: Edge) => !selectedEdges.has(edge.id));
     // 剪切 = 复制 + 删除:剪走容器要清成员归属、剪走绑定设备要解绑 + 容器重算收缩
     // (半程 enforce:不挤出,否则会搬动刚散出的成员)—— 三步走单源 helper
-    const scattered = containerDeletionFinalize(nodes, activeSelectedNodeIds);
-    const nextNodes = finalizeContainerAfterNodeDeletion(nodes, result.nodes, activeSelectedNodeIds);
-    const unbindNotice = containerGatewayUnbindNotice(nodes, activeSelectedNodeIds);
+    const scattered = containerDeletionFinalize(nodes, cutNodeIds);
+    const nextNodes = finalizeContainerAfterNodeDeletion(nodes, result.nodes, cutNodeIds);
+    const unbindNotice = containerGatewayUnbindNotice(nodes, cutNodeIds);
     setGraphArrays(nextNodes, nextEdges);
-    setGroups(normalizeModelGroups(removeGraphicsFromGroups(groups, activeSelectedNodeIds, selectedEdges), nextNodes, nextEdges));
+    setGroups(normalizeModelGroups(removeGraphicsFromGroups(groups, cutNodeIds, selectedEdges), nextNodes, nextEdges));
     setProjectMeasurements((current: ProjectMeasurementConfig) => normalizeProjectMeasurements(current, nextNodes));
     setCanvasSelectionScope("group");
     setSelectedNodeIds([]);
@@ -1886,51 +1895,66 @@ export function createDeleteSelection(__appScope: SelectionDragScope) {
     // 选中口径在点击瞬间定死;nodes/edges 一律在提交时刻现取(容器确认框横跨交互窗口,
     // 持点击快照会漏掉其间的并发改动,如第三方 WS control 已改图)
     const clickedNodeIds = [...activeSelectedNodeIds];
-    const doDelete = () => {
+    const doDelete = (containerDeleteMode: "cascade" | "promote") => {
       const latestNodes = __appScope.nodes ?? nodes;
       const latestEdges = __appScope.edges ?? edges;
       const expandedNodeIds = expandGlobalBoundaryDeletionNodeIds(latestNodes, clickedNodeIds);
       setLastCanvasClickTarget(null); // 取消确认时不得留下副作用,故挪进提交体(确认前不写)
       pushUndoSnapshot();
-      const deletedEdges = edgeListForNodeIds(expandedNodeIds, selectedEdges);
+      // 容器删除两路径:级联 = 整棵子树一起删;提升 = 只删容器,直接子节点改指父的父(无父则散出为自由节点)
+      const deletionPlan = containerDeletionPlan(latestNodes, expandedNodeIds, containerDeleteMode);
+      const deletedNodeIds = deletionPlan.deletedIds;
+      const deletedEdges = edgeListForNodeIds(deletedNodeIds, selectedEdges);
       markRouteEdgesDirty(deletedEdges.map((edge: Edge) => edge.id));
       markStoredRouteEdgesDirty(deletedEdges.map((edge: Edge) => edge.id));
       markBusTerminalSyncDirtyForEdges(deletedEdges);
-      const result = deleteNodesWithConnectedEdges(latestNodes, latestEdges, expandedNodeIds);
+      const result = deleteNodesWithConnectedEdges(latestNodes, latestEdges, deletedNodeIds);
       const nextEdges = result.edges.filter((edge: Edge) => !selectedEdges.has(edge.id));
-      // 删除收尾(spec「其它交互边界」):① 被删容器的成员清 containerId,成员保留 —— 否则悬空值随保存持久化;
+      // 删除收尾(spec「其它交互边界」):① 被删容器的成员清 containerId / 改指(提升) —— 否则悬空值随保存持久化;
       // ② 绑定设备被删 → 解绑 + 关关口;③ 成员被删/散出后容器几何重算收缩(半程 enforce:不挤出,否则会搬动刚散出的成员)。
       // 全部与删除同一次提交(单一撤销单元),故 undo 一次即可连归属与容器几何一起还原。
-      // 散出计数只给日志后缀用(容器收尾三步走单源 helper,内部另算一次同结果)
-      const scattered = containerDeletionFinalize(latestNodes, expandedNodeIds);
-      const nextNodes = finalizeContainerAfterNodeDeletion(latestNodes, result.nodes, expandedNodeIds);
-      const unbindNotice = containerGatewayUnbindNotice(latestNodes, expandedNodeIds);
+      // 先让单源收尾把成员散出,再叠 plan.nodeUpdates —— 提升路径要把成员改指父的父,不是简单清空。
+      const refitNodes = finalizeContainerAfterNodeDeletion(latestNodes, result.nodes, deletedNodeIds);
+      const nextNodes = withNodeUpdates(refitNodes, deletionPlan.nodeUpdates);
+      const unbindNotice = containerGatewayUnbindNotice(latestNodes, deletedNodeIds);
       setGraphArrays(nextNodes, nextEdges);
       void syncGlobalLineProjectNodes?.(nextNodes, false);
       // groups 走函数式:确认窗口横跨交互窗口,持点击快照会覆盖期间的并发改动
-      setGroups((current: any) => normalizeModelGroups(removeGraphicsFromGroups(current, expandedNodeIds, selectedEdges), nextNodes, nextEdges));
+      setGroups((current: any) => normalizeModelGroups(removeGraphicsFromGroups(current, deletedNodeIds, selectedEdges), nextNodes, nextEdges));
       setProjectMeasurements((current: ProjectMeasurementConfig) => normalizeProjectMeasurements(current, nextNodes));
       setCanvasSelectionScope("group");
       setSelectedNodeIds([]);
       setSelectedEdgeId("");
       setSelectedEdgeIds([]);
-      const cascadedLineCount = expandedNodeIds.length - clickedNodeIds.length;
-      writeOperationLog(`删除 ${expandedNodeIds.length} 个图元${cascadedLineCount > 0 ? `（含级联线路 ${cascadedLineCount} 条）` : ""}${scattered.length > 0 ? `（${scattered.length} 个成员散出）` : ""}`);
+      const cascadedDescendantCount = deletedNodeIds.length - clickedNodeIds.length;
+      const promotedCount = containerDeleteMode === "promote" ? deletionPlan.nodeUpdates.length : 0;
+      const detail = containerDeleteMode === "promote"
+        ? (promotedCount > 0 ? `（${promotedCount} 个子节点提升到外层）` : "")
+        : (cascadedDescendantCount > 0 ? `（含级联删除 ${cascadedDescendantCount} 个子孙）` : "");
+      writeOperationLog(`删除 ${deletedNodeIds.length} 个图元${detail}`);
       if (unbindNotice) {
         showGlobalMessage(unbindNotice);
       }
     };
-    // 删除集含「有成员的容器」→ 先确认:成员会散出(不随容器删除)。
-    // 走仓库统一的 showGlobalConfirm(审查收口:antd 静态 Modal.confirm 不继承 ConfigProvider 主题、
-    // 与既有确认体系分裂);确认框横跨交互窗口,提交体 doDelete 内部一律现取最新图
-    const warning = containerDeletionWarning(nodes, expandGlobalBoundaryDeletionNodeIds(nodes, clickedNodeIds));
+    // 删除集含「有成员的容器」→ 先问删除方式:级联删除整棵子树,或只删容器、把子元素提升到外层。
+    // 走仓库统一的全局对话框(antd 静态 Modal 不继承 ConfigProvider 主题);确认框横跨交互窗口,
+    // 提交体 doDelete 内部一律现取最新图
+    const deletionCandidates = expandGlobalBoundaryDeletionNodeIds(nodes, clickedNodeIds);
+    const warning = containerDeletionWarning(nodes, deletionCandidates);
+    let containerDeleteMode: "cascade" | "promote" = "cascade";
     if (warning) {
-      // showGlobalConfirm 只有正文、没有标题 —— 前缀补回「删除容器」语义锚点(原 Modal.confirm 的 title)
-      if (!await showGlobalConfirm(`删除容器：${warning}`)) {
+      // 选项顺序即按钮顺序:首位用主色。删除容器是**破坏性**操作,主色给非破坏性的「提升到外层」,
+      // 级联删除(会连带删掉全部子孙)放次位 —— 主色不能压在不可逆项上。
+      const choice = await showGlobalChoice(`删除容器：${warning}`, [
+        { label: "仅删除容器（子元素提升到外层）", value: "promote" },
+        { label: "级联删除（含全部子孙）", value: "cascade" }
+      ]);
+      if (!choice) {
         return;
       }
+      containerDeleteMode = choice === "promote" ? "promote" : "cascade";
     }
-    doDelete();
+    doDelete(containerDeleteMode);
   };
 }
 
@@ -2162,6 +2186,35 @@ export function createRemoveFromContainer(__appScope: SelectionDragScope) {
     if (unbindNotice) {
       showGlobalMessage(unbindNotice);
     }
+  };
+}
+
+/** 【自动收缩】把选中的容器缩到恰好包住全部成员(内壁留 CONTAINER_PADDING 固定间距)。 */
+export function createAutoShrinkContainer(__appScope: SelectionDragScope) {
+  return () => {
+    const { activeSelectedNodeIds, nodes, patchGraphNodes, pushUndoSnapshot, writeOperationLog, showGlobalMessage } = __appScope;
+    const containerIds = activeSelectedNodeIds.filter((id: string) => {
+      const node = nodes.find((n: any) => n.id === id);
+      return Boolean(node && isContainerNode(node));
+    });
+    if (containerIds.length === 0) {
+      showGlobalMessage("请先选中至少一个容器。");
+      return;
+    }
+    const updates = autoShrinkContainerUpdates(nodes, containerIds);
+    if (updates.length === 0) {
+      return;
+    }
+    // 收缩后几何必须连锁重算:父容器要包住缩小的子容器,框内非成员按同一出口挤出
+    const shrunkById = new Map(updates.map((node: any) => [node.id, node] as const));
+    const afterShrink = (nodes as any[]).map((node: any) => shrunkById.get(node.id) ?? node);
+    const mergedById = new Map(updates.map((node: any) => [node.id, node] as const));
+    for (const node of containerDecisionNodeUpdates(afterShrink, enforceContainerMembership(afterShrink))) {
+      mergedById.set(node.id, node);
+    }
+    pushUndoSnapshot(true, false, undefined, "自动收缩容器");
+    patchGraphNodes([...mergedById.values()]);
+    writeOperationLog(`自动收缩容器 ${updates.length} 个`);
   };
 }
 

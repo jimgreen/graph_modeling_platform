@@ -16,6 +16,7 @@ import {
   modelAssociationModelIdLockMessage,
   modelAssociationModelIdLocked,
   modelAssociationModelTypeForKind,
+  normalizeDeviceEnglishName,
   normalizeDefaultDeviceSize,
   parseEDeviceDefinitionFile,
   resolveEffectiveTemplateParameterDefinitionGroups,
@@ -130,6 +131,7 @@ describe("model association derived power-source and load classes", () => {
       expect(template).toMatchObject({
         kind: expected.kind,
         label: expected.label,
+        englishName: normalizeDeviceEnglishName(expected.derivedClass),
         componentClass: expected.derivedClass,
         terminalType: expected.terminalType,
         terminalCount: 1,
@@ -312,7 +314,8 @@ describe("model association derived power-source and load classes", () => {
       const derivedRecord = records.find((record) => record.section === expected.derivedClass);
 
       expect(baseRecord?.section, expected.kind).toBe(expected.baseClass);
-      expect(baseRecord?.params.dev_type, expected.kind).toBe(expected.derivedClass);
+      // dev_type 取图元英文名（派生图元的英文名即派生类名的 kebab 形式），类名只用于段名
+      expect(baseRecord?.params.dev_type, expected.kind).toBe(normalizeDeviceEnglishName(expected.derivedClass));
       expect(baseRecord?.columns, expected.kind).not.toContain("model_id");
       expect(derivedRecord?.columns, expected.kind).toEqual([
         "idx",
@@ -350,5 +353,28 @@ describe("model association derived power-source and load classes", () => {
       ]);
       expect(derivedSection?.fields.find((field) => field.exportName === "model_id")?.cnName).toBe("关联模型");
     }
+  });
+});
+
+describe("图元英文名的书写格式", () => {
+  test("normalizeDeviceEnglishName：PascalCase / snake / 空格一律转成小写连字符", () => {
+    expect(normalizeDeviceEnglishName("ACStationGen")).toBe("ac-station-gen");
+    expect(normalizeDeviceEnglishName("  ACStationLoad ")).toBe("ac-station-load");
+    expect(normalizeDeviceEnglishName("userDieselGenerator")).toBe("user-diesel-generator");
+    expect(normalizeDeviceEnglishName("user_diesel generator")).toBe("user-diesel-generator");
+    expect(normalizeDeviceEnglishName("DCACConverter")).toBe("dcac-converter");
+    expect(normalizeDeviceEnglishName("ac-source")).toBe("ac-source");
+    expect(normalizeDeviceEnglishName("")).toBe("");
+    expect(normalizeDeviceEnglishName(null)).toBe("");
+  });
+
+  test("图元库里出现过的英文名全部是小写连字符，且类名不受影响", () => {
+    for (const template of DEVICE_LIBRARY_BY_KIND.values()) {
+      if (!template.englishName) continue;
+      expect(template.englishName, template.kind).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+    }
+    const stationSource = DEVICE_LIBRARY_BY_KIND.get("ac-station-source")!;
+    expect(stationSource.englishName).toBe("ac-station-gen");
+    expect(stationSource.componentClass).toBe("ACStationGen");
   });
 });

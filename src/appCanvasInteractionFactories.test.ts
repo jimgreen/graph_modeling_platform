@@ -1350,6 +1350,7 @@ describe("容器归属入口的量测同步", () => {
     createFinishNodeDrag({
       adjustEdgesAfterNodeMove: () => [],
       applyCanvasBounds: () => {},
+      canvasBoundsForAutoExpandedGraphContent: (bounds: any) => bounds,
       applyNodeTerminalSnap: (delta: any) => delta,
       boundedDeltaForMoveGeometry: () => ({ x: 10, y: 0 }),
       buildMovedNodeUpdates: () => [{ ...member, position: { x: 10, y: 0 } }],

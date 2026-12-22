@@ -58,7 +58,11 @@ export const CONTAINER_DEV_TEMPLATE_SECTIONS = new Map(Object.values(CONTAINER_S
  * 任一消费方就地 push(改列)会连带改掉其余三段;展开各得一份,串改无从发生。
  */
 const CONTAINER_TABLE_COLUMNS: readonly string[] = [
-  "idx", "name", "dev_type", "is_gateway", "bound_device_idx"
+  // parent:多层嵌套(容器内放容器)时指向**直接**父容器的行号(裸 idx,与成员表 container_idx 同口径);
+  // 顶层容器为空值(按 E 既有空值口径落成 0)。
+  // node:容器自身的拓扑节点号 —— 交流端点容器带 1 个对外端子,对外拓扑连线就是连到它这个节点号上,
+  // 故容器行要记下来(与设备表的 node 同义,取 terminals[0].nodeNumber);无端子的容器为空值。
+  "idx", "name", "dev_type", "node", "is_gateway", "bound_device_idx", "parent"
 ];
 
 const CONTAINER_DEV_COLUMNS: readonly string[] = [
@@ -87,7 +91,7 @@ export const E_SECTION_COLUMNS: Record<string, string[]> = {
   DCContainer: [...CONTAINER_TABLE_COLUMNS],
   HydroContainer: [...CONTAINER_TABLE_COLUMNS],
   HeatContainer: [...CONTAINER_TABLE_COLUMNS],
-  // 容器成员关系表(规格 B):每行 = 一个「容器成员」关系(遍历全部容器的全部成员),三列无「类型」列。
+  // 容器成员关系表(规格 B):每行 = 一个「容器成员」关系(遍历全部容器的全部成员),三列 = device_id / container_idx / container_type。
   // device_id 取 `表名_idx`(与 bound_device_idx 同源机制,延到合并段重排后定稿);
   // container_type 值 = 容器表 dev_type 字段内容(容器元件英文名),不是 E 段名
   ACContainerDev: [...CONTAINER_DEV_COLUMNS],

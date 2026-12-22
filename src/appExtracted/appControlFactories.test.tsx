@@ -912,6 +912,131 @@ describe("programmaticUpdateDeviceProperty", () => {
   });
 });
 
+// 容器成员规则不得被控制台 patch 绕过(astra T11-F1):自指 / 后代环 / 跨族 / 悬空 一律 bad-request,
+// 且整条 patch **不落图**(原子性:kind 与 containerId 一起判、一起拒)。
+function createContainerUpdateScope(nodes: any[]) {
+  const applied = new Map<string, any>(nodes.map((node) => [node.id, { ...node }]));
+  let updates = 0;
+  const scope = {
+    nodes,
+    normalizeProjectMeasurements: (measurements: any) => measurements,
+    pushUndoSnapshot: vi.fn(),
+    setProjectMeasurements: vi.fn(),
+    updateGraphNodeById: (id: string, updater: (node: any) => any) => {
+      updates += 1;
+      const base = applied.get(id);
+      if (base) applied.set(id, updater(base));
+    }
+  };
+  return { scope, applied, callCount: () => updates };
+}
+
+describe("程序化写口的容器成员规则(astra T11-F1)", () => {
+  test("自指归属 → bad-request 且不落图", () => {
+    const box = createDefaultNode("ac-distribution-box", { x: 100, y: 100 });
+    const { scope, applied, callCount } = createContainerUpdateScope([box]);
+    const update = createProgrammaticUpdateDeviceProperty(scope);
+
+    expect(() => update(box.id, "graphic", { containerId: box.id })).toThrow(/不能归属于自身/);
+    expect(callCount()).toBe(0);
+    expect(applied.get(box.id)?.containerId).toBeUndefined();
+    try {
+      update(box.id, "graphic", { containerId: box.id });
+    } catch (e: any) {
+      expect(e.code).toBe("bad-request");
+    }
+  });
+
+  test("归属自己的后代(环) → bad-request", () => {
+    const outer = createDefaultNode("ac-distribution-box", { x: 0, y: 0 });
+    const inner = createDefaultNode("ac-switch-box", { x: 20, y: 20 });
+    inner.containerId = outer.id;
+    const { scope, applied } = createContainerUpdateScope([outer, inner]);
+    const update = createProgrammaticUpdateDeviceProperty(scope);
+
+    expect(() => update(outer.id, "graphic", { containerId: inner.id })).toThrow(/后代/);
+    expect(applied.get(outer.id)?.containerId).toBeUndefined();
+  });
+
+  test("跨族容器嵌套 → bad-request", () => {
+    const acBox = createDefaultNode("ac-distribution-box", { x: 0, y: 0 });
+    const dcBox = createDefaultNode("dc-vpp-box", { x: 300, y: 0 });
+    const { scope, applied } = createContainerUpdateScope([acBox, dcBox]);
+    const update = createProgrammaticUpdateDeviceProperty(scope);
+
+    expect(() => update(dcBox.id, "graphic", { containerId: acBox.id })).toThrow(/跨类型容器嵌套/);
+    expect(applied.get(dcBox.id)?.containerId).toBeUndefined();
+  });
+
+  test("悬空/非容器父 → bad-request", () => {
+    const device = createDefaultNode("ac-load", { x: 0, y: 0 });
+    const other = createDefaultNode("ac-load", { x: 100, y: 0 });
+    const { scope } = createContainerUpdateScope([device, other]);
+    const update = createProgrammaticUpdateDeviceProperty(scope);
+
+    expect(() => update(device.id, "graphic", { containerId: "ghost" })).toThrow(/不存在/);
+    expect(() => update(device.id, "graphic", { containerId: other.id })).toThrow(/不是容器/);
+  });
+
+  test("同族合法归属 → 写入 containerId,父容器几何随之重算", () => {
+    const box = createDefaultNode("ac-distribution-box", { x: 0, y: 0 });
+    const child = createDefaultNode("ac-switch-box", { x: 800, y: 800 });
+    const { scope, applied } = createContainerUpdateScope([box, child]);
+    const update = createProgrammaticUpdateDeviceProperty(scope);
+    const beforeWidth = box.size.width;
+
+    update(child.id, "graphic", { containerId: box.id });
+
+    expect(applied.get(child.id)?.containerId).toBe(box.id);
+    expect(applied.get(box.id)!.size.width).toBeGreaterThan(beforeWidth);
+  });
+
+  test("容器改非容器且仍有成员 → bad-request(不静默搬成员)", () => {
+    const box = createDefaultNode("ac-distribution-box", { x: 0, y: 0 });
+    const member = createDefaultNode("ac-load", { x: 10, y: 10 });
+    member.containerId = box.id;
+    const { scope, applied } = createContainerUpdateScope([box, member]);
+    const update = createProgrammaticUpdateDeviceProperty(scope);
+
+    expect(() => update(box.id, "graphic", { kind: "ac-load" })).toThrow(/成员/);
+    expect(applied.get(box.id)?.kind).toBe("ac-distribution-box");
+  });
+
+  test("容器改不同族容器且成员将跨族 → bad-request", () => {
+    const box = createDefaultNode("ac-distribution-box", { x: 0, y: 0 });
+    const inner = createDefaultNode("ac-switch-box", { x: 10, y: 10 });
+    inner.containerId = box.id;
+    const { scope } = createContainerUpdateScope([box, inner]);
+    const update = createProgrammaticUpdateDeviceProperty(scope);
+
+    expect(() => update(box.id, "graphic", { kind: "dc-vpp-box" })).toThrow(/跨类型嵌套/);
+  });
+
+  test("kind+containerId 同一 patch:归属非法时整条拒绝,kind 不落图", () => {
+    const box = createDefaultNode("ac-distribution-box", { x: 0, y: 0 });
+    const dcBox = createDefaultNode("dc-vpp-box", { x: 300, y: 0 });
+    const dcInner = createDefaultNode("dc-vpp-box", { x: 320, y: 20 });
+    dcInner.containerId = dcBox.id;
+    const { scope, applied } = createContainerUpdateScope([box, dcBox, dcInner]);
+    const update = createProgrammaticUpdateDeviceProperty(scope);
+
+    // 改成交流族容器会把 dc 成员变成跨族嵌套 → 整条 patch 拒绝,kind 与 containerId 都不落图
+    expect(() => update(dcBox.id, "graphic", { kind: "ac-switch-box", containerId: box.id })).toThrow(/跨类型嵌套/);
+    expect(applied.get(dcBox.id)?.kind).toBe("dc-vpp-box");
+    expect(applied.get(dcBox.id)?.containerId).toBeUndefined();
+  });
+
+  test("control.device.add 的 attrs 不得覆盖 kind/containerId(同一拒绝口径)", () => {
+    const add = createProgrammaticAddDevice({
+      pushUndoSnapshot: vi.fn(),
+      setNodes: vi.fn()
+    });
+
+    expect(() => add("ac-load", 0, 0, { containerId: "c1" })).toThrow(/不得覆盖 containerId/);
+    expect(() => add("ac-load", 0, 0, { kind: "ac-distribution-box" })).toThrow(/不得覆盖 kind/);
+  });
+});
+
 // mock __appScope for save：捕获 saveCurrentProject / saveSchemeTreeToBackend 调用
 function createSaveMockScope() {
   const calls: { currentModel: boolean; schemeTree: boolean } = { currentModel: false, schemeTree: false };

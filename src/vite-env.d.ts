@@ -17,6 +17,9 @@ declare global {
   /** 全局 prompt 弹窗，替代 window.prompt。点「取消」/ 按 Esc resolve(null)。 */
   function showGlobalPrompt(text: string, defaultValue?: string): Promise<string | null>;
 
+  /** 全局选择弹窗：按传入选项渲染按钮，点选项 resolve(value)，取消 / Esc resolve(null)。 */
+  function showGlobalChoice(text: string, options: { label: string; value: string }[]): Promise<string | null>;
+
   interface Window {
     /**
      * 三个弹窗：与上面的全局函数是**同一批实现**，由 src/globalMessage.ts 在模块加载期
@@ -29,6 +32,7 @@ declare global {
     showGlobalMessage: (text: string) => void;
     showGlobalConfirm: (text: string) => Promise<boolean>;
     showGlobalPrompt: (text: string, defaultValue?: string) => Promise<string | null>;
+    showGlobalChoice: (text: string, options: { label: string; value: string }[]) => Promise<string | null>;
 
     /** qiankun 宿主在加载子应用前置 true；独立运行时不存在。src/main.tsx 据此决定是否自行启动。 */
     __POWERED_BY_QIANKUN__?: boolean;

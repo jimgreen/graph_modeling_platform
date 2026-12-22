@@ -2,7 +2,7 @@ export * from "../export/static-button-targets";
 import { lazy } from "react";
 import { apiPath } from "../config";
 import type { CanvasThemeMode } from "../canvasTheme";
-import { BUILTIN_VOLTAGE_LEVELS, ELEMENT_TREE_COMPONENT_LIBRARY_LABELS } from "../model";
+import { BUILTIN_VOLTAGE_LEVELS, ELEMENT_TREE_COMPONENT_LIBRARY_LABELS, sanitizeContainerLinks } from "../model";
 import { E_SECTION_COLUMNS } from "../export/e-section-schema";
 import {
   DEVICE_VISUAL_PARAM_KEYS,
@@ -3522,15 +3522,20 @@ export function normalizeSavedProjectIndexes(project: SavedProjectRecord): Saved
     // kind 归空串是必须的——baseDeviceKind 对非字符串 kind 是**故意抛错**的
     // （见 globalLinesKeys.test.ts 记录的理由：静默兜底会掩盖「取不到线路」），
     // 所以形状必须在进它之前就补齐，而不是指望它兜。
-    nodes: (Array.isArray(source.nodes) ? source.nodes : [])
-      .filter((node: unknown) => node && typeof node === "object")
-      .map((node) => ({
-        ...node,
-        kind: String(node.kind ?? ""),
-        params: node.params && typeof node.params === "object" && !Array.isArray(node.params) ? node.params : {},
-        terminals: Array.isArray(node.terminals) ? node.terminals : []
-      }))
-      .map(normalizeNodeTerminalsByTemplate),
+    //
+    // 容器归属（`containerId`，容器可多层嵌套）也在这条边界上归一：滤掉指向已删容器的悬空值、
+    // 父不是容器的脏值、自指与循环引用 —— 与后端 normalizeProjectForStorage 同一口径。
+    nodes: sanitizeContainerLinks(
+      (Array.isArray(source.nodes) ? source.nodes : [])
+        .filter((node: unknown) => node && typeof node === "object")
+        .map((node) => ({
+          ...node,
+          kind: String(node.kind ?? ""),
+          params: node.params && typeof node.params === "object" && !Array.isArray(node.params) ? node.params : {},
+          terminals: Array.isArray(node.terminals) ? node.terminals : []
+        }))
+        .map(normalizeNodeTerminalsByTemplate)
+    ),
     edges: Array.isArray(source.edges)
       ? source.edges.filter((edge: unknown) => edge && typeof edge === "object")
       : []

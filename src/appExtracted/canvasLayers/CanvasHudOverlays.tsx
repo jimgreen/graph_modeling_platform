@@ -29,6 +29,7 @@ export const CanvasFloatingToolbarLayer = memo(function CanvasFloatingToolbarLay
     canGroupSelectedGraphics,
     canUngroupSelectedGraphics,
     canAddTemplateFromSelection,
+    canAutoShrinkContainer,
     selectedAssociationJumpNode,
     Copy,
     Scissors,
@@ -39,6 +40,7 @@ export const CanvasFloatingToolbarLayer = memo(function CanvasFloatingToolbarLay
     Ungroup,
     Grid2X2,
     Plus,
+    Shrink,
     Type,
     ArrowUpRight,
     Route
@@ -179,6 +181,20 @@ export const CanvasFloatingToolbarLayer = memo(function CanvasFloatingToolbarLay
                 onClick={() => readLatestScope(scope).openGroupDeviceDefinitionDialog()}
               >
                 <Plus size={floatingToolbarIconSize} />
+              </button>
+            )}
+            {canAutoShrinkContainer && (
+              <button
+                type="button"
+                title="自动收缩"
+                aria-label="自动收缩"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                }}
+                onClick={() => readLatestScope(scope).autoShrinkContainer()}
+              >
+                <Shrink size={floatingToolbarIconSize} />
               </button>
             )}
             <button

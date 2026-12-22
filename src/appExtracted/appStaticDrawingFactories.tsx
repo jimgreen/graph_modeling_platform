@@ -1252,7 +1252,7 @@ export function createFinishDraggingMove(__appScope: CanvasInteractionScope) {
 export function createFinishNodeDrag(__appScope: CanvasInteractionScope) {
   // altKey 由指针抬起事件带入(Alt = 双向归属变更键:拖出容器 / 拖入容器)
   return (altKey = false) => {
-  const { adjustEdgesAfterNodeMove, applyCanvasBounds, applyNodeTerminalSnap, boundedDeltaForMoveGeometry, buildMovedNodeUpdates, canvasBoundsForMoveDelta, canvasInteractionRef, clearNodeDragMoveSchedule, commitFastMovedGraphPatches, commitSafeDeltaForDraggingState, dragDraggedEdgeIdSet, dragMovedBusNodeIdSet, dragMovedNodeIdSet, dragUndoCapturedRef, draggingRef, ensureDraggingUndoSnapshot, externalMoveCandidateEdges, finalizeMovedNodeEdgesFast, findMultiNodeDragSnapTargetAtDelta, findSingleNodeDragSnapTargetAtDelta, flushPendingNodeDragMove, graphStore, hideImperativeMultiNodeDragOverlay, hideImperativeSingleNodeDragPreview, internalMoveEdgeIdsForMovedNodes, isMultiNodeMoveState, mergeAdjustedCandidateEdges, mergeNodeUpdateLists, nextNodesForMovedGraphCommit, nodeTerminalSnapTargetRef, nodes, normalizeProjectMeasurements, projectListPointerInsideRef, resetMultiNodeDragOverlayTransform, restoreCanvasSelectionSnapshotWithInspector, routePreserveEdgeIdsForMovedNodes, setDragging, setProjectMeasurements, shouldFinalizeMovedNodeEdgesSynchronously, showGlobalMessage, synchronousEdgeAdjustmentCandidates, translateInternalMoveCandidateEdges, translateWholeMoveCandidateEdges, updateSmartAlignmentGuides, writeOperationLog } = __appScope;
+  const { adjustEdgesAfterNodeMove, applyCanvasBounds, applyNodeTerminalSnap, boundedDeltaForMoveGeometry, buildMovedNodeUpdates, CANVAS_AUTO_EXPAND_PADDING, canvasBoundsForAutoExpandedGraphContent, canvasBoundsForMoveDelta, canvasInteractionRef, clearNodeDragMoveSchedule, commitFastMovedGraphPatches, commitSafeDeltaForDraggingState, dragDraggedEdgeIdSet, dragMovedBusNodeIdSet, dragMovedNodeIdSet, dragUndoCapturedRef, draggingRef, ensureDraggingUndoSnapshot, externalMoveCandidateEdges, finalizeMovedNodeEdgesFast, findMultiNodeDragSnapTargetAtDelta, findSingleNodeDragSnapTargetAtDelta, flushPendingNodeDragMove, graphStore, hideImperativeMultiNodeDragOverlay, hideImperativeSingleNodeDragPreview, internalMoveEdgeIdsForMovedNodes, isMultiNodeMoveState, mergeAdjustedCandidateEdges, mergeNodeUpdateLists, nextNodesForMovedGraphCommit, nodeTerminalSnapTargetRef, nodes, normalizeProjectMeasurements, projectListPointerInsideRef, resetMultiNodeDragOverlayTransform, restoreCanvasSelectionSnapshotWithInspector, routePreserveEdgeIdsForMovedNodes, setDragging, setProjectMeasurements, shouldFinalizeMovedNodeEdgesSynchronously, showGlobalMessage, synchronousEdgeAdjustmentCandidates, translateInternalMoveCandidateEdges, translateWholeMoveCandidateEdges, updateSmartAlignmentGuides, writeOperationLog } = __appScope;
     flushPendingNodeDragMove(false);
     const activeDragging = draggingRef.current;
     if (!activeDragging) {
@@ -1318,7 +1318,7 @@ export function createFinishNodeDrag(__appScope: CanvasInteractionScope) {
     const draggedNodeUpdates = buildMovedNodeUpdates(activeDragging.nodeIds, activeDragging.originalPositions, finalDelta, finalBounds);
     // 归属落地:判定用**拖动后**节点(容器与成员均取新位置,判定点 = 节点中心)——
     // 用拖动前的位置会漏判「拖进容器」,并把容器重算回旧位置
-    const { updates: containerUpdates, enterContainerId, exitContainerId } = applyDragContainerMembership({
+    const { updates: containerUpdates, enterContainerId, exitContainerId, crossFamilyBlocked } = applyDragContainerMembership({
       nodes: withNodeUpdates(nodes, draggedNodeUpdates),
       movedIds: activeDragging.nodeIds,
       grabbedIds: activeDragging.grabbedNodeIds,
@@ -1327,6 +1327,9 @@ export function createFinishNodeDrag(__appScope: CanvasInteractionScope) {
     });
     // 归属/容器几何变更并入同一次提交(单一撤销单元:撤销点见前方 ensureDraggingUndoSnapshot)
     const movedNodeUpdates = mergeNodeUpdateLists(draggedNodeUpdates, containerUpdates);
+    // 画布边界要跟着**容器最终几何**扩张:拖内层容器时外层容器会为让位而长大,
+    // 只用被拖节点的位移算边界会漏掉这部分,长出去的容器就落在边界外(看不见也点不到)。
+    applyCanvasBounds(canvasBoundsForAutoExpandedGraphContent(finalBounds, movedNodeUpdates, [], [], CANVAS_AUTO_EXPAND_PADDING));
     const nextNodes = nextNodesForMovedGraphCommit(graphStore, movedNodeUpdates, dragNodeIds);
     const synchronousCandidateEdges = synchronousEdgeAdjustmentCandidates(
       activeDragging.affectedEdges,
@@ -1426,6 +1429,10 @@ export function createFinishNodeDrag(__appScope: CanvasInteractionScope) {
       const unbindNotice = containerGatewayUnbindNotice(nodes, leavingIds, undefined);
       const exitText = `已移出容器 ${source?.name ?? ""}`.trim();
       showGlobalMessage(unbindNotice ? `${exitText}，${unbindNotice}` : exitText);
+    }
+    // 跨族(交流/直流/氢气/热力)容器不得互相嵌套:落点被拒时给可见原因,否则用户只看到「拖进去没反应」
+    if (crossFamilyBlocked && crossFamilyBlocked.length > 0) {
+      showGlobalMessage("不允许跨类型容器嵌套");
     }
   };
 }
@@ -1907,7 +1914,7 @@ export function createNudgeSelectionByKeyboard(__appScope: CanvasInteractionScop
 
 export function createMoveSelection(__appScope: CanvasInteractionScope) {
   return (dx: number, dy: number) => {
-  const { activeSelectedEdgeIds, activeSelectedNodeIds, adjustEdgesAfterNodeMove, applyCanvasBounds, boundedDeltaForMoveGeometry, boundedDeltaForNodes, buildMovedNodeUpdates, busNodeIdSet, canvasBoundsForMoveDelta, canvasSelectionScope, commitFastMovedGraphPatches, displaySelectedEdgeIds, displaySelectedNodeIds, edgeListForNodeIds, externalMoveCandidateEdges, finalizeMovedNodeEdgesFast, graphStore, internalMoveEdgeIdsForMovedNodes, isWholeActiveLayerMove, mergeAdjustedCandidateEdges, mergeNodeUpdateLists, movableCanvasNodeIds, nextNodesForMovedGraphCommit, nodeById, nodes, pushUndoSnapshot, routePointsSnapshotForMove, routePreserveEdgeIdsForMovedNodes, shouldFinalizeMovedNodeEdgesSynchronously, snapshotEdgePoints, synchronousEdgeAdjustmentCandidates, translateInternalMoveCandidateEdges, translateWholeMoveCandidateEdges, undoScopeForGraphPatch, updateSmartAlignmentGuides, writeOperationLog } = __appScope;
+  const { activeSelectedEdgeIds, activeSelectedNodeIds, adjustEdgesAfterNodeMove, applyCanvasBounds, boundedDeltaForMoveGeometry, boundedDeltaForNodes, buildMovedNodeUpdates, busNodeIdSet, CANVAS_AUTO_EXPAND_PADDING, canvasBoundsForAutoExpandedGraphContent, canvasBoundsForMoveDelta, canvasSelectionScope, commitFastMovedGraphPatches, displaySelectedEdgeIds, displaySelectedNodeIds, edgeListForNodeIds, externalMoveCandidateEdges, finalizeMovedNodeEdgesFast, graphStore, internalMoveEdgeIdsForMovedNodes, isWholeActiveLayerMove, mergeAdjustedCandidateEdges, mergeNodeUpdateLists, movableCanvasNodeIds, nextNodesForMovedGraphCommit, nodeById, nodes, pushUndoSnapshot, routePointsSnapshotForMove, routePreserveEdgeIdsForMovedNodes, shouldFinalizeMovedNodeEdgesSynchronously, snapshotEdgePoints, synchronousEdgeAdjustmentCandidates, translateInternalMoveCandidateEdges, translateWholeMoveCandidateEdges, undoScopeForGraphPatch, updateSmartAlignmentGuides, writeOperationLog } = __appScope;
     const rawMoveNodeIds = canvasSelectionScope === "direct" ? displaySelectedNodeIds : activeSelectedNodeIds;
     // 拖容器 = 整组(与鼠标拖动/键盘按住的方向键同口径)
     const moveNodeIds = movableCanvasNodeIds(containerDragGroup(nodes, rawMoveNodeIds));
@@ -1970,6 +1977,8 @@ export function createMoveSelection(__appScope: CanvasInteractionScope) {
       repelNonMembers: true
     });
     const movedNodeUpdates = mergeNodeUpdateLists(draggedNodeUpdates, containerUpdates);
+    // 同上:容器为让位/入组长大的部分也要算进画布边界
+    applyCanvasBounds(canvasBoundsForAutoExpandedGraphContent(finalBounds, movedNodeUpdates, [], [], CANVAS_AUTO_EXPAND_PADDING));
     const nextNodes = nextNodesForMovedGraphCommit(graphStore, movedNodeUpdates, selected);
     const multiNodeMove = moveNodeIds.length > 1;
     const selectedMoveEdgeIds = new Set(moveEdgeIds);

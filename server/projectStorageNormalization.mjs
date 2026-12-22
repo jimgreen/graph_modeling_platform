@@ -10,6 +10,14 @@ import {
   serverSwitchingDeviceUsesClosedStatus
 } from "./deviceLibraryNormalization.mjs";
 import { maxFilePartLength, safeFilePart } from "./imageAssetHelpers.mjs";
+// 容器 kind 清单 / 能流族 / 归属清洗的**单源**在 src/model/containerKinds.ts(纯模块,无 DOM 依赖):
+// 用 Node 原生 TS 直载,不再在本模块留副本 —— 副本与 src 分叉就是「前端拦得住、后端存得下」。
+import {
+  CONTAINER_KINDS,
+  LEGACY_CONTAINER_KINDS,
+  containerCounterKey,
+  sanitizeContainerLinks
+} from "../src/model/containerKinds.ts";
 
 const defaultPowerUnit = "MW";
 const defaultVoltageUnit = "kV";
@@ -923,6 +931,18 @@ function normalizeStoredMeasurements(value) {
   };
 }
 
+/** 容器 kind 集合(含旧版 ac-vpp-box):保留导出名,server 侧判据与 parity 测试仍在用。 */
+export const STORED_CONTAINER_KINDS = new Set([...CONTAINER_KINDS, ...LEGACY_CONTAINER_KINDS]);
+
+/**
+ * 容器族名(ac/dc/hydrogen/heat) —— 族 = 能流 = E 容器表(ACContainer/DCContainer/HydroContainer/HeatContainer)。
+ * parent 写裸 idx,跨族父子会指到另一张表的同号行,故跨族按「悬空父」清掉。
+ * 保留本名以免改动调用方;实现就是单源的 containerCounterKey 去掉 "_container" 后缀。
+ */
+export function storedContainerFamily(kind) {
+  return containerCounterKey(kind).replace(/_container$/, "");
+}
+
 function normalizeProjectForStorage(project) {
   // 非对象节点必须**在本函数第一行**滤掉，不能等到分配 idx 之前，更不能等到下面两个归一化
   // 之后：它们对每个元素做 `{ ...node, params: {...} }`，null / 字符串 / 数字元素在那里被
@@ -932,6 +952,11 @@ function normalizeProjectForStorage(project) {
     ...project,
     nodes: Array.isArray(project?.nodes)
       ? project.nodes.filter((node) => node && typeof node === "object")
+        // kind 先归字符串再往下走：下面 normalizeProjectDeviceParameterNamesForStorage → eSectionMetadata
+        // 会做 `kind?.startsWith("ac-")`（:1034 的 `String(node.kind)` 在它**之后**才执行，
+        // 数字 kind 在参数名归一第一次被读到就抛 `kind?.startsWith is not a function` → 保存 500）。
+        // 只补非字符串项：正常数据是恒等变换，不逐节点造新对象。
+        .map((node) => (typeof node.kind === "string" ? node : { ...node, kind: String(node.kind ?? "") }))
       : []
   };
   project = normalizeProjectDeviceParameterNamesForStorage(project);
@@ -960,7 +985,9 @@ function normalizeProjectForStorage(project) {
     // 选在这里而不是各渲染点补 `?.`：入口只有一处，所有消费方一次受益，且这里本来就是
     // 「读到的模型一律先过 normalizeProjectForStorage」的唯一位置。
     // 真实模型本来就带齐这些字段，下面的补全对正常数据是恒等变换。
-    nodes: indexed.nodes
+    // 容器归属在形状补全**之后**归一:判「父是不是容器」要读到补齐后的 kind 字符串,
+    // 且删除非法 containerId 不该干扰上面几条按 params/kind 的归一化。
+    nodes: sanitizeContainerLinks(indexed.nodes
       .map((node) => {
         const assetId = node?.params?.backgroundImageAssetId;
         const backgroundImage = node?.params?.backgroundImage;
@@ -989,7 +1016,7 @@ function normalizeProjectForStorage(project) {
               ? terminal
               : { ...terminal, anchor: { x: 0, y: 0 } }))
         };
-      }),
+      })),
     edges: (Array.isArray(project?.edges) ? project.edges : [])
       .filter((edge) => edge && typeof edge === "object")
   };

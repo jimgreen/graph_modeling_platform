@@ -1,12 +1,14 @@
 // 交流容器:布局/判定纯函数。无副作用,不依赖 React。
 //
-// 成员关系存成员节点的平级字段 `containerId`;容器自身 `containerId` 恒空(不允许嵌套)。
+// 成员关系存成员节点的平级字段 `containerId`;容器/端点容器**也可作成员**(多层嵌套,深度无上限):
+// 容器的 `containerId` 指向父容器,容器树工具见 model.ts(containerAncestors / containerDescendantIds / ...)。
 // 包围盒一律走 `calculateNodeVisualBounds`(含标签),避免容器把成员标签切掉。
 //
 // 锚定口径(与平台一致):`node.position` 是节点**中心**,容器真实矩形 = position ± size/2。
 // (DeviceGlyph 矩形 x:-w/2、命中框、bodyVisualBoxForNode position±half 三处同源)
 // 相对 import 带 .ts 扩展名:本模块被 src/export/svg.ts(Node 直载)间接引用,裸 "./model" Node ESM 解析不了
-import { type DeviceKind, type ModelNode, CONTAINER_KINDS, LEGACY_CONTAINER_KINDS, DEVICE_LIBRARY_BY_KIND, calculateNodeVisualBounds, containerMemberNodes, createDefaultNode, getNodeScaleX, getNodeScaleY, isContainerKind, isStaticNode, isWireLikeRouteDeviceKind, liveContainerIds } from "./model.ts";
+import { type DeviceKind, type ModelNode, CONTAINER_KINDS, CONTAINER_TOPOLOGY_CHECK_PARAM, LEGACY_CONTAINER_KINDS, DEVICE_LIBRARY_BY_KIND, calculateNodeVisualBounds, containerAncestors, containerCanNest, containerContains, containerDescendantIds, containerMemberNodes, createDefaultNode, getNodeScaleX, getNodeScaleY, isContainerKind, isContainerTopologyCheckEnabled, isStaticNode, isWireLikeRouteDeviceKind, liveContainerIds } from "./model.ts";
+import { isBusNode } from "./routing/routeGeometryPrimitives.ts";
 // 成员判定已上收 model.ts(model-eexport 顶层不得引本模块):此处保留转出,既有 import "../acContainer" 调用点不迁移
 export { containerMemberNodes };
 
@@ -33,14 +35,62 @@ export function isContainerNode(node: ModelNode): boolean {
   return isContainerKind(node.kind);
 }
 
+// 容器开关参数与判定单源在 model.ts(electricalTopology 在 model 的加载链上,此处引它才不成环)
+export { CONTAINER_TOPOLOGY_CHECK_PARAM, isContainerTopologyCheckEnabled };
+
+/** 置某容器的开关值,并同步它**全部子孙容器**(继承口径:子容器不独立持有相反值)。 */
+export function containerTopologyCheckUpdates(nodes: ModelNode[], containerId: string, enabled: boolean): ModelNode[] {
+  const value = enabled ? "1" : "0";
+  const byId = new Map(nodes.map((node) => [node.id, node] as const));
+  const targetIds = new Set<string>([containerId]);
+  for (const descendantId of containerDescendantIds(nodes, containerId)) {
+    const descendant = byId.get(descendantId);
+    if (descendant && isContainerNode(descendant)) targetIds.add(descendantId);
+  }
+  const updates: ModelNode[] = [];
+  for (const node of nodes) {
+    if (!targetIds.has(node.id)) continue;
+    if (String(node.params?.[CONTAINER_TOPOLOGY_CHECK_PARAM] ?? "") === value) continue;
+    updates.push({ ...node, params: { ...node.params, [CONTAINER_TOPOLOGY_CHECK_PARAM]: value } });
+  }
+  return updates;
+}
+
+/** 父容器值 → 子容器(入组/改归属后的继承)。只改容器,不碰设备。 */
+function inheritContainerTopologyCheck(nodes: ModelNode[], updates: ModelNode[]): ModelNode[] {
+  const valueById = new Map(updates.map((node) => [node.id, node] as const));
+  const lookup = (nodeId: string) => valueById.get(nodeId) ?? nodes.find((node) => node.id === nodeId);
+  const synced: ModelNode[] = [];
+  for (const update of updates) {
+    if (!isContainerNode(update)) {
+      synced.push(update);
+      continue;
+    }
+    const parent = update.containerId ? lookup(update.containerId) : undefined;
+    if (!parent || !isContainerNode(parent)) {
+      synced.push(update);
+      continue;
+    }
+    const inherited = isContainerTopologyCheckEnabled(parent) ? "1" : "0";
+    synced.push(
+      String(update.params?.[CONTAINER_TOPOLOGY_CHECK_PARAM] ?? "") === inherited
+        ? update
+        : { ...update, params: { ...update.params, [CONTAINER_TOPOLOGY_CHECK_PARAM]: inherited } }
+    );
+  }
+  return synced;
+}
+
 /** 图中是否有容器 —— 撤销让位判据(有容器时作用域让位走全量对比,见各 pushUndoSnapshot 调用点) */
 export function hasContainer(nodes: ModelNode[]): boolean {
   return nodes.some(isContainerNode);
 }
 
 /**
- * 归属判定的**公共豁免**:容器自身(不允许嵌套)、线路(穿框是常态)、静态图元(装饰图元常是整画布尺寸)。
- * 挤出(ejectOutsiders)与拖动排斥(judgeContainerMembership)共用 —— 两处「谁不参与归属」必须同一口径。
+ * **自动归属**判定的公共豁免:容器、线路(穿框是常态)、静态图元(装饰图元常是整画布尺寸)。
+ * 挤出(ejectOutsiders)与拖动排斥(judgeContainerMembership)共用 —— 两处「谁不被自动挪动」必须同一口径。
+ * 容器豁免的是**自动**路径:容器成为成员只走两条显式路径(Alt 拖入 / 【添加到容器】、面板改归属),
+ * 因为挤出只产出容器自身的位置补丁、不会带着它的整棵子树一起让位(成员会戳出父框)。
  * 不含「已归属某存活容器」:那是两处**各自**的差异(挤出要豁免、入组要短路),且入组侧静态豁免只挡自动入组、
  * 不挡「已是成员者 Alt 移出」,故不得折进本谓词。
  */
@@ -164,6 +214,24 @@ export function fitContainerToMembers(container: ModelNode, members: ModelNode[]
   };
 }
 
+/**
+ * 【自动收缩】把容器缩到恰好包住全部直接成员（内壁留 CONTAINER_PADDING 固定间距，同一口径见 fitContainerToMembers）。
+ * 无成员 → 缩到最小尺寸（中心不动）。只返回几何真的变了的容器。
+ */
+export function autoShrinkContainerUpdates(nodes: ModelNode[], containerIds: Iterable<string>): ModelNode[] {
+  const wanted = new Set(containerIds);
+  const updates: ModelNode[] = [];
+  for (const c of nodes) {
+    if (!wanted.has(c.id) || !isContainerNode(c)) continue;
+    const members = nodes.filter((n) => n.containerId === c.id);
+    const fitted = fitContainerToMembers(c, members);
+    if (fitted.position.x === c.position.x && fitted.position.y === c.position.y
+      && fitted.size.width === c.size.width && fitted.size.height === c.size.height) continue;
+    updates.push(fitted);
+  }
+  return updates;
+}
+
 type Bounds4 = { left: number; right: number; top: number; bottom: number };
 type Rect4 = { x1: number; y1: number; x2: number; y2: number };
 
@@ -204,9 +272,13 @@ function pointInRect(r: { x1: number; y1: number; x2: number; y2: number }, p: {
 }
 
 /**
- * 与容器真实矩形**间隙 < CONTAINER_CLEARANCE** 的非成员(线路 kind、静态图元、其它容器、已归属某容器的节点豁免)
- * 沿最近边推到间隙 = CONTAINER_CLEARANCE。口径是**包围盒间距**而非中心点:设备被覆盖一半才触发、
- * 推出后本体仍压框都是旧中心口径的缺陷(见 pushBoundsOutOfRect)。
+ * 与容器真实矩形**间隙 < CONTAINER_CLEARANCE** 的非成员(线路 kind、静态图元、其它容器、
+ * 以及**本容器子树内**的节点豁免)沿最近边推到间隙 = CONTAINER_CLEARANCE。口径是**包围盒间距**
+ * 而非中心点:设备被覆盖一半才触发、推出后本体仍压框都是旧中心口径的缺陷(见 pushBoundsOutOfRect)。
+ *
+ * 归属别的容器**不再**豁免:容器与「不属于它的设备」互斥,容器 A 压进容器 B 的地盘时,
+ * B 的成员(不属于 A 子树)照常被 A 挤出 —— 否则拖一个容器进来就与既有设备叠在一起。
+ * 本容器子树内(直接成员 / 子容器的成员)仍豁免,嵌套才不会被父容器把自己的内层成员推走。
  * ponytail: 最小位移单轮让位,复杂穿叠时观感可能不佳;出现实际问题再升级避碰算法。
  */
 export function ejectOutsiders(container: ModelNode, nodes: ModelNode[], ownerIds?: Set<string>): NodePositionPatch[] {
@@ -214,13 +286,60 @@ export function ejectOutsiders(container: ModelNode, nodes: ModelNode[], ownerId
   const rect = containerRect(c);
   // 多容器循环里 ownerIds 由调用方算一次传入(见 enforceContainerMembership);单次调用时现算
   const owners = ownerIds ?? liveContainerIds(nodes);
+  const subtreeCache = new Map<string, boolean>();
+  const belongsToThisSubtree = (ownerId: string): boolean => {
+    if (ownerId === c.id) return true;
+    const cached = subtreeCache.get(ownerId);
+    if (cached !== undefined) return cached;
+    const inside = containerContains(nodes, c.id, ownerId);
+    subtreeCache.set(ownerId, inside);
+    return inside;
+  };
   const out: NodePositionPatch[] = [];
   for (const n of nodes) {
     if (n.id === c.id) continue;
     if (!containerMembershipEligible(n)) continue; // 其它容器 / 线路 / 静态图元豁免(公共谓词,与拖动排斥同源)
-    if (n.containerId && owners.has(n.containerId)) continue; // 已归属**存活**容器(含本容器成员);悬空值不算归属,照常挤出
+    // 只有「已归属**本容器子树**」才豁免;归属别的存活容器 = 不属于本容器,照常挤出。
+    // 悬空值不算归属,也照常挤出。
+    if (n.containerId && owners.has(n.containerId) && belongsToThisSubtree(n.containerId)) continue;
     const pushed = pushBoundsOutOfRect(calculateNodeVisualBounds(n), n.position, rect);
     if (pushed) out.push({ nodeId: n.id, position: pushed });
+  }
+  return out;
+}
+
+/**
+ * 拖**母线**时挤开同容器成员:母线视觉包围盒压到的同容器成员设备,沿最近边推到间隙 = CONTAINER_CLEARANCE
+ * (与容器排斥同一 pushBoundsOutOfRect 口径)。只认被拖的母线(isBusNode)与其**直接同容器**(containerId 相等)
+ * 的合格成员;同批被拖的节点不推,别的容器 / 线路 / 静态图元不推。
+ * ponytail: 单轮最小位移,不做连锁避碰。
+ */
+function pushSameContainerMembersAsideForBuses(nodes: ModelNode[], movedIds: Set<string>): Map<string, ModelNode> {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const out = new Map<string, ModelNode>();
+  for (const movedId of movedIds) {
+    const bus = byId.get(movedId);
+    if (!bus || !isBusNode(bus) || !bus.containerId) continue;
+    const busContainerId = bus.containerId;
+    const b = calculateNodeVisualBounds(bus);
+    const rect: Rect4 = { x1: b.left, y1: b.top, x2: b.right, y2: b.bottom };
+    // 嵌套:母线所在容器的**子树**成员都要让位(只认同 containerId 时,子容器里的设备仍被母线压住)
+    const inSubtreeByOwnerId = new Map<string, boolean>();
+    const inBusContainerSubtree = (ownerId: string) => {
+      const cached = inSubtreeByOwnerId.get(ownerId);
+      if (cached !== undefined) return cached;
+      const inside = ownerId === busContainerId || containerContains(nodes, busContainerId, ownerId);
+      inSubtreeByOwnerId.set(ownerId, inside);
+      return inside;
+    };
+    for (const n of nodes) {
+      if (n.id === bus.id || movedIds.has(n.id)) continue;
+      if (!n.containerId || !inBusContainerSubtree(n.containerId)) continue;
+      if (!containerMembershipEligible(n)) continue;
+      const cur = out.get(n.id) ?? n;
+      const pushed = pushBoundsOutOfRect(calculateNodeVisualBounds(cur), cur.position, rect);
+      if (pushed) out.set(n.id, { ...cur, position: pushed });
+    }
   }
   return out;
 }
@@ -230,6 +349,36 @@ export function containerFirstComparator(a: ModelNode, b: ModelNode): number {
   const ca = isContainerNode(a) ? 0 : 1;
   const cb = isContainerNode(b) ? 0 : 1;
   return ca - cb;
+}
+
+/**
+ * 画布绘制序(**纯函数**,便于直接断言输出序列):容器恒在设备/线路前 → 容器之间按**嵌套深度升序**
+ * (外层先画、内层盖上去)→ 同深度按模型节点序 `nodeIndexById` 稳序兜底。
+ * `containerIdOf` 由调用方按**当前可见节点表**解析父引用:父不在可见集时链到此为止(与画布旧实现同口径)。
+ */
+export function sortNodesForRenderOrder<T extends ModelNode>(
+  nodes: readonly T[],
+  containerIdOf: (id: string) => string | null | undefined,
+  nodeIndexById: ReadonlyMap<string, number>
+): T[] {
+  const depthOf = (node: ModelNode): number => {
+    const seen = new Set<string>([node.id]);
+    let depth = 0;
+    let cursor: string | null | undefined = node.containerId;
+    while (cursor && !seen.has(cursor)) {
+      seen.add(cursor);
+      depth += 1;
+      cursor = containerIdOf(cursor);
+    }
+    return depth;
+  };
+  return [...nodes].sort(
+    (first, second) =>
+      containerFirstComparator(first, second) ||
+      depthOf(first) - depthOf(second) ||
+      (nodeIndexById.get(first.id) ?? Number.MAX_SAFE_INTEGER) -
+        (nodeIndexById.get(second.id) ?? Number.MAX_SAFE_INTEGER)
+  );
 }
 
 export type MembershipDecision = {
@@ -251,8 +400,11 @@ export type MembershipDecision = {
  *   → 回退「落点入组」(排斥的语义是「外来设备 vs 已有容器」,同批重建不算外来)
  * - 静态图元不自动入组、也不被弹出(与 ejectOutsiders 的静态豁免同源):装饰图元常是整画布尺寸,
  *   吞成成员会把容器撑到包住整张画布,弹出则等于搬动装饰;已是成员的静态图元仍可 Alt 移出。
- * 容器自身不参与判定(不允许嵌套)。enterContainerId / exitContainerId 取最后一个移入/移出的目标
- * (单节点拖动即唯一),供调用方弹 toast。
+ * - 容器**可作成员**(多层嵌套):已是成员者与设备同规则(Alt 拖出);非成员容器只在 Alt 拖入
+ *   或落进本批新增容器(整模型重建)时入组,**不参与自动排斥**(见 containerMembershipEligible)。
+ *   目标容器不得是自身或自身后代(否则成环),故目标按**最内层**命中取(嵌套时取祖先链最长者),
+ *   并对容器剔除自身子树;多节点同时改归属互相成环时后者丢弃(见 dropCyclicMembershipChanges)。
+ * enterContainerId / exitContainerId 取最后一个移入/移出的目标(单节点拖动即唯一),供调用方弹 toast。
  * 归属有效性按 liveContainerIds 判:悬空值(指向已删容器)视为**无归属**,照常参与入组判定。
  */
 export function judgeContainerMembership(args: {
@@ -277,20 +429,33 @@ export function judgeContainerMembership(args: {
   exitContainerId?: string;
   /** 排斥:被弹到「本体与容器矩形间隙 = CONTAINER_CLEARANCE」(沿最近边)的节点;无排斥时为空数组 */
   repelPatches: NodePositionPatch[];
+  /** 有落点但**跨族**被拒的容器 id(容器的 containerId 不变);UI 据此提示「不允许跨类型容器嵌套」 */
+  crossFamilyBlocked?: string[];
 } {
   const { nodes, movedIds, altKey, repelNonMembers = false, addedContainerIds } = args;
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const addedContainerIdSet = new Set(addedContainerIds ?? []);
   // 容器矩形在本批判定里恒不变:循环外算一次(id + rect),免得每个被拖动节点各算一遍
   const containerRects = nodes.filter(isContainerNode).map((c) => ({ id: c.id, rect: containerRect(c) }));
+  // 目标取**最内层**:嵌套时父容器矩形同样命中中心,取祖先链最长者 —— 否则子容器永远判进外层
+  const depthById = new Map<string, number>();
+  const containerDepth = (id: string): number => {
+    const cached = depthById.get(id);
+    if (cached !== undefined) return cached;
+    const depth = containerAncestors(nodes, id).length;
+    depthById.set(id, depth);
+    return depth;
+  };
   const owners = liveContainerIds(nodes);
   const membershipChanges: MembershipDecision["membershipChanges"] = [];
   const repelPatches: NodePositionPatch[] = [];
+  /** 因跨族被拒入组的容器(UI 据此给可见提示「不允许跨类型容器嵌套」):设备不受族限制,只有容器会被拒 */
+  const crossFamilyBlocked: string[] = [];
   let enterContainerId: string | undefined;
   let exitContainerId: string | undefined;
   for (const id of movedIds) {
     const n = byId.get(id);
-    if (!n || isContainerNode(n)) continue;
+    if (!n) continue;
     if (n.containerId && owners.has(n.containerId)) {
       if (altKey) {
         membershipChanges.push({ nodeId: id, containerId: undefined });
@@ -302,8 +467,26 @@ export function judgeContainerMembership(args: {
     // (position = 画布中心),容器矩形必然盖住其中心,一旦被吞成成员容器会被撑到包住整张画布,弹出则等于搬动装饰。
     // 已是成员的静态图元仍可由上面的 Alt 分支移出 —— 豁免只管「自动入组/排斥」,不管用户显式操作。
     if (isStaticNode(n)) continue;
-    // 入组判定点 = 中心落进矩形(Alt 拖入与同批新增容器的落点入组共用)
-    const target = containerRects.find((entry) => pointInRect(entry.rect, n.position));
+    // 入组判定点 = 中心落进矩形(Alt 拖入与同批新增容器的落点入组共用);容器剔除自身与自身后代(防环)
+    const forbiddenTargetIds = isContainerNode(n)
+      ? new Set<string>([n.id, ...containerDescendantIds(nodes, n.id)])
+      : null;
+    let target: { id: string; rect: { x1: number; y1: number; x2: number; y2: number } } | undefined;
+    let targetDepth = -1;
+    for (const entry of containerRects) {
+      if (forbiddenTargetIds?.has(entry.id)) continue;
+      if (!pointInRect(entry.rect, n.position)) continue;
+      // 跨族容器不得嵌套(parent 是裸 idx,E 容器表按能流分四张,见 model.containerKindFamily)
+      if (!containerCanNest(byId.get(entry.id)?.kind ?? "", n.kind)) {
+        crossFamilyBlocked.push(id);
+        continue;
+      }
+      const depth = containerDepth(entry.id);
+      if (depth > targetDepth) {
+        target = entry;
+        targetDepth = depth;
+      }
+    }
     if (altKey) {
       if (!target) continue;
       membershipChanges.push({ nodeId: id, containerId: target.id });
@@ -320,6 +503,8 @@ export function judgeContainerMembership(args: {
       enterContainerId = target.id;
       continue;
     }
+    // 容器不参与自动排斥:排斥只产出容器自身的位置补丁,不会带走它的子树(见 containerMembershipEligible)
+    if (isContainerNode(n)) continue;
     // 图中无容器 → 无排斥可言:先短路再算包围盒(包围盒比中心点贵,且异常节点算不出)
     if (!repelNonMembers || containerRects.length === 0) continue;
     // 排斥:线路穿容器是常态,与 ejectOutsiders 同一豁免谓词(否则拖动一条线路会被整体弹出框外)。
@@ -332,18 +517,72 @@ export function judgeContainerMembership(args: {
     const pushed = pushBoundsOutOfRect(bounds, n.position, repelTarget.rect);
     if (pushed) repelPatches.push({ nodeId: id, position: pushed });
   }
-  return { membershipChanges, enterContainerId, exitContainerId, repelPatches };
+  return {
+    membershipChanges: dropCyclicMembershipChanges(nodes, membershipChanges),
+    enterContainerId,
+    exitContainerId,
+    repelPatches,
+    crossFamilyBlocked,
+  };
 }
 
 /**
- * 拖动整组:拖动集合含容器时把该容器的成员一并纳入(容器在前,成员按 nodes 顺序),
- * 使成员随容器一起平移(相对位置不变),其连线也随拖动进入候选集。
+ * 剔除会成环的归属变更:本批多节点同时换父(如拖选两个容器互换位置)可能让 A→B 与 B→A 同时成立。
+ * 按判定顺序依次落定,后者看到前者已写入的临时父链即判环并丢弃 —— 结果稳定可复现,不产生脏 containerId。
+ */
+function dropCyclicMembershipChanges(
+  nodes: ModelNode[],
+  changes: MembershipDecision["membershipChanges"]
+): MembershipDecision["membershipChanges"] {
+  if (changes.length <= 1) return changes;
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const pendingParentById = new Map<string, string | undefined>();
+  const kept: MembershipDecision["membershipChanges"] = [];
+  for (const change of changes) {
+    const seen = new Set<string>([change.nodeId]);
+    let cursor = change.containerId;
+    let cyclic = false;
+    while (cursor) {
+      if (seen.has(cursor)) {
+        cyclic = true;
+        break;
+      }
+      seen.add(cursor);
+      cursor = pendingParentById.has(cursor) ? pendingParentById.get(cursor) : byId.get(cursor)?.containerId;
+    }
+    if (cyclic) continue;
+    pendingParentById.set(change.nodeId, change.containerId);
+    kept.push(change);
+  }
+  return kept;
+}
+
+/**
+ * 拖动整组(递归):拖动集合含容器时把该容器**全部后代**(子容器、端点容器、设备)一并纳入,
+ * 容器在前、后代按 nodes 顺序,使子树随容器一起平移(相对位置不变),其连线也随拖动进入候选集。
  * 拖动集合里没有容器(或无成员)时**原样返回**(同一引用),调用方无需判空。
  */
+export function containerMoveSet(nodes: ModelNode[], draggedIds: string[]): string[] {
+  const original = new Set(draggedIds);
+  const dragged = new Set(original);
+  if (!nodes.some((n) => isContainerNode(n) && dragged.has(n.id))) return draggedIds;
+  // 递归展开:反复并入「父已在集合里」的节点(深度无上限;环路因 id 已入集合而终止)
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const n of nodes) {
+      if (dragged.has(n.id) || !n.containerId || !dragged.has(n.containerId)) continue;
+      dragged.add(n.id);
+      grew = true;
+    }
+  }
+  const added = nodes.filter((n) => dragged.has(n.id) && !original.has(n.id)).map((n) => n.id);
+  return added.length === 0 ? draggedIds : [...draggedIds, ...added];
+}
+
+/** @deprecated 旧名,委托 containerMoveSet(保留既有调用点) */
 export function containerDragGroup(nodes: ModelNode[], draggedIds: string[]): string[] {
-  const dragged = new Set(draggedIds);
-  const followers = nodes.filter((n) => !dragged.has(n.id) && n.containerId && dragged.has(n.containerId));
-  return followers.length === 0 ? draggedIds : [...draggedIds, ...followers.map((n) => n.id)];
+  return containerMoveSet(nodes, draggedIds);
 }
 
 /** 面板下拉统一标签:`名称 (idx)`;idx 为空时只用名称 */
@@ -353,11 +592,20 @@ function containerOptionLabel(n: ModelNode): string {
   return idx ? `${name} (${idx})` : name;
 }
 
-/** 「所属容器」下拉:首项 = 无容器,其余为容器节点(label 用 `名称 (idx)`) */
-export function containerSelectOptions(nodes: ModelNode[]): { label: string; value: string }[] {
+/**
+ * 「所属容器」下拉:首项 = 无容器,其余为容器节点(label 用 `名称 (idx)`)。
+ * `forNodeId` 给出时剔除**自身与自身全部后代** —— 选它们会成环(容器装进自己的子容器)。
+ */
+export function containerSelectOptions(nodes: ModelNode[], forNodeId?: string): { label: string; value: string }[] {
+  const forbidden = forNodeId ? new Set([forNodeId, ...containerDescendantIds(nodes, forNodeId)]) : null;
+  // 跨族容器不入候选(与 judgeContainerMembership 同一判据,见 model.containerKindFamily)
+  const forKind = forNodeId ? nodes.find((n) => n.id === forNodeId)?.kind : undefined;
   return [
     { label: "无(当前模板)", value: "" },
-    ...nodes.filter(isContainerNode).map((c) => ({ label: containerOptionLabel(c), value: c.id })),
+    ...nodes
+      .filter((c) => isContainerNode(c) && !forbidden?.has(c.id))
+      .filter((c) => !forKind || containerCanNest(c.kind, forKind))
+      .map((c) => ({ label: containerOptionLabel(c), value: c.id })),
   ];
 }
 
@@ -383,36 +631,125 @@ function preserveDraggedContainerGeometry(container: ModelNode, members: ModelNo
 }
 
 /**
- * 归属变更后的统一出口:按当前 containerId 重算每个容器的 position/size,
+ * 「只扩不缩」的另一种形态(不按 Alt 拖容器内设备时用):容器矩形原地不动,
+ * 只有成员视觉包围盒(含内侧留白)超出当前矩形时才把对应的边**向外扩** —— 不像 fitContainerToMembers
+ * 那样把中心重排到成员包围盒(容器没被拖,矩形不该重新居中)。
+ */
+function growDraggedMemberContainerToMembers(container: ModelNode, members: ModelNode[]): ModelNode {
+  const bounds = containerBoundsForMembers(members);
+  if (!bounds) return container;
+  const cur = containerRect(container);
+  const x1 = Math.min(cur.x1, bounds.x);
+  const y1 = Math.min(cur.y1, bounds.y);
+  const x2 = Math.max(cur.x2, bounds.x + bounds.width);
+  const y2 = Math.max(cur.y2, bounds.y + bounds.height);
+  const width = Math.max(x2 - x1, CONTAINER_MIN_SIZE.width);
+  const height = Math.max(y2 - y1, CONTAINER_MIN_SIZE.height);
+  if (width === container.size.width && height === container.size.height) return container;
+  return { ...container, position: { x: x1 + width / 2, y: y1 + height / 2 }, size: { width, height } };
+}
+
+/**
+ * 归属变更后的统一出口:按当前 containerId **自底向上**重算每个容器的 position/size
+ * (子容器先 fit,父容器再按子容器的最终矩形 fit —— 否则父容器包不住刚长大的子容器),
  * 并把它矩形内尚未归属的节点挤出界外(成员位置不变,故 patch 只含被挤出的节点)。
- * `preserveSizeIds` 中的容器走「只扩不缩」(见 preserveDraggedContainerGeometry)。
+ * `preserveSizeIds` 中的容器走「只扩不缩」(见 preserveDraggedContainerGeometry);
+ * `growOnlyIds` 中的容器走原地只扩不缩(见 growDraggedMemberContainerToMembers)。
+ * 被挤出的节点若属于某个容器,该容器(及其祖先)会**再长一轮**把成员包回来 —— 成员让位后
+ * 绝不能留在自己容器的框外(画布会按容器矩形裁剪,肉眼就是「设备消失」)。
  * ponytail: 容器互相重叠时各容器独立挤出,同一节点可能被两个容器各推一次(后写覆盖);真出现再说。
  */
 export function enforceContainerMembership(
   nodes: ModelNode[],
-  options: { preserveSizeIds?: Iterable<string> } = {}
+  options: { preserveSizeIds?: Iterable<string>; growOnlyIds?: Iterable<string> } = {}
 ): MembershipDecision {
   const preserveIds = new Set(options.preserveSizeIds ?? []);
+  const growOnlyIds = new Set(options.growOnlyIds ?? []);
   const containerUpdates: ModelNode[] = [];
   const patch: NodePositionPatch[] = [];
   // 一趟归并成员(逐容器 filter 是 O(容器数 × 节点数))与存活容器 id 集合(挤出共用,不逐容器重算);
   // 成员桶只按 containerId 归并 —— 悬空值指向的容器不在循环里,永远取不到该桶
   const owners = liveContainerIds(nodes);
   const membersByContainerId = new Map<string, ModelNode[]>();
+  const kindById = new Map(nodes.map((n) => [n.id, n.kind]));
+  // 跨族容器成员:断链而非当成员(E 容器表按能流分四张,父指针裸 idx 会指错行)
+  const membershipChanges: MembershipDecision["membershipChanges"] = [];
   for (const n of nodes) {
     if (!n.containerId || n.containerId === n.id) continue; // 自指脏数据不算成员(与旧 filter 的 n.id !== c.id 同口径)
+    const parentKind = kindById.get(n.containerId);
+    if (parentKind !== undefined && !containerCanNest(parentKind, n.kind)) {
+      membershipChanges.push({ nodeId: n.id, containerId: undefined });
+      continue;
+    }
     const bucket = membersByContainerId.get(n.containerId);
     if (bucket) bucket.push(n);
     else membersByContainerId.set(n.containerId, [n]);
   }
-  for (const c of nodes) {
-    if (!isContainerNode(c)) continue;
-    const members = membersByContainerId.get(c.id) ?? [];
-    const fitted = preserveIds.has(c.id) ? preserveDraggedContainerGeometry(c, members) : fitContainerToMembers(c, members);
-    containerUpdates.push(fitted);
+  const containers = nodes.filter(isContainerNode);
+  // 后序:祖先链越长越先算(同深度保持 nodes 顺序 —— Array.prototype.sort 稳定)
+  const depthById = new Map<string, number>();
+  for (const c of containers) depthById.set(c.id, containerAncestors(nodes, c.id).length);
+  const fittedById = new Map<string, ModelNode>();
+  for (const c of [...containers].sort((a, b) => (depthById.get(b.id) ?? 0) - (depthById.get(a.id) ?? 0))) {
+    const current = fittedById.get(c.id) ?? c;
+    // 直接成员取**已重算**的子容器几何:父容器要包住子容器的最终矩形,而不是它的旧位置
+    const members = (membersByContainerId.get(c.id) ?? []).map((m) => fittedById.get(m.id) ?? m);
+    const fitted = growOnlyIds.has(c.id)
+      ? growDraggedMemberContainerToMembers(current, members)
+      : preserveIds.has(c.id)
+        ? preserveDraggedContainerGeometry(current, members)
+        : fitContainerToMembers(current, members);
+    fittedById.set(c.id, fitted);
+  }
+
+  // 挤出按第一轮矩形算(各容器独立,不互相触发连锁)
+  for (const c of containers) {
+    const fitted = fittedById.get(c.id) ?? c;
     patch.push(...ejectOutsiders(fitted, nodes, owners));
   }
-  return { patch, containerUpdates, membershipChanges: [] };
+  // 被挤出的设备若**属于某个容器**，它的容器必须同步长大把它包回来 ——
+  // 否则成员被推到框外，画布上会被容器裁剪掉（用户实况：容器 A 压进容器 B，
+  // B 的成员让位到 A 外面，却仍在 B 框外 → 直接看不见）。
+  // 只重算「被推节点的容器 + 它们的祖先」，避免整图重算；口径与第一轮一致（拖动中的容器只扩不缩）。
+  if (patch.length > 0) {
+    const pushedPositionById = new Map(patch.map((p) => [p.nodeId, p.position] as const));
+    const nodesAfterPush = nodes.map((n) => {
+      const pushed = pushedPositionById.get(n.id);
+      return pushed ? { ...n, position: pushed } : n;
+    });
+    const refitIds = new Set<string>();
+    for (const pushedId of pushedPositionById.keys()) {
+      const ownerId = nodes.find((n) => n.id === pushedId)?.containerId;
+      if (!ownerId || !fittedById.has(ownerId)) continue;
+      refitIds.add(ownerId);
+      for (const ancestorId of containerAncestors(nodesAfterPush, ownerId)) {
+        if (fittedById.has(ancestorId)) refitIds.add(ancestorId);
+      }
+    }
+    const afterPushById = new Map(nodesAfterPush.map((n) => [n.id, n] as const));
+    for (const c of [...refitIds]
+      .map((id) => containers.find((node) => node.id === id))
+      .filter((node): node is ModelNode => Boolean(node))
+      .sort((a, b) => (depthById.get(b.id) ?? 0) - (depthById.get(a.id) ?? 0))) {
+      const current = fittedById.get(c.id) ?? c;
+      const members = (membersByContainerId.get(c.id) ?? []).map((m) => {
+        const pushed = afterPushById.get(m.id);
+        return (pushed ? afterPushById.get(m.id) : fittedById.get(m.id)) ?? m;
+      });
+      const refitted = growOnlyIds.has(c.id)
+        ? growDraggedMemberContainerToMembers(current, members)
+        : preserveIds.has(c.id)
+          ? preserveDraggedContainerGeometry(current, members)
+          : fitContainerToMembers(current, members);
+      fittedById.set(c.id, refitted);
+    }
+  }
+  // 产出按 nodes 顺序:既有调用方(containerDecisionNodeUpdates / refitContainersOnly)按数组顺序提交
+  for (const c of containers) {
+    const fitted = fittedById.get(c.id) ?? c;
+    containerUpdates.push(fitted);
+  }
+  return { patch, containerUpdates: inheritContainerTopologyCheck(nodes, containerUpdates), membershipChanges };
 }
 
 /**
@@ -426,10 +763,23 @@ export function containerDecisionNodeUpdates(nodes: ModelNode[], decision: Membe
     updates.set(c.id, c);
   }
   for (const p of decision.patch) {
-    const base = updates.get(p.nodeId) ?? byId.get(p.nodeId);
+    // 被挤出的节点本身是容器时,第二轮 fit 已按「挤出后位置」算好它的 position/size;
+    // 这里再用挤出前的位置覆盖会留下「新尺寸 + 旧位置」的自相矛盾记录
+    if (updates.has(p.nodeId)) continue;
+    const base = byId.get(p.nodeId);
     if (base) {
       updates.set(p.nodeId, { ...base, position: p.position });
     }
+  }
+  // 清除类归属变更(目前唯一来源:enforce 发现跨族容器嵌套 → 断链)必须在此落地 ——
+  // 否则调用方只应用 patch/containerUpdates,跨族 containerId 会留在内存里(E 导出父指针指错行)。
+  for (const change of decision.membershipChanges) {
+    if (change.containerId) continue; // 写入类变更由调用方按自己的出口落地,本函数只管清除
+    const base = updates.get(change.nodeId) ?? byId.get(change.nodeId);
+    if (!base || !base.containerId) continue;
+    const next = { ...base };
+    delete next.containerId;
+    updates.set(change.nodeId, next);
   }
   return [...updates.values()];
 }
@@ -455,12 +805,12 @@ export function applyDragContainerMembership(args: {
   repelNonMembers?: boolean;
   /** 见 judgeContainerMembership:本批新增的容器 id(整组粘贴 / SVG 导入整模型重建);拖动 / 布局不传 */
   addedContainerIds?: Iterable<string>;
-}): { updates: ModelNode[]; enterContainerId?: string; exitContainerId?: string } {
+}): { updates: ModelNode[]; enterContainerId?: string; exitContainerId?: string; crossFamilyBlocked?: string[] } {
   const { nodes, movedIds, grabbedIds, altKey, repelNonMembers, addedContainerIds } = args;
   const movedIdSet = new Set(movedIds);
   const grabbed = grabbedIds ? new Set(grabbedIds) : null;
   const judgeIds = grabbed ? movedIds.filter((id) => grabbed.has(id)) : movedIds;
-  const { membershipChanges, enterContainerId, exitContainerId, repelPatches } = judgeContainerMembership({
+  const { membershipChanges, enterContainerId, exitContainerId, repelPatches, crossFamilyBlocked } = judgeContainerMembership({
     nodes,
     movedIds: judgeIds,
     altKey,
@@ -497,13 +847,24 @@ export function applyDragContainerMembership(args: {
     return next;
   });
   const withUnbind = unboundById.size === 0 ? placed : placed.map((n) => unboundById.get(n.id) ?? n);
+  // 拖母线 → 先把同容器被压住的成员设备挤开,再跑 enforce(容器会 fit 到新的成员包围盒)
+  const busPushed = pushSameContainerMembersAsideForBuses(withUnbind, movedIdSet);
+  const withBusPush = busPushed.size === 0 ? withUnbind : withUnbind.map((n) => busPushed.get(n.id) ?? n);
+  for (const n of busPushed.values()) changed.set(n.id, n);
   // 本次被拖动的容器:**只扩不缩** —— 用户手动尺寸(拖角)不被拖动提交打回成员包围盒
-  const preserveSizeIds = withUnbind.filter((n) => isContainerNode(n) && movedIdSet.has(n.id)).map((n) => n.id);
-  const decision = enforceContainerMembership(withUnbind, { preserveSizeIds });
-  for (const upd of containerDecisionNodeUpdates(withUnbind, decision)) {
+  const draggedContainerIds = withBusPush.filter((n) => isContainerNode(n) && movedIdSet.has(n.id)).map((n) => n.id);
+  // 不按 Alt 拖容器内的设备(归属不变):它所属的容器同样只扩不缩 —— 拖设备不该把容器打回成员包围盒
+  const draggedMemberContainerIds = altKey
+    ? []
+    : withBusPush.filter((n) => movedIdSet.has(n.id) && !isContainerNode(n) && n.containerId
+      && !draggedContainerIds.includes(n.containerId))
+      .map((n) => n.containerId as string);
+  const preserveSizeIds = draggedContainerIds;
+  const decision = enforceContainerMembership(withBusPush, { preserveSizeIds, growOnlyIds: draggedMemberContainerIds });
+  for (const upd of containerDecisionNodeUpdates(withBusPush, decision)) {
     changed.set(upd.id, upd);
   }
-  return { updates: [...changed.values()], enterContainerId, exitContainerId };
+  return { updates: [...changed.values()], enterContainerId, exitContainerId, crossFamilyBlocked };
 }
 
 /**
@@ -553,6 +914,17 @@ export function containerMembershipCommit(
   const target = nodes.find((n) => n.id === nodeId);
   if (!target || (target.containerId ?? "") === (containerId ?? "")) {
     return { changed: false, updates: [] };
+  }
+  // 目标必须是存活容器,且不得是自身/自身后代(容器装进自己的子容器会成环 —— 面板不能绕过这条)
+  if (containerId) {
+    const owner = nodes.find((n) => n.id === containerId);
+    if (!owner || !isContainerNode(owner) || containerId === nodeId || containerContains(nodes, nodeId, containerId)) {
+      return { changed: false, updates: [] };
+    }
+    // 跨族容器嵌套非法(见 model.containerKindFamily):面板下拉已过滤,这里兜程序化调用
+    if (!containerCanNest(owner.kind, target.kind)) {
+      return { changed: false, updates: [] };
+    }
   }
   const moved = { ...target };
   if (containerId) {
@@ -651,13 +1023,14 @@ export function buildNewContainer(kind: DeviceKind, name: string, members: Model
 
 // ─── 右键菜单:选中口径(菜单可见性与工厂提交共用同一来源) ─────────────────
 
-/** 选中里的普通图元 id(容器自动忽略,不支持嵌套);【添加到容器】用之 */
+/**
+ * 选中里可作为成员的 id(容器/端点容器现在也可作成员 —— 多层嵌套);仍是容器的【添加到容器】用之。
+ * 不在此剔除「会成环的组合」:那是提交侧(applyAddToContainer / containerMembershipCommit)的判断,
+ * 菜单可见性只关心「有没有可加的东西」。
+ */
 export function containerMemberIdsFromSelection(nodes: ModelNode[], selectedIds: string[]): string[] {
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  return selectedIds.filter((id) => {
-    const n = byId.get(id);
-    return Boolean(n) && !isContainerNode(n!);
-  });
+  return selectedIds.filter((id) => Boolean(byId.get(id)));
 }
 
 /** 选中里已归属某容器的成员 id;【移出容器】用之 */
@@ -750,7 +1123,10 @@ export function applyAddToContainer(nodes: ModelNode[], container: ModelNode, me
   const byId = new Map(nodes.map((n) => [n.id, n])); // 一次索引:逐成员 find 是 O(m×N)
   const members = new Set(memberIds.filter((id) => {
     const n = byId.get(id);
-    return Boolean(n) && !isContainerNode(n!);
+    // 目标是自己(自指)或自己内部的后代(容器装进自己的子容器)会成环;其余(含其它容器)都可作成员
+    if (!n || id === container.id || containerContains(nodes, id, container.id)) return false;
+    // 但容器成员须同族(跨族父指针裸 idx 会指错 E 容器表,见 model.containerKindFamily),设备不受限
+    return containerCanNest(container.kind, n.kind);
   }));
   // 改归属:离开原容器的成员先按统一规则解绑原关口容器(与移出同一出口)
   const unboundById = new Map(
@@ -761,7 +1137,7 @@ export function applyAddToContainer(nodes: ModelNode[], container: ModelNode, me
     ? withBindings.map((n) => (n.id === container.id ? container : n))
     : [...withBindings, container];
   const tagged = base.map((n) =>
-    members.has(n.id) && !isContainerNode(n) ? { ...n, containerId: container.id } : n
+    members.has(n.id) ? { ...n, containerId: container.id } : n
   );
   return withNodeUpdates(tagged, containerDecisionNodeUpdates(tagged, enforceContainerMembership(tagged)));
 }
@@ -837,12 +1213,15 @@ export function refitContainersAfterTransform(nodes: ModelNode[], transformedIds
 }
 
 // ─── 删除容器收尾:成员归属不悬空 ─────────────────────────────────────────────
-// spec「其它交互边界」:删除容器 → 成员 containerId 全清(成员保留),确认框提示「N 个成员将散出」。
-// 不清会留下悬空值随保存持久化,并被 liveContainerIds 之外的旧真值判断静默豁免。
+// 两种删除口径(见 containerDeletionPlan):
+//   cascade = 连嵌套内容一起删(容器 + 全部后代);promote = 只删选中的容器,直接把子节点提升到外层
+// (子节点的 containerId 改指被删容器的父容器;无父则清空 —— 即 containerDeletionFinalize 的既有口径)。
+// 无论哪种,存活的容器都不得留悬空 containerId:不清会随保存持久化,并被 liveContainerIds 之外的旧真值判断静默豁免。
 
 /**
  * 删除确认文案:删除集内**有存活成员**的容器逐个列出;无需确认(无成员 / 成员同批删除 / 未删容器)时返回 null。
  * 成员与容器同批删除 → 成员随容器一起删,不存在「散出」,故不计入。
+ * 文案点出两种口径(级联删除 / 提升到外层),具体怎么删由调用方选择后走 containerDeletionPlan。
  */
 export function containerDeletionWarning(nodes: ModelNode[], deletedIds: Iterable<string>): string | null {
   const deleting = new Set(deletedIds);
@@ -860,12 +1239,74 @@ export function containerDeletionWarning(nodes: ModelNode[], deletedIds: Iterabl
     parts.push(`容器「${String(c.name ?? "")}」内有 ${scattered} 个成员`);
   }
   if (parts.length === 0) return null;
-  return `${parts.join("；")}，删除后成员将散出（不随容器删除）。确认删除？`;
+  return `${parts.join("；")}，删除时可选「级联删除」（连同内部图元一并删除）或「提升到外层」（成员保留）。请选择：`;
+}
+
+export type ContainerDeletionMode = "cascade" | "promote";
+
+/**
+ * 删除路径共用的「成员归属修补」:**父容器在被删集合里**的存活节点 → 更新后的节点。
+ * 两个口径只差提升目标:`nextParentId` 返回 undefined = 清空归属(删除收尾),
+ * 返回祖父容器 id = 提升到外层(containerDeletionPlan 的 promote)。
+ * 父不是容器(脏数据)的节点不动 —— 它的归属本就无效,留给 sanitizeContainerLinks 清。
+ */
+function containerMemberLinkUpdates(
+  nodes: ModelNode[],
+  deleting: ReadonlySet<string>,
+  nextParentId: (child: ModelNode, parent: ModelNode) => string | undefined
+): ModelNode[] {
+  const byId = new Map(nodes.map((n) => [n.id, n] as const));
+  const out: ModelNode[] = [];
+  for (const n of nodes) {
+    if (deleting.has(n.id) || !n.containerId || !deleting.has(n.containerId)) continue;
+    const parent = byId.get(n.containerId);
+    if (!parent || !isContainerNode(parent)) continue;
+    const next = { ...n };
+    const promoted = nextParentId(n, parent);
+    if (promoted) next.containerId = promoted;
+    else delete next.containerId;
+    out.push(next);
+  }
+  return out;
 }
 
 /**
- * 删除收尾:被删容器的成员清空 `containerId`(成员本身保留)。返回**需提交的存活节点更新**,
- * 供调用方并进本次删除提交(单一撤销单元)。删除集不含容器、或成员归属的是存活容器时返回空数组。
+ * 删除容器的两种口径(纯计算,供删除确认对话框二选一):
+ * - `cascade`:删除集 = 选中项 + 其**全部后代**(子容器、端点容器、容器内设备),一个不留;
+ *   返回的 deletedIds 直接传给既有的删除提交与 `finalizeContainerAfterNodeDeletion` 即可。
+ * - `promote`:删除集 = 仅选中项;被删容器的**直接子节点**改指祖父容器(无祖父则清空归属),
+ *   即 nodeUpdates 需随删除一并提交。深层子容器一并保留它们的后代(链不受影响)。
+ * 两种口径都只返回"该怎么删",不落盘;未选中的容器一律不动。
+ */
+export function containerDeletionPlan(
+  nodes: ModelNode[],
+  rootIds: Iterable<string>,
+  mode: ContainerDeletionMode
+): { deletedIds: string[]; nodeUpdates: ModelNode[] } {
+  const roots = new Set([...rootIds].filter((id) => nodes.some((n) => n.id === id)));
+  if (roots.size === 0) return { deletedIds: [], nodeUpdates: [] };
+  const deleting = new Set<string>(roots);
+  if (mode === "cascade") {
+    for (const id of roots) {
+      if (!nodes.some((n) => n.id === id && isContainerNode(n))) continue;
+      for (const descendantId of containerDescendantIds(nodes, id)) deleting.add(descendantId);
+    }
+  }
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  // 提升目标必须是**存活容器**:父的父既可能也在被删集合里,也可能是脏数据指到设备上
+  const nodeUpdates = containerMemberLinkUpdates(nodes, deleting, (_child, parent) => {
+    const grandParent = parent.containerId ? byId.get(parent.containerId) : undefined;
+    return grandParent && !deleting.has(grandParent.id) && isContainerNode(grandParent) ? grandParent.id : undefined;
+  });
+  // deletedIds 按 nodes 顺序(稳定、与提交顺序一致),不在 nodes 里的 id 丢弃
+  return { deletedIds: nodes.filter((n) => deleting.has(n.id)).map((n) => n.id), nodeUpdates };
+}
+
+/**
+ * 删除收尾(提升口径):被删容器的**直接**子节点清空 `containerId`(子节点本身与其后代保留)。
+ * 嵌套时子容器被提升到最外层 —— 需要「提升到祖父容器」用 containerDeletionPlan 的 nodeUpdates。
+ * 返回**需提交的存活节点更新**,供调用方并进本次删除提交(单一撤销单元)。
+ * 删除集不含容器、或成员归属的是存活容器时返回空数组。
  * 注意喂进来的是**删除前**的 nodes —— 删除后容器已不在,无从反推谁曾是它的成员。
  */
 export function containerDeletionFinalize(nodes: ModelNode[], deletedIds: Iterable<string>): ModelNode[] {
@@ -874,14 +1315,7 @@ export function containerDeletionFinalize(nodes: ModelNode[], deletedIds: Iterab
     nodes.filter((n) => deleting.has(n.id) && isContainerNode(n)).map((n) => n.id)
   );
   if (deletedContainerIds.size === 0) return [];
-  const out: ModelNode[] = [];
-  for (const n of nodes) {
-    if (deleting.has(n.id) || !n.containerId || !deletedContainerIds.has(n.containerId)) continue;
-    const next = { ...n };
-    delete next.containerId;
-    out.push(next);
-  }
-  return out;
+  return containerMemberLinkUpdates(nodes, deleting, () => undefined);
 }
 
 /**

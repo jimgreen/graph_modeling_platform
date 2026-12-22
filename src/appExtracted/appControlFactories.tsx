@@ -1,15 +1,66 @@
 // swigger 控制台写操作程序化方法工厂。
 // 与 UI 写方法隔离：参数显式传入，复用底层 setter，绕过 prompt/alert/draft/editMode。
 // 经 WS control 指令调用（App.tsx commandHandler 分发）。
-import { createDefaultNode, DEVICE_LIBRARY_BY_KIND, deleteNodesWithConnectedEdges, modelAssociationModelIdLocked, modelAssociationModelIdLockMessage, modelAssociationProjectIndexesForSchemes, syncedSwitchStatusPatch } from "../model";
+import { containerCanNest, containerContains, createDefaultNode, DEVICE_LIBRARY_BY_KIND, deleteNodesWithConnectedEdges, isContainerKind, modelAssociationModelIdLocked, modelAssociationModelIdLockMessage, modelAssociationProjectIndexesForSchemes, syncedSwitchStatusPatch } from "../model";
 import { runTopologyOperation } from "../topology-operation";
-import { commitContainerMembership, finalizeContainerAfterNodeDeletion, normalizeInboundContainerNode, withNodeUpdates } from "../acContainer";
+import { commitContainerMembership, containerDecisionNodeUpdates, enforceContainerMembership, finalizeContainerAfterNodeDeletion, normalizeInboundContainerNode, withNodeUpdates } from "../acContainer";
 import { createCanvasGroupFromSelection, removeGraphicsFromGroups } from "../selectionActions";
 import { expandGlobalBoundaryDeletionNodeIds } from "../global-lines";
 import { switchToSpace } from "../spaceSwitch";
 import { findSavedProjectByIndex } from "../workspaceUrl";
 import { findSavedProjectRecordInSchemes } from "../model-routing";
 import { modelTrace } from "../modelTrace";
+
+function badRequestError(message: string): any {
+  const error: any = new Error(message);
+  error.code = "bad-request";
+  return error;
+}
+
+/**
+ * 控制台写口的容器归属校验(单源,in-scope 只有 control 路由会走到这里)。
+ * 与 `enforceContainerMembership` 的「发现即断链」是两种口径:那里是**存量清洗**(用户看得见结果),
+ * 这里是**写请求** —— 非法必须拒绝整条 patch,静默清洗会让调用方以为写入生效了(astra T11-F1)。
+ * 判据与 UI 拖动出口同源:自指 / 悬空父 / 非容器父 / 后代环 / 跨族。
+ */
+function containerLinkRejection(
+  nodes: any[],
+  nodeId: string,
+  containerId: string | undefined,
+  nodeKind: string
+): string | null {
+  if (!containerId) return null;
+  if (containerId === nodeId) return `容器不能归属于自身(${nodeId})`;
+  const parent = (nodes ?? []).find((node: any) => node?.id === containerId);
+  if (!parent) return `归属容器 ${containerId} 不存在`;
+  if (!isContainerKind(parent.kind)) return `归属目标 ${containerId} 不是容器`;
+  if (containerContains(nodes, nodeId, containerId)) return `容器 ${containerId} 是 ${nodeId} 的后代,不能互为归属`;
+  if (!containerCanNest(parent.kind, nodeKind)) return `不允许跨类型容器嵌套(${parent.kind} ← ${nodeKind})`;
+  return null;
+}
+
+/** patch.containerId 规范化:null/undefined/空串 = 清除归属,其余非字符串拒绝。 */
+function normalizeContainerIdPatch(value: unknown): string | undefined {
+  if (value === null || value === undefined) return undefined;
+  if (typeof value !== "string") throw badRequestError("containerId 须为字符串或 null。");
+  const trimmed = value.trim();
+  return trimmed || undefined;
+}
+
+/**
+ * kind 变更的成员侧校验:旧容器改成非容器时其成员会挂到非容器父上,改成不同族容器会让成员跨族。
+ * 语义定死为**拒绝**(不静默搬成员/断链):控制台无人可问,调用方得知道这次没改成。
+ */
+function containerKindChangeRejection(nodes: any[], nodeId: string, nextKind: string): string | null {
+  const members = (nodes ?? []).filter((node: any) => node?.id !== nodeId && node?.containerId === nodeId);
+  if (members.length === 0) return null;
+  if (!isContainerKind(nextKind)) {
+    return `图元 ${nodeId} 仍有 ${members.length} 个成员,不能改成非容器类型 ${nextKind}`;
+  }
+  const illegal = members.find((member: any) => !containerCanNest(nextKind, member.kind));
+  if (illegal) return `改成 ${nextKind} 后成员 ${illegal.id}(${illegal.kind})将跨类型嵌套`;
+  return null;
+}
 
 function normalizeSchemeId(value: unknown): number | null {
   if (value === undefined || value === null) return null;
@@ -137,6 +188,11 @@ export function createProgrammaticAddDevice(__appScope: Record<string, any>) {
     // attrs override：浅合并到节点顶层字段（如 name/rotation/scale/layerId/params）
     if (attrs && typeof attrs === "object") {
       for (const key of Object.keys(attrs)) {
+        // kind 由参数给定、归属由落点判定(commitContainerMembership)写 —— attrs 覆盖两者会绕过成员规则,
+        // 与 control.device.property.update 走同一拒绝口径(astra T11-F1)
+        if (key === "kind" || key === "containerId") {
+          throw badRequestError(`attrs 不得覆盖 ${key}：kind 由第一个参数给定,归属由落点判定。`);
+        }
         const value = (attrs as any)[key];
         if (key === "params" && node.params && typeof value === "object") {
           (node as any).params = { ...node.params, ...value };
@@ -466,9 +522,26 @@ export function createProgrammaticUpdateDeviceProperty(__appScope: Record<string
       e.code = "control-failed";
       throw e;
     }
+    // 容器归属/类型:patch 不得绕过成员规则(astra T11-F1)。校验在**落图前**做,非法拒绝整条 patch ——
+    // 原子性:kind 改了但归属变非法时不能落一半,所以两者一起判、一起拒。
+    const hasContainerIdPatch = Object.prototype.hasOwnProperty.call(patch, "containerId");
+    const hasKindPatch = Object.prototype.hasOwnProperty.call(patch, "kind");
+    if (hasKindPatch && (typeof patch.kind !== "string" || !patch.kind.trim())) {
+      throw badRequestError("kind 须为非空字符串。");
+    }
+    const nextKind = hasKindPatch ? patch.kind : currentNode.kind;
+    const nextContainerId = hasContainerIdPatch ? normalizeContainerIdPatch(patch.containerId) : currentNode.containerId;
+    if (nextKind !== currentNode.kind) {
+      const kindRejection = containerKindChangeRejection(nodes, id, nextKind);
+      if (kindRejection) throw badRequestError(kindRejection);
+    }
+    const linkRejection = containerLinkRejection(nodes, id, nextContainerId, nextKind);
+    if (linkRejection) throw badRequestError(linkRejection);
     const applyPatch = (node: any) => {
       const next = { ...node };
       for (const key of Object.keys(patch)) {
+        // 归属走下方显式分支(已过校验),不参与通用浅合并
+        if (key === "containerId") continue;
         const value = patch[key];
         if (key === "params" && next.params && typeof value === "object") {
           // 开关类 status↔closed_status 对称同写（渲染只认 closed_status）
@@ -477,15 +550,40 @@ export function createProgrammaticUpdateDeviceProperty(__appScope: Record<string
           next[key] = value;
         }
       }
+      if (hasContainerIdPatch) {
+        if (nextContainerId) next.containerId = nextContainerId;
+        else delete next.containerId;
+      }
       // 交流容器:几何恒在 size —— 第三方传进来的 scale 在此折算进 size(与 UI 同出口);
       // applyPatch 同时喂给落图与量测归一化,故折叠收在函数内,两条消费口径一致
       return normalizeInboundContainerNode(next);
     };
     pushUndoSnapshot(true, false, undefined, "修改参数", id);
-    updateGraphNodeById(id, applyPatch);
-    // 量测同步:applyPatch 纯函数,再算一次得新节点;本端点可写 params.is_gateway/bound_device_id
+    // 只求值一次:落图与后续几何重算吃同一份结果(重复 applyPatch 会多跑一次归一化,且两份可能分叉)
+    const patchedNode = applyPatch(currentNode);
+    updateGraphNodeById(id, () => patchedNode);
+    // 归属/类型变更后容器几何必须跟着重算(父容器包住新成员)并把框内非成员挤出 ——
+    // 与拖动/粘贴同一出口(enforceContainerMembership + containerDecisionNodeUpdates),否则内存里只有
+    // containerId 变了而父容器矩形没长大,渲染与 eject 都会错位
+    let nextNodes = withNodeUpdates(nodes, [patchedNode]);
+    if (hasContainerIdPatch || nextKind !== currentNode.kind) {
+      const decisionUpdates = containerDecisionNodeUpdates(nextNodes, enforceContainerMembership(nextNodes));
+      nextNodes = withNodeUpdates(nextNodes, decisionUpdates);
+      for (const update of decisionUpdates) {
+        // 没变的容器不逐条写 store:一次归属变更不该产生 N 次渲染通知 / WS 覆盖
+        const current = nodes.find((node: any) => node.id === update.id);
+        if (current
+          && current.position?.x === update.position?.x && current.position?.y === update.position?.y
+          && current.size?.width === update.size?.width && current.size?.height === update.size?.height
+          && JSON.stringify(current.params ?? {}) === JSON.stringify(update.params ?? {})) {
+          continue;
+        }
+        updateGraphNodeById(update.id, () => update);
+      }
+    }
+    // 量测同步:本端点可写 params.is_gateway/bound_device_id
     // (第三方程序化绑定/解绑),容器量测组须随同一归一化出口收敛
-    setProjectMeasurements((current: any) => normalizeProjectMeasurements(current, withNodeUpdates(nodes, [applyPatch(currentNode)])));
+    setProjectMeasurements((current: any) => normalizeProjectMeasurements(current, nextNodes));
     return { id, category, patched: Object.keys(patch) };
   };
 }

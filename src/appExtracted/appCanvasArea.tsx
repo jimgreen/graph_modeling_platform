@@ -7,10 +7,12 @@ import { memo, useMemo } from "react";
 import type React from "react";
 import type { CSSProperties } from "react";
 import type { ModelNode, Point, RoutedEdge, Terminal } from "../model";
+import { containerAncestorsById } from "../model";
 import type { CanvasLayoutUnit } from "../selectionActions";
 import type { ScaleHandleConfig } from "./appCoreCanvasUtilities";
 import { computeElectricFlowDirections, type ElectricFlowLinePath } from "../export/electric-flow";
 import { buildElectricFlowLayerMarkup, buildElectricFlowStyleMarkup } from "../export/electric-flow-markup";
+import { isContainerNode } from "../acContainer";
 import { CanvasRulers } from "./appCanvasRulers";
 import { SelectionActionCluster } from "./appTopbar";
 import { CanvasConnectionPaths } from "./canvasLayers/CanvasConnectionPaths";
@@ -347,8 +349,51 @@ export const CanvasGraphContentLayer = memo(function CanvasGraphContentLayerInne
     findRewireTargetAtPoint
   } = scope;
 
+  // 嵌套容器的裁剪:子元素(设备/内层容器)只在祖先容器的矩形内可见。裁剪链由**祖先容器链**决定,
+  // 一个子元素包几层就套几层 clip-path,穿过内层容器的边线因此自然被内层矩形截断。
+  // 只对容器算链(容器数量远小于图元总数),每个节点的链按 id 缓存,避免逐节点重走父链。
+  //
+  // 裁剪框位置必须跟拖动预览一致:拖动中的图元画在 originalPositions + draggingDelta 上,而 node.position
+  // 要到松手才提交 —— 若裁剪框用 node.position,拖父容器时子元素会被旧的框裁掉。
+  const allNodesForClip = Array.from(nodeById.values()) as ModelNode[];
+  const containerNodesForClip = allNodesForClip.filter((node: ModelNode) => isContainerNode(node));
+  const clipRenderPosition = (node: ModelNode) => {
+    const original = dragging?.originalPositions?.[node.id];
+    return draggingDelta && original
+      ? { x: original.x + draggingDelta.x, y: original.y + draggingDelta.y }
+      : node.position;
+  };
+  const containerClipChainCache = new Map<string, string[]>();
+  const containerClipChain = (nodeId: string): string[] => {
+    const cached = containerClipChainCache.get(nodeId);
+    if (cached) {
+      return cached;
+    }
+    // containerAncestorsById 返回「近→远」(只走容器、环/悬空即停),裁剪要「最外层在前」
+    const chain = containerAncestorsById(nodeById, nodeId).reverse();
+    containerClipChainCache.set(nodeId, chain);
+    return chain;
+  };
+
   return (
     <>
+      {containerNodesForClip.length > 0 && (
+        <defs>
+          {containerNodesForClip.map((container: ModelNode) => (
+            <clipPath key={container.id} id={`container-clip-${container.id}`} clipPathUnits="userSpaceOnUse">
+              {/* 变换必须落在 rect 自身上:clipPath 的子元素只认图形(rect/circle/…),套一层 <g> 会被浏览器忽略 → 裁剪区为空 → 成员整体不可见 */}
+              <rect
+                transform={`translate(${clipRenderPosition(container).x} ${clipRenderPosition(container).y}) ${nodeGeometryTransform(container)}`}
+                x={-container.size.width / 2}
+                y={-container.size.height / 2}
+                width={container.size.width}
+                height={container.size.height}
+                rx="8"
+              />
+            </clipPath>
+          ))}
+        </defs>
+      )}
       {lodCanvasRouteChunks.length > 0 && (
         <g className="lod-route-layer">
           {lodCanvasRouteChunks.map((chunk: SvgMarkupChunkItem) => (
@@ -908,7 +953,7 @@ export const CanvasGraphContentLayer = memo(function CanvasGraphContentLayerInne
               };
             })()
           : null;
-        return (
+        const nodeElement = (
           <g
             key={node.id}
             ref={(element) => bindCanvasNodeElement(node.id, element)}
@@ -1346,6 +1391,19 @@ export const CanvasGraphContentLayer = memo(function CanvasGraphContentLayerInne
               ) : null)}
           </g>
         );
+        // 命中与选择:裁剪只影响可见范围,不改变层级顺序 —— 内层元素在 DOM 上仍是祖先容器的子孙节点,
+        // 指针事件自然落在最深命中的图元上,「点内层不误选外层」由绘制序(容器沉底)+ 命中测深层实现。
+        const ancestorClipIds = containerClipChain(node.id);
+        return ancestorClipIds.length === 0
+          ? nodeElement
+          : ancestorClipIds.reduceRight(
+              (child: React.ReactNode, ancestorId: string) => (
+                <g key={`${node.id}-clip-${ancestorId}`} clipPath={`url(#container-clip-${ancestorId})`}>
+                  {child}
+                </g>
+              ),
+              nodeElement
+            );
       })}
       {/* 线路节点箭头覆盖层：本体（节点层）之上、交互覆盖物之下 —— 箭头在线路上方可见，
           又不会糊住设备符号与选框。开关关闭 / 无线路条目时输出 null，DOM 与之前逐字节一致。 */}

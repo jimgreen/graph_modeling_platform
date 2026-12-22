@@ -1458,11 +1458,12 @@ describe("canvas selection actions", () => {
   });
 });
 
-// ─── 剪贴板副本剥离:副本不继承归属,容器副本不携带失效绑定 ─────────────────
-// 整节点 spread 会把 containerId / bound_device_id 一起带走:粘贴后归属指向不存在的容器、
-// 绑定指向副本里已换 id 的设备(跨模型粘贴更是必然悬空)。
-describe("剪贴板副本剥离容器归属", () => {
-  test("副本清空 containerId;容器副本清 bound_device_id 且 is_gateway 置 0;原图不受影响", () => {
+// ─── 剪贴板副本归属:同批复制的容器保留父子关系,跨批/跨模型剥离 ─────────────
+// 归属改写按「父容器是否也在本剪贴板里」判定(见 cloneCanvasClipboard):父子同批复制 → 改指向新容器,
+// 否则粘贴后归属指向不存在的容器(跨模型粘贴更是必然悬空)。构建期只保留原值,不提前剥离 ——
+// 构建时还不知道哪些容器会被选中。
+describe("剪贴板副本的容器归属改写", () => {
+  test("构建期保留 containerId;容器副本清 bound_device_id 且 is_gateway 置 0;原图不受影响", () => {
     const member = { ...createDefaultNode("ac-load", { x: 0, y: 0 }), id: "m1", containerId: "c1" };
     const plainNode = { ...createDefaultNode("ac-breaker", { x: 0, y: 0 }), id: "b1" };
     const container = {
@@ -1475,7 +1476,7 @@ describe("剪贴板副本剥离容器归属", () => {
     const copiedPlain = clip.nodes.find((node) => node.id === "b1")!;
     const copiedContainer = clip.nodes.find((node) => node.id === "c1")!;
 
-    expect(copiedMember.containerId).toBeUndefined();
+    expect(copiedMember.containerId).toBe("c1");
     expect(copiedContainer.params.bound_device_id).toBeUndefined();
     expect(copiedContainer.params.is_gateway).toBe("0");
     // 非容器副本的参数原样
@@ -1496,8 +1497,8 @@ describe("剪贴板副本剥离容器归属", () => {
     expect(clip.nodes[0].params).toEqual({ is_gateway: "1", bound_device_id: "m9" });
   });
 
-  // 存量已持久化模板的剪贴板 JSON 早于本功能落库,构建期剥离对它无效 —— 克隆出口是最后一关
-  test("克隆出口同样剥离:直接构造的剪贴板(存量模板)落到图上也干净", () => {
+  // 克隆出口是最后一关:父容器不在本剪贴板里(存量模板 / 跨模型粘贴)一律剥离
+  test("克隆出口剥离:父容器不在本剪贴板里时清空 containerId", () => {
     const clipboard = {
       nodes: [
         { ...createDefaultNode("ac-load", { x: 0, y: 0 }), id: "m1", containerId: "c1" },
@@ -1506,16 +1507,40 @@ describe("剪贴板副本剥离容器归属", () => {
       edges: [],
       groups: []
     } as any;
+    clipboard.nodes = [clipboard.nodes[0]];
     let seq = 0;
     const cloned = cloneCanvasClipboard(clipboard, { x: 0, y: 0 }, () => `clone-${++seq}`, () => "edge-1");
 
-    const member = cloned.nodes.find((node) => node.kind === "ac-load")!;
-    const container = cloned.nodes.find((node) => node.kind === "ac-vpp-box")!;
-    expect(member.containerId).toBeUndefined();
-    expect(container.params.bound_device_id).toBeUndefined();
-    expect(container.params.is_gateway).toBe("0");
+    expect(cloned.nodes[0].containerId).toBeUndefined();
     // 原剪贴板(存量模板内容)不被改写:模板可反复使用
     expect(clipboard.nodes[0].containerId).toBe("c1");
+  });
+
+  test("父子同批复制:子节点 containerId 改指向新容器 id", () => {
+    const member = { ...createDefaultNode("ac-load", { x: 0, y: 0 }), id: "m1", containerId: "c2" };
+    const inner = {
+      ...createDefaultNode("ac-vpp-box", { x: 0, y: 0 }),
+      id: "c2",
+      containerId: "c1",
+      params: { ...createDefaultNode("ac-vpp-box", { x: 0, y: 0 }).params }
+    };
+    const outer = {
+      ...createDefaultNode("ac-vpp-box", { x: 0, y: 0 }),
+      id: "c1",
+      params: { ...createDefaultNode("ac-vpp-box", { x: 0, y: 0 }).params }
+    };
+    const clip = buildCanvasClipboard([outer, inner, member], [], [], ["c1"], []);
+    // 选中外层容器 = 整棵子树:内层容器与孙设备一并进剪贴板
+    expect(clip.nodes.map((node: any) => node.id).sort()).toEqual(["c1", "c2", "m1"]);
+    let seq = 0;
+    const cloned = cloneCanvasClipboard(clip, { x: 100, y: 100 }, () => `clone-${++seq}`, () => "edge-1");
+    const clonedOuter = cloned.nodes.find((node: any) => node.kind === "ac-vpp-box" && node.containerId === undefined)!;
+    const clonedInner = cloned.nodes.find((node: any) => node.containerId === clonedOuter.id)!;
+    expect(clonedInner).toBeDefined();
+    // 孙设备的父指向**新的内层容器 id**(不是原 c2)
+    const clonedMember = cloned.nodes.find((node: any) => node.kind === "ac-load")!;
+    expect(clonedMember.containerId).toBe(clonedInner.id);
+    expect(clonedMember.containerId).not.toBe("c2");
   });
 });
 

@@ -8,7 +8,7 @@ import { readInitialWorkspaceUrlIntent, readWorkspaceUrl } from "../workspaceUrl
 import { modelTrace } from "../modelTrace";
 import { resolveEffectiveTemplateParameterDefinitions, withNodesParentModelId } from "../model";
 import { buildEffectiveLibraryTemplates } from "../export/device-definition-shared";
-import { containerFirstComparator, isContainerNode } from "../acContainer";
+import { isContainerNode, sortNodesForRenderOrder } from "../acContainer";
 import { computeMeasurementColumnPositions } from "./appGraphMeasurementFactories";
 import { isCommandPaletteShortcut, isShortcutHelpShortcut } from "../keyboardShortcuts";
 import { toggleCommandPalette } from "../commandPaletteStore";
@@ -2100,12 +2100,13 @@ export function createAppHookCallback57(__appScope: ToolbarHookScope) {
         addVisibleNodeId(edge.targetId);
       }
     }
-    // 绘制序:容器沉底(先行绘制),其余按模型节点序稳序兜底。排序只作用于派生数组,不改 nodes 原序。
-    const nodes = Array.from(viewportNodeById.values()).sort(
-      (first, second) =>
-        containerFirstComparator(first, second) ||
-        (graphStore.nodeIndexById.get(first.id) ?? Number.MAX_SAFE_INTEGER) -
-        (graphStore.nodeIndexById.get(second.id) ?? Number.MAX_SAFE_INTEGER)
+    // 绘制序:容器沉底(先行绘制);容器之间按**嵌套深度升序** —— 外层先画、内层盖在其上,
+    // 否则内层容器会被外层容器的矩形涂掉(同深度与设备仍按模型节点序稳序兜底)。
+    // 排序本体是 acContainer 的纯函数(单测可直接断言输出序列)。
+    const nodes = sortNodesForRenderOrder(
+      Array.from(viewportNodeById.values()),
+      (nodeId: string) => visibleNodeById.get(nodeId)?.containerId,
+      graphStore.nodeIndexById
     );
     writeViewportResultCache(viewportNodesResultCacheRef.current, viewportQueryCacheKey, nodes);
     return nodes;

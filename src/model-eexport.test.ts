@@ -5,6 +5,7 @@ import { DeviceGlyph } from "./DeviceGlyph";
 import { createRenderStaticBoxDrawingPreview } from "./appExtracted/appCanvasInteractionFactories";
 import { apiPath } from "./config";
 import { DEVICE_VISUAL_PARAM_KEYS } from "./deviceVisualParams";
+import { deviceTypeEnglishName } from "./export/e-record-builders.ts";
 import {
   alignNodes,
   buildTopology,
@@ -741,7 +742,7 @@ test("resolves custom multi-state visual overrides without changing E export sha
   expect(exported.ACSwitch.rows[0]).toEqual(expect.objectContaining({ status: "0", closed_status: "1", run_stat: "1" }));
 });
 
-test("exports the owning class name as dev_type for base and vertical device variants", () => {
+test("exports the element english name as dev_type for base and vertical device variants", () => {
   const baseNode = createDefaultNode("ac-series-capacitor", { x: 100, y: 100 });
   const verticalNode = createDefaultNode("ac-series-capacitor-vertical", { x: 260, y: 100 });
   baseNode.params.dev_type = "ac-series-capacitor";
@@ -753,11 +754,11 @@ test("exports the owning class name as dev_type for base and vertical device var
     edges: []
   }));
   expect(exported.ACSeriCompensator.rows).toHaveLength(2);
-  expect(exported.ACSeriCompensator.rows[0].dev_type).toBe("ACSeriCompensator");
-  expect(exported.ACSeriCompensator.rows[1].dev_type).toBe("ACSeriCompensator");
+  expect(exported.ACSeriCompensator.rows[0].dev_type).toBe("ac-series-capacitor");
+  expect(exported.ACSeriCompensator.rows[1].dev_type).toBe("ac-series-capacitor");
 });
 
-test("exports the interface dev_type for vertical variants from the owning class", () => {
+test("exports the interface dev_type for vertical variants from the owning element english name", () => {
   const verticalNode = createDefaultNode("ac-series-capacitor-vertical", { x: 100, y: 100 });
   verticalNode.params.dev_type = "ac-series-capacitor-vertical";
   const payload = parseESections(buildEFileExport({
@@ -776,10 +777,10 @@ test("exports the interface dev_type for vertical variants from the owning class
       ]
     }]
   }).text);
-  expect(payload.ACSeriCompensator.rows[0].dev_type).toBe("ACSeriCompensator");
+  expect(payload.ACSeriCompensator.rows[0].dev_type).toBe("ac-series-capacitor");
 });
 
-test("exports class names for dev_type in container-associated heat source records", () => {
+test("exports element english names for dev_type in container-associated heat source records", () => {
   let counters = {};
   const kinds = [
     "heat-boiler",
@@ -836,27 +837,26 @@ test("exports class names for dev_type in container-associated heat source recor
 
   expect(payload.HeatSource.rows).toHaveLength(3);
   expect(payload.HeatSource.rows.map((row) => row.dev_type)).toEqual([
-    "HeatSource",
-    "HeatSource",
-    "HeatSource"
+    "heat-boiler",
+    "ac-heater",
+    "dc-heater"
   ]);
   expect(payload.HeatSource2.rows).toHaveLength(3);
   expect(payload.HeatSource2.rows.map((row) => row.dev_type)).toEqual([
-    "HeatSource2",
-    "HeatSource2",
-    "HeatSource2"
+    "two-port-heat-boiler",
+    "ac-two-port-heater",
+    "dc-two-port-heater"
   ]);
 });
 
-test("exports owning class names for dev_type across every built-in E device class", () => {
+test("exports element english names for dev_type across every built-in E device class", () => {
   let counters = {};
   const supportedSections = new Set(Object.keys(E_SECTION_COLUMNS));
-  const knownClassNames = new Set([
-    ...supportedSections,
-    ...DEVICE_LIBRARY.flatMap((template) => {
-      const derivedInfo = templateDerivedComponentLibraryInfo(template);
-      return derivedInfo ? [derivedInfo.derivedComponentLibrary] : [];
-    })
+  // dev_type = 图元的英文名称（派生图元取派生英文名），取不到时回落 kind 本身；
+  // 拓扑节点表（ACNode/DCNode/…）的行不是库内图元，其 kind 由导出侧固定（ac-node 等），一并纳入
+  const knownElementNames = new Set([
+    ...DEVICE_LIBRARY.map((template) => deviceTypeEnglishName(template.kind)),
+    ...["ac-node", "dc-node", "hydrogen-node", "heat-node"].map((kind) => deviceTypeEnglishName(kind))
   ]);
   const nodes = DEVICE_LIBRARY
     .filter((template) => {
@@ -911,7 +911,7 @@ test("exports owning class names for dev_type across every built-in E device cla
       // 故容器段单列判据,否则「容器退化成段名」这条错法会被 has() 静默放过
       const known = containerSections.has(section)
         ? ([...CONTAINER_KINDS, ...LEGACY_CONTAINER_KINDS] as readonly string[]).includes(row.dev_type)
-        : knownClassNames.has(row.dev_type);
+        : knownElementNames.has(row.dev_type);
       expect(known, `${section}: ${row.dev_type}`).toBe(true);
       expect(row.dev_type).not.toMatch(/^legacy-/u);
     }
@@ -929,9 +929,14 @@ test("exports owning class names for dev_type across every built-in E device cla
     "HeatSource",
     "HeatSource2"
   ]));
+  // 泛型段（多图元共用）下 dev_type 必须仍是各图元自己的英文名，不能退化成段名
   expect([...checkedClassNames]).toEqual(expect.arrayContaining([
-    "ACWindGen",
-    "DCPVGen"
+    "ac-source",
+    "dc-source"
+  ]));
+  expect([...checkedClassNames]).toEqual(expect.arrayContaining([
+    "ac-station-gen",
+    "dc-station-gen"
   ]));
 });
 
@@ -1076,7 +1081,7 @@ test("exports parallel and series AC compensators with the defined columns and t
   expect(exported.ACCompensator.rows).toEqual([expect.objectContaining({
     idx: "1",
     name: "并联电容器1",
-    dev_type: "ACCompensator",
+    dev_type: "ac-capacitor",
     rated_voltage: "0",
     rated_reactive_power: "1",
     reactance: "100"
@@ -1091,7 +1096,7 @@ test("exports parallel and series AC compensators with the defined columns and t
   expect(exported.ACSeriCompensator.rows).toEqual([expect.objectContaining({
     idx: "1",
     name: "串联电抗器1",
-    dev_type: "ACSeriCompensator",
+    dev_type: "ac-series-reactor",
     rated_voltage: "0",
     rated_reactive_power: "1",
     reactance: "100"
@@ -2027,7 +2032,7 @@ test("uses the current E interface definition instead of stale node export metad
   expect(payload.GeneratorTable.rows[0]).toMatchObject({
     idx: "5",
     name: "generator_1",
-    dev_type: "ACGenerator",
+    dev_type: "ac-source",
     reactive_power: "12.5"
   });
   expect(payload.GeneratorTable.columns).not.toContain("p_set");
@@ -4700,7 +4705,9 @@ describe("交流容器 E 导出", () => {
       expect(inferESection(kind), kind).toBe("ACContainer");
     }
     // 容器段列:dev_type 值 = 容器元件英文名(旧 type 列已删除)
-    expect(E_SECTION_COLUMNS.ACContainer).toEqual(["idx", "name", "dev_type", "is_gateway", "bound_device_idx"]);
+    expect(E_SECTION_COLUMNS.ACContainer).toEqual([
+      "idx", "name", "dev_type", "node", "is_gateway", "bound_device_idx", "parent"
+    ]);
   });
 
   test("容器 dev_type 取值与导出同源:取容器元件英文名,不是段名 ACContainer", () => {
@@ -4729,11 +4736,15 @@ describe("交流容器 E 导出", () => {
       name: "虚拟电厂1",
       dev_type: "ac-vpp-box",
       is_gateway: "0",
-      bound_device_idx: ""
+      bound_device_idx: "",
+      // 顶层容器无父容器 → 空值(按 E 既有空值口径落成 0)
+      parent: ""
     });
 
     const payload = parseESections(buildEFileExport(project).text);
-    expect(payload.ACContainer?.columns).toEqual(["idx", "name", "dev_type", "is_gateway", "bound_device_idx"]);
+    expect(payload.ACContainer?.columns).toEqual([
+      "idx", "name", "dev_type", "node", "is_gateway", "bound_device_idx", "parent"
+    ]);
     expect(payload.ACContainer?.rows).toEqual([
       expect.objectContaining({ idx: container.params.idx, name: "虚拟电厂1", dev_type: "ac-vpp-box", is_gateway: "0" })
     ]);
@@ -4741,6 +4752,149 @@ describe("交流容器 E 导出", () => {
     expect(payload.ACContainer?.rows[0]).not.toHaveProperty("type");
     // 拓扑节点表只由带 nodeNumber 的端子驱动:容器无边无端子,不入表
     expect((payload.ACNode?.rows ?? []).map((row) => row.name)).not.toContain("虚拟电厂1");
+  });
+
+  test("多层嵌套容器:parent 指向直接父容器行号,顶层为空,顺序稳定不重复", () => {
+    // 外层容器 → 内层容器 → 设备;再挂一个与外层平级的三层容器,验证「按嵌套层级输出」
+    const [outer, inner, deepest, device, sibling] = createIndexedExportNodes([
+      "ac-vpp-box", "ac-switch-box", "ac-distribution-box", "ac-source", "ac-vpp-box"
+    ]);
+    outer.name = "外层";
+    inner.name = "内层";
+    deepest.name = "最内层";
+    sibling.name = "平级";
+    inner.containerId = outer.id;
+    deepest.containerId = inner.id;
+    device.containerId = deepest.id;
+    const project: ProjectFile = { version: 1, name: "嵌套容器模型", nodes: [outer, inner, deepest, device, sibling], edges: [] };
+
+    const containerRows = buildEDeviceRecords(project)
+      .filter((record) => record.section === "ACContainer");
+    // 容器表每节点一条记录(不重复),顺序 = 节点顺序
+    expect(containerRows.map((record) => record.id)).toEqual([outer.id, inner.id, deepest.id, sibling.id]);
+    expect(containerRows.map((record) => record.params.parent)).toEqual([
+      "",
+      outer.params.idx,
+      inner.params.idx,
+      ""
+    ]);
+
+    const payload = parseESections(buildEFileExport(project).text);
+    const rowByName = new Map((payload.ACContainer?.rows ?? []).map((row) => [row.name, row]));
+    expect(rowByName.get("外层")?.parent).toBe("0");
+    expect(rowByName.get("内层")?.parent).toBe(outer.params.idx);
+    expect(rowByName.get("最内层")?.parent).toBe(inner.params.idx);
+    expect(rowByName.get("平级")?.parent).toBe("0");
+  });
+
+  test("模板态:接口定义的父容器列叫 parent 时,嵌套容器的父行号照样定稿(实况:恒为 0)", () => {
+    // 用户实况:开关箱-7 在开关箱-6 里,导出的 E 文件 ACContainer 行 parent 却是 0。
+    // 模板态的列名来自 E 接口定义固定字段(parent),非模板态叫 parent —— 两边都要写。
+    const [outer, inner, device] = createIndexedExportNodes(["ac-switch-box", "ac-switch-box", "ac-load"]);
+    outer.name = "开关箱-6";
+    inner.name = "开关箱-7";
+    inner.containerId = outer.id;
+    device.containerId = inner.id;
+    const interfaceDefinitions = [{
+      componentLibrary: "ACContainer",
+      categoryLibrary: "交流设备",
+      label: "交流容器",
+      exportEnabled: true,
+      exportName: "ACContainer",
+      fields: [
+        { sourceName: "idx", cnName: "序号", exportEnabled: true, exportName: "idx" },
+        { sourceName: "name", cnName: "名称", exportEnabled: true, exportName: "name" },
+        { sourceName: "parent", cnName: "父容器", exportEnabled: true, exportName: "parent" },
+        { sourceName: "dev_type", cnName: "类型", exportEnabled: true, exportName: "dev_type" },
+        { sourceName: "is_gateway", cnName: "关口", exportEnabled: true, exportName: "is_gateway" },
+        { sourceName: "bound_device_idx", cnName: "绑定设备", exportEnabled: true, exportName: "bound_device_idx" }
+      ]
+    }];
+    const payload = parseESections(buildEFileExport({
+      version: 1,
+      name: "模板态嵌套容器",
+      nodes: [outer, inner, device],
+      edges: []
+    }, ["默认方案"], { interfaceDefinitions }).text);
+    expect(payload.ACContainer?.columns).toContain("parent");
+    const rowByName = new Map((payload.ACContainer?.rows ?? []).map((row) => [row.name, row]));
+    expect(rowByName.get("开关箱-7")?.parent).toBe(outer.params.idx);
+    expect(rowByName.get("开关箱-6")?.parent).toBe("0");
+  });
+
+  test("容器行 node 列:端点容器写自身对外端子的拓扑节点号,无端子容器为空(落成 0)", () => {
+    const [endpoint, plain] = createIndexedExportNodes([
+      "ac-endpoint-container", "ac-switch-box"
+    ]);
+    endpoint.name = "端点容器";
+    endpoint.terminals[0].nodeNumber = "N2196";
+    plain.name = "开关箱";
+    const project: ProjectFile = { version: 1, name: "容器节点号", nodes: [endpoint, plain], edges: [] };
+    const payload = parseESections(buildEFileExport(project).text);
+    expect(payload.ACContainer?.columns).toContain("node");
+    const rowByName = new Map((payload.ACContainer?.rows ?? []).map((row) => [row.name, row]));
+    // 对外连线连的就是这个节点号:裸号(去掉 N 前缀),与设备表 node 列同口径。
+    // 具体数值由导出期统一编号决定,这里只钉「端点容器有节点号、普通容器没有」
+    expect(Number(rowByName.get("端点容器")?.node)).toBeGreaterThan(0);
+    expect(rowByName.get("开关箱")?.node).toBe("0");
+  });
+
+  test("容器行 node 列:取第一个**有节点号**的端子(不假定对外端子在第一格)", () => {
+    const [endpoint] = createIndexedExportNodes(["ac-endpoint-container"]);
+    endpoint.name = "双端子端点容器";
+    endpoint.terminals = [
+      { id: "t0", anchor: { x: 0, y: -0.5 }, type: "ac" },
+      { id: "t1", anchor: { x: 0.5, y: 0 }, type: "ac", nodeNumber: "N2196" }
+    ] as any;
+    const project: ProjectFile = { version: 1, name: "多端子容器节点号", nodes: [endpoint], edges: [] };
+    const payload = parseESections(buildEFileExport(project).text);
+    expect(Number(payload.ACContainer?.rows[0]?.node)).toBeGreaterThan(0);
+  });
+
+  test("模板裁掉 parent 列时,容器行不留构建期兜底的父行号", () => {
+    const [outer, inner] = createIndexedExportNodes(["ac-vpp-box", "ac-switch-box"]);
+    inner.containerId = outer.id;
+    const project: ProjectFile = { version: 1, name: "模板裁掉父列模型", nodes: [outer, inner], edges: [] };
+    const options = {
+      interfaceDefinitions: [
+        {
+          componentLibrary: "ACContainer", exportEnabled: true, exportName: "ACContainer",
+          fields: [
+            { sourceName: "idx", exportEnabled: true, exportName: "idx" },
+            { sourceName: "name", exportEnabled: true, exportName: "name" },
+            { sourceName: "dev_type", exportEnabled: true, exportName: "dev_type" }
+          ]
+        }
+      ]
+    };
+    const payload = parseESections(buildEFileExport(project, ["默认方案"], options as any).text);
+    const rows = payload.ACContainer?.rows ?? [];
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) expect(row.parent ?? "").toBe("");
+  });
+
+  // 端点容器既能装设备也能装容器(t5 场景):它自己是 ACContainer 行,内部容器再挂 parent,
+  // 而其成员的 ACContainerDev 归属仍逐层指向各自的直接容器 —— 两种容器 kind 在导出里同一条链
+  test("端点容器作祖先:容器 → 端点容器 → 容器 → 设备 的 parent 链完整", () => {
+    const [outer, inner, deepest, device] = createIndexedExportNodes([
+      "ac-vpp-box", "ac-endpoint-container", "ac-switch-box", "ac-load"
+    ]);
+    outer.name = "外层";
+    inner.name = "端点层";
+    deepest.name = "内层";
+    inner.containerId = outer.id;
+    deepest.containerId = inner.id;
+    device.containerId = deepest.id;
+    const project: ProjectFile = { version: 1, name: "端点容器嵌套模型", nodes: [outer, inner, deepest, device], edges: [] };
+
+    const payload = parseESections(buildEFileExport(project).text);
+    const rowByName = new Map((payload.ACContainer?.rows ?? []).map((row) => [row.name, row]));
+    expect(rowByName.get("外层")?.parent).toBe("0");
+    expect(rowByName.get("端点层")?.parent).toBe(outer.params.idx);
+    expect(rowByName.get("内层")?.parent).toBe(inner.params.idx);
+    // 成员归属:每层的成员只指向直接容器,不跳层
+    const memberRows = payload.ACContainerDev?.rows ?? [];
+    expect(memberRows).toHaveLength(3);
   });
 
   test("非关口容器的绑定残留:移出绑定设备后被清空 → bound_device_idx 为空(对齐容器段不变量)", () => {
@@ -5013,7 +5167,9 @@ describe("交流容器 E 导出", () => {
     const sections = parseESections(file.text);
     // 段名分叉:CamelCase ACContainer 是无模板态的名字,模板态一律兜底表名(与成员表 container_dev 的裁决同规)
     expect(sections.ACContainer).toBeUndefined();
-    expect(sections.container?.columns).toEqual(["idx", "name", "dev_type", "is_gateway", "bound_device_idx"]);
+    expect(sections.container?.columns).toEqual([
+      "idx", "name", "dev_type", "node", "is_gateway", "bound_device_idx", "parent"
+    ]);
     expect(sections.container?.rows).toEqual([
       expect.objectContaining({ idx: container.params.idx, name: container.name, dev_type: "ac-vpp-box" })
     ]);
@@ -6017,9 +6173,9 @@ describe("E 导出取值链未覆盖分支", () => {
     expect(dcZero.params.component_type).toBeUndefined();
     expect(inferESection("ac-zero-routable-branch", acZero.params)).toBe("ACZeroBranch");
     expect(inferESection("dc-zero-routable-branch", dcZero.params)).toBe("DCZeroBranch");
-    // dev_type 与段名同源：两条分支若被对调，这两行会互换而变红
-    expect(getEParamValue("dev_type", acZero)).toBe("ACZeroBranch");
-    expect(getEParamValue("dev_type", dcZero)).toBe("DCZeroBranch");
+    // dev_type 与段名相互独立（段名是接口类，dev_type 是图元英文名）：两条分支若被对调，这两行会互换而变红
+    expect(getEParamValue("dev_type", acZero)).toBe("ac-zero-routable-branch");
+    expect(getEParamValue("dev_type", dcZero)).toBe("dc-zero-routable-branch");
 
     const payload = parseESections(buildEDeviceParameterFile({
       version: 1,
@@ -6050,8 +6206,8 @@ describe("E 导出取值链未覆盖分支", () => {
       ...createDefaultNode("dc-storage", { x: 0, y: 0 }),
       params: { is_derived_component_library: "false" }
     } as ModelNode;
-    expect(getEParamValue("dev_type", acStorage)).toBe("ACGenerator");
-    expect(getEParamValue("dev_type", dcStorage)).toBe("DCGenerator");
+    expect(getEParamValue("dev_type", acStorage)).toBe("ac-storage");
+    expect(getEParamValue("dev_type", dcStorage)).toBe("dc-storage");
 
     const payload = parseESections(buildEDeviceParameterFile({
       version: 1,

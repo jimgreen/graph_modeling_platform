@@ -13,6 +13,29 @@ import { randomId } from "../shared/randomId.mjs";
 import { normalizeDeviceParameterEnglishName } from "../shared/deviceParameterChineseNames.mjs";
 import { escapeRegExp } from "../shared/regexEscape.mjs";
 import { meaningfulDeviceParameterChineseName } from "./deviceParameterChineseNames.ts";
+// 容器 kind 单源(前后端共用同一份实现,见 src/model/containerKinds.ts 头注释)
+import {
+  CONTAINER_KINDS,
+  LEGACY_CONTAINER_KINDS,
+  isLegacyContainerKind,
+  isContainerKind,
+  AC_CONTAINER_POOL_KEY,
+  containerCounterKey,
+  containerKindFamily,
+  containerCanNest,
+  sanitizeContainerLinks
+} from "./model/containerKinds.ts";
+export {
+  CONTAINER_KINDS,
+  LEGACY_CONTAINER_KINDS,
+  isLegacyContainerKind,
+  isContainerKind,
+  AC_CONTAINER_POOL_KEY,
+  containerCounterKey,
+  containerKindFamily,
+  containerCanNest,
+  sanitizeContainerLinks
+} from "./model/containerKinds.ts";
 import { CUSTOM_CANVAS_BACKGROUND, parseCssColor } from "./canvasTheme.ts";
 import {
   inferESection,
@@ -292,33 +315,8 @@ const STATIC_COMPONENT_RENDER_KIND_BY_LIBRARY: Record<string, DeviceKind> = {
   StaticAnnotationSymbol: "static-callout"
 };
 
-// 容器 kinds 单源清单(容器渲染/嵌套/装配等后续任务统一从这里取)
-// 覆盖全部能流:ac- 前缀=交流(3 图元),dc-/hydrogen-/heat- 前缀各 1 图元(虚拟电厂),与所属类别库同前缀。
-// 原名 AC_CONTAINER_KINDS 已随「多能流共用」改名 —— 判据一律走 isContainerKind,勿再按名字分叉逻辑。
-// 声明位置须早于 BASE_DEVICE_LIBRARY 归一化调用(normalizeDefaultDeviceSize 会读它,晚声明会踩 TDZ)
-export const CONTAINER_KINDS = [
-  "ac-endpoint-container",
-  "ac-switch-box",
-  "ac-distribution-box",
-  "dc-vpp-box",
-  "hydrogen-vpp-box",
-  "heat-vpp-box",
-] as const satisfies readonly DeviceKind[];
-
-/** 旧版“虚拟电厂”容器 kind：只用于加载/导出兼容，不再出现在可见图元库。 */
-export const LEGACY_CONTAINER_KINDS = ["ac-vpp-box"] as const satisfies readonly DeviceKind[];
-
-export function isLegacyContainerKind(kind: string): boolean {
-  return (LEGACY_CONTAINER_KINDS as readonly string[]).includes(kind);
-}
-
 export function isEndpointContainerKind(kind: string): boolean {
   return baseDeviceKind(kind) === "ac-endpoint-container";
-}
-
-/** kind 是否为容器图元(含兼容旧 kind;新增可见 kind 只需改 CONTAINER_KINDS) */
-export function isContainerKind(kind: string): boolean {
-  return (CONTAINER_KINDS as readonly string[]).includes(kind) || isLegacyContainerKind(kind);
 }
 
 /**
@@ -342,6 +340,126 @@ export function containerMemberNodes(nodes: readonly ModelNode[], containerId: s
   return nodes.filter((n) => n.containerId === containerId && n.id !== containerId);
 }
 
+/**
+ * 容器参数:内部设备是否参与拓扑检查("1" 开 / 其余含缺省 = 关)。
+ * 默认关 —— 容器内部设备不进拓扑校验输入(errors/warnings、电压偏差、限值归一化都看不到它们)。
+ * 声明在 model.ts:electricalTopology 在 model 的加载链上(`export * from`),
+ * 它要这道判定,而 acContainer 引 model —— 放 acContainer 会成环(TDZ)。
+ */
+export const CONTAINER_TOPOLOGY_CHECK_PARAM = "container_topology_check";
+
+export function isContainerTopologyCheckEnabled(node: { params?: Record<string, string> }): boolean {
+  return String(node.params?.[CONTAINER_TOPOLOGY_CHECK_PARAM] ?? "") === "1";
+}
+
+/**
+ * 容器树的**递归**工具(容器可多层嵌套:容器/端点容器都能当别的容器的成员,深度无上限)。
+ * `containerMemberNodes` 保持「直接成员」语义不变(E 导出成员关系表按直接成员出表);
+ * 需要整棵子树时走下面的 descendant/ancestor 系列。
+ * 全部对悬空父引用、自指、重复 id、环**安全终止** —— 老数据/导入包可能带脏值,
+ * 归一化(`sanitizeContainerLinks`)之前也不得假定输入是合法树。
+ */
+export function containerChildNodes(nodes: readonly ModelNode[], containerId: string): ModelNode[] {
+  return nodes.filter((n) => n.containerId === containerId && n.id !== containerId);
+}
+
+/** 父→根方向的容器 id 链(不含自身;父不是存活容器时停,脏链不死循环)。 */
+export function containerAncestors(nodes: readonly ModelNode[], id: string): string[] {
+  return containerAncestorsById(new Map(nodes.map((n) => [n.id, n] as const)), id);
+}
+
+/**
+ * 同 `containerAncestors`,但按调用方**已建好**的 id 表走 —— 画布裁剪链逐节点算,每次重建 Map 是 O(n²)。
+ * 返回「近 → 远」;需要「最外层在前」时调用方自行 reverse(裁剪链就是这样用的)。
+ */
+export function containerAncestorsById(
+  nodeById: ReadonlyMap<string, { kind?: unknown; containerId?: string | null }>,
+  id: string
+): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>([id]);
+  let cursor = nodeById.get(id)?.containerId ?? undefined;
+  while (cursor && !seen.has(cursor)) {
+    const owner = nodeById.get(cursor);
+    if (!owner || !isContainerKind(String(owner.kind ?? ""))) break;
+    seen.add(cursor);
+    out.push(cursor);
+    cursor = owner.containerId ?? undefined;
+  }
+  return out;
+}
+
+/** 最上层的容器 id(自身无父时返回自身)。 */
+export function containerRootId(nodes: readonly ModelNode[], id: string): string {
+  const ancestors = containerAncestors(nodes, id);
+  return ancestors.length > 0 ? ancestors[ancestors.length - 1] : id;
+}
+
+/** 全部后代 id(DFS 前序,不含自身;环路/重复父引用安全)。含容器与设备,不做 kind 过滤。 */
+export function containerDescendantIds(nodes: readonly ModelNode[], id: string): string[] {
+  const childrenByParentId = new Map<string, string[]>();
+  for (const n of nodes) {
+    if (!n.containerId || n.containerId === n.id) continue;
+    const bucket = childrenByParentId.get(n.containerId);
+    if (bucket) bucket.push(n.id);
+    else childrenByParentId.set(n.containerId, [n.id]);
+  }
+  const out: string[] = [];
+  const visited = new Set<string>([id]);
+  const walk = (parentId: string) => {
+    for (const childId of childrenByParentId.get(parentId) ?? []) {
+      if (visited.has(childId)) continue;
+      visited.add(childId);
+      out.push(childId);
+      walk(childId);
+    }
+  };
+  walk(id);
+  return out;
+}
+
+/** ancestorId 是否为 descendantId 的祖先(防环判据:目标是自己/自己的后代时不得改归属)。 */
+export function containerContains(nodes: readonly ModelNode[], ancestorId: string, descendantId: string): boolean {
+  if (ancestorId === descendantId) return false;
+  return containerAncestors(nodes, descendantId).includes(ancestorId);
+}
+
+/**
+ * 节点 → 所属**最近端点容器祖先**(端点容器自身按自己的祖先算,容器不算自己的成员;顶层节点不在表内)。
+ * 拓扑校验域(`endpointContainerValidationDomains`)与连线拦截(`validateConnectionEndpointRules`)共用这一条判定 ——
+ * 两侧各写一份时,多层嵌套下必然漂移(旧写法只看直接父级,子端点容器被当成「外部设备」)。
+ * 一次遍历建成,链上带环也安全终止。
+ */
+const endpointContainerDomainIdsCache = new WeakMap<readonly ModelNode[], Map<string, string>>();
+
+export function endpointContainerDomainIds(nodes: readonly ModelNode[]): Map<string, string> {
+  const cached = endpointContainerDomainIdsCache.get(nodes);
+  if (cached) return cached;
+  const byId = new Map(nodes.map((n) => [n.id, n] as const));
+  const result = new Map<string, string>();
+  for (const node of nodes) {
+    const seen = new Set<string>([node.id]);
+    let cursor = node.containerId;
+    while (cursor && !seen.has(cursor)) {
+      seen.add(cursor);
+      const owner = byId.get(cursor);
+      if (!owner) break;
+      if (isEndpointContainerKind(owner.kind)) {
+        result.set(node.id, cursor);
+        break;
+      }
+      cursor = owner.containerId;
+    }
+  }
+  // 连线校验逐条候选边调用:按 nodes 数组引用缓存(节点数组一变就是新引用),避免 O(n) 重建到 O(n×m)
+  endpointContainerDomainIdsCache.set(nodes, result);
+  return result;
+}
+
+/** 单节点版 `endpointContainerDomainIds`(连线拦截逐个候选边判定时用);无端点容器祖先返回 null。 */
+export function endpointContainerDomainIdOfNode(nodes: readonly ModelNode[], id: string): string | null {
+  return endpointContainerDomainIds(nodes).get(id) ?? null;
+}
 /**
  * 某容器绑定的成员设备 id(`is_gateway=1` + 绑定设备仍是本容器成员),否则 undefined。
  * 关口容器判据的**唯一出处**:容器量测组同步(measurements)与导出关口拓扑变换(model-eexport)共用,
@@ -725,31 +843,6 @@ export function resolveDeviceStateVisual(
       ? states.find((item) => normalizeDeviceStatusForDisplayMatch(item.value) === normalizedCurrent)
       : undefined);
   return state ? { ...cloneDeviceStateDefinition(state), value: current || state.value, name: state.name } : null;
-}
-
-/** 交流容器固定分段计数器 key(交流 3 个 kind 共用一池,不按 kind 各自分段);存量键名/值不变,历史 idx 不漂 */
-export const AC_CONTAINER_POOL_KEY = "ac_container";
-
-/**
- * 非交流能流的容器池键,按 **kind 前缀**(前缀即能流)分池。
- * 分池理由:各能流容器落各自 E 段(ACContainer / DCContainer / HydroContainer / HeatContainer),
- * idx 在段内独立编号 —— 共用一池会让直流容器吃掉交流容器的 idx 段,同段内重号。
- * 未登记前缀(交流 3 kind)回落 AC_CONTAINER_POOL_KEY,故新增能流时在此加一行即可。
- */
-const CONTAINER_COUNTER_KEY_BY_PREFIX: Record<string, string> = {
-  "dc-": "dc_container",
-  "hydrogen-": "hydrogen_container",
-  "heat-": "heat_container"
-};
-
-/** 容器 kind → 计数器池键(前缀即能流;调用方须先过 isContainerKind,非容器 kind 不走本函数) */
-export function containerCounterKey(kind: string): string {
-  for (const [prefix, key] of Object.entries(CONTAINER_COUNTER_KEY_BY_PREFIX)) {
-    if (kind.startsWith(prefix)) {
-      return key;
-    }
-  }
-  return AC_CONTAINER_POOL_KEY;
 }
 
 export function deviceIndexCounterKey(node: Pick<ModelNode, "kind" | "params">): string {
@@ -1704,6 +1797,7 @@ export type ConnectionEndpointRuleIssueType =
   | "duplicate-terminal-pair"
   | "duplicate-terminal-bus"
   | "model-association-link-forbidden"
+  | "endpoint-container-external-link"
   | "same-device-terminals"
   | "same-device-same-bus-endpoints"
   | "shared-opposite-terminal";
@@ -1738,6 +1832,7 @@ export type TopologyValidationErrorType =
   | "voltage-setpoint-deviation"
   | "duplicate-device-idx"
   | "duplicate-device-name"
+  | "endpoint-container-external-link"
   | "voltage-level-out-of-model-range";
 
 export type TopologyValidationError = {
@@ -1758,7 +1853,8 @@ export function categorizeTopologyErrorType(type: TopologyValidationErrorType): 
     || type === "storage-soc-parameter-invalid" || type === "hydrogen-storage-parameter-invalid"
     || type === "hydrogen-coupling-parameter-invalid") return "capacity";
   if (type === "floating-terminal" || type === "terminal-type-mismatch" || type === "same-bus-endpoints"
-    || type === "same-topology-node-endpoints" || type === "transformer-island-short") return "topology";
+    || type === "same-topology-node-endpoints" || type === "transformer-island-short"
+    || type === "endpoint-container-external-link") return "topology";
   return "other";
 }
 
@@ -1777,6 +1873,7 @@ export function isBlockingTopologyValidationError(error: Pick<TopologyValidation
     error.type === "hydrogen-storage-parameter-invalid" ||
     error.type === "hydrogen-coupling-parameter-invalid" ||
     error.type === "rated-voltage-deviation" ||
+    error.type === "endpoint-container-external-link" ||
     error.type === "voltage-level-out-of-model-range"
   );
 }
@@ -2375,6 +2472,22 @@ const MODEL_ASSOCIATION_GLYPH_DESIGN_SIZE: Record<ModelAssociationDerivedClassSp
   "台区": { width: 96, height: 87 }
 };
 
+/**
+ * 图元英文名的统一书写格式：小写英文单词用 `-` 连接（ACStationGen → ac-station-gen）。
+ * 只作用于显示名 englishName；kind 是运行时身份，componentClass / derivedComponentLibrary
+ * 是 E 段名与接口定义键，三者都不经过本函数。
+ */
+export function normalizeDeviceEnglishName(value: unknown): string {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (!text) return "";
+  return text
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1-$2")
+    .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
+    .replace(/[^A-Za-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .toLowerCase();
+}
+
 function createModelAssociationDerivedDeviceTemplate(
   baseTemplate: DeviceTemplate,
   spec: ModelAssociationDerivedClassSpec
@@ -2383,7 +2496,7 @@ function createModelAssociationDerivedDeviceTemplate(
     ...baseTemplate,
     kind: spec.kind,
     label: spec.label,
-    englishName: spec.derivedComponentLibrary,
+    englishName: normalizeDeviceEnglishName(spec.derivedComponentLibrary),
     componentClass: spec.derivedComponentLibrary,
     size: { ...MODEL_ASSOCIATION_GLYPH_DESIGN_SIZE[spec.modelType] },
     params: {
@@ -6388,7 +6501,9 @@ export function applyDeviceTemplateDefinitionOverride(
   const mergedTemplate: DeviceTemplate = {
     ...template,
     label: String(override.label ?? "").trim() || template.label,
-    englishName: String(override.englishName ?? "").trim() || template.englishName || template.kind,
+    englishName: normalizeDeviceEnglishName(
+      String(override.englishName ?? "").trim() || template.englishName || template.kind
+    ),
     size: override.size ? { ...override.size } : template.size,
     terminalType,
     terminalCount,

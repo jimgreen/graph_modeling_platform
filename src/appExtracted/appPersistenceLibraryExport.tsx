@@ -137,7 +137,8 @@ import { cloneEdgeEditablePoints, calculateNodeVisualBounds,
   type SavedSchemeRecord,
   type SavedProjectRecord,
   getSafeNodeScaleX,
-  getSafeNodeScaleY } from "../model";
+  getSafeNodeScaleY,
+  normalizeDeviceEnglishName } from "../model";
 // 气量/SOC 字段名归一单源（收敛自本文件与 model-eexport.ts 的两份逐字相同副本）。
 // 单源落在 model-eexport.ts：它被 server/eFileExport.mjs 以 Node 原生方式直载，
 // 不能反向依赖本 .tsx（会拖入 React/antd）。
@@ -2299,6 +2300,8 @@ export function normalizeCustomDeviceTemplates(value: unknown): DeviceTemplate[]
         ...templateRest,
         kind: String(template.kind ?? ""),
         label: String(template.label ?? template.kind ?? ""),
+        // 存量模板可能存着 PascalCase 英文名，读入时统一成小写连字符（只动显示名）。
+        englishName: normalizeDeviceEnglishName(template.englishName) || undefined,
         componentClass,
         categoryLibrary: template.categoryLibrary !== undefined || template.attributeLibrary !== undefined
           ? normalizeCategoryLibraryName(String(template.categoryLibrary ?? template.attributeLibrary ?? ""))
@@ -2713,7 +2716,7 @@ export function normalizeDeviceDefinitionOverrides(value: unknown): Record<strin
       const normalizedOverride: DeviceTemplateDefinitionOverride = {
         kind: normalizedKind,
         label: String(rawOverride.label ?? "").trim() || undefined,
-        englishName: String(rawOverride.englishName ?? "").trim() || undefined,
+        englishName: normalizeDeviceEnglishName(rawOverride.englishName) || undefined,
         params: normalizedParams,
         size: normalizeDefinitionOverrideSize(rawOverride.size),
         terminalType: normalizeDefinitionOverrideTerminalType(rawOverride.terminalType),

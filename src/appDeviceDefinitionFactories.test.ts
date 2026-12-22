@@ -1519,7 +1519,7 @@ describe("device definition persistence, library and export factories", () => {
     expect(savedTemplates[1]).toMatchObject({
       kind: "UserDevice",
       label: "测试元件",
-      englishName: "UserDevice",
+      englishName: "user-device",
       categoryLibrary: "用户类别库",
       params: { component_type: "UserLibrary" }
     });

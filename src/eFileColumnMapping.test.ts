@@ -195,12 +195,15 @@ describe("线路段的 t1/t2/t3_node → i/j/k_node", () => {
     expect(Object.keys(E_SECTION_COLUMNS).filter((s) => has(s, "k_node") && !has(s, "j_node"))).toEqual([]);
   });
 
-  test("★ `node` 列的回落：`t1_node` 在 16 个「单端」段落 `node`", () => {
-    // 探针实测：有 `node` 但无 `i_node` 的段共 16 个，t1_node 全部落 `"node"`。
+  test("★ `node` 列的回落：`t1_node` 在 20 个「单端」段落 `node`", () => {
+    // 探针实测：有 `node` 但无 `i_node` 的段共 20 个（16 个设备段 + 四张容器表，后者为端点容器对外拓扑节点号），
+    // t1_node 全部落 `"node"`。
     // 我第一版以为「没有这种段」，被顶回 —— 这正是这条规则存在的原因。
     const withNode = Object.keys(E_SECTION_COLUMNS).filter((s) => has(s, "node") && !has(s, "i_node"));
     expect(withNode).toEqual([
-      "ACRealBs", "DCRealBs", "ACLoad", "DCLoad", "ACGenerator", "DCGenerator",
+      "ACRealBs", "DCRealBs",
+      "ACContainer", "DCContainer", "HydroContainer", "HeatContainer",
+      "ACLoad", "DCLoad", "ACGenerator", "DCGenerator",
       "ACCompensator", "GroundDisconnector", "HydroSource", "HydroLoad", "HydroBus",
       "HydroStorage", "HeatSource", "HeatLoad", "HeatBus", "HeatStorage"
     ]);

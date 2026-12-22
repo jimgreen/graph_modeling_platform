@@ -38,6 +38,7 @@ import {
   baseDeviceKind,
   createNodeFromTemplate,
   defaultTerminalVbase,
+  endpointContainerDomainIds,
   getDeviceGlyphVariant,
   getDeviceStrokeWidth,
   isEndpointContainerKind,
@@ -3020,6 +3021,17 @@ export function validateConnectionEndpointRules(
       type: "model-association-link-forbidden",
       edgeId: candidateEdge.id,
       message: "厂站/馈线/台区电源负荷只能连接线路类设备，不能使用普通连接线。"
+    });
+    return issues;
+  }
+  // 端点容器校验域单源在 model.ts(最近祖先前缀):两端域不同即跨边界。多层嵌套下子端点容器算父域成员,
+  // 其内部节点自成子域 —— 「容器自身对外合法」由「容器不算自己的域」自然表达,不再另判 kind。
+  const domainIds = endpointContainerDomainIds(nodes);
+  if ((domainIds.get(candidateSource.nodeId) ?? null) !== (domainIds.get(candidateTarget.nodeId) ?? null)) {
+    issues.push({
+      type: "endpoint-container-external-link",
+      edgeId: candidateEdge.id,
+      message: "端点容器内部设备不能与容器外部设备连线；对外连接请使用端点容器自身的端子。"
     });
     return issues;
   }

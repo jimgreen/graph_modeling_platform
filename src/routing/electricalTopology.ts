@@ -28,8 +28,10 @@ import {
   containerRelationParamKey,
   deviceIndexCounterKey,
   deviceParamValue,
+  endpointContainerDomainIds,
+  isContainerTopologyCheckEnabled,
   isContainerParams,
-  isEndpointContainerKind,
+  isContainerKind,
   isStaticNode,
   normalizeVoltageBaseInput,
   parseContainerRelationField,
@@ -129,18 +131,57 @@ export function getTerminalVoltageLevel(node: ModelNode, terminalId?: string): s
 }
 
 /**
- * 端点容器内部成员不属于模型拓扑：容器自身保留顶部端子，成员及其边引用从校验输入剔除。
- * E 文件导出和画布仍使用完整节点集，因此只在校验入口应用这一层过滤。
+ * 每个节点所属的**最近**端点容器祖先（自身是端点容器时按祖先算，容器不算自己的成员）。
+ * 多层嵌套的校验域名取它：子容器是父域成员，子容器内部节点自成子域，互不混算。
+ * containerId 链成环时按已访问节点截断，返回能到达的那个端点容器（不死循环）。
+ */
+export function endpointContainerDomainIdByNodeId(nodes: ModelNode[]): Map<string, string> {
+  // 判定单源在 model.ts(容器嵌套的唯一祖先链实现 + 环安全终止)
+  return endpointContainerDomainIds(nodes);
+}
+
+/** 节点沿 containerId 上溯的容器祖先链（近→远，环安全） */
+function containerAncestorChain(nodeId: string, byId: Map<string, ModelNode>): ModelNode[] {
+  const chain: ModelNode[] = [];
+  const seen = new Set<string>([nodeId]);
+  let currentId = byId.get(nodeId)?.containerId;
+  while (currentId && !seen.has(currentId)) {
+    seen.add(currentId);
+    const container = byId.get(currentId);
+    if (!container || !isContainerKind(container.kind)) break;
+    chain.push(container);
+    currentId = container.containerId;
+  }
+  return chain;
+}
+
+/**
+ * 容器开关「内部是否拓扑检查」关掉（默认）时，它内部的一切（设备、子容器、更深层）都不参与拓扑检查。
+ * 判定沿完整祖先链:外层容器关掉,内层容器即使开着也不生效(继承口径)。
+ */
+function uncheckedByContainerSwitch(nodeId: string, byId: Map<string, ModelNode>): boolean {
+  return containerAncestorChain(nodeId, byId).some((container) => !isContainerTopologyCheckEnabled(container));
+}
+
+/**
+ * 端点容器内部成员不属于**外部**模型拓扑：成员及其边引用从拓扑**计算**输入剔除（成员不改写拓扑编号）。
+ * 只按端点容器算 —— 容器开关「内部是否拓扑检查」关的是校验，不是编号：
+ * E 文件的设备 `node` 列、拓扑岛编号对所有设备都必须照常出。
  */
 export function topologyExcludedNodeIds(nodes: ModelNode[]): Set<string> {
-  const endpointContainerIds = new Set(
-    nodes.filter((node) => isEndpointContainerKind(node.kind)).map((node) => node.id)
-  );
-  return new Set(
-    nodes
-      .filter((node) => Boolean(node.containerId) && endpointContainerIds.has(node.containerId!))
-      .map((node) => node.id)
-  );
+  return new Set(endpointContainerDomainIdByNodeId(nodes).keys());
+}
+
+/** 容器开关「内部是否拓扑检查」关闭（默认）的容器内部节点（含子容器、更深层，沿祖先链判定）。 */
+export function containerCheckDisabledNodeIds(nodes: ModelNode[]): Set<string> {
+  const byId = new Map(nodes.map((node) => [node.id, node] as const));
+  const disabled = new Set<string>();
+  for (const node of nodes) {
+    if (uncheckedByContainerSwitch(node.id, byId)) {
+      disabled.add(node.id);
+    }
+  }
+  return disabled;
 }
 
 export function topologyValidationInput(nodes: ModelNode[], edges: Edge[]): { nodes: ModelNode[]; edges: Edge[] } {
@@ -154,8 +195,93 @@ export function topologyValidationInput(nodes: ModelNode[], edges: Edge[]): { no
   };
 }
 
-export function validateVoltageSetpointDeviations(nodes: ModelNode[], edges: Edge[]): TopologyValidationError[] {
-  ({ nodes, edges } = topologyValidationInput(nodes, edges));
+/**
+ * 拓扑**校验**输入 = 拓扑计算输入（端点容器成员已剔除）+ 开关关闭的容器内部（默认关 → 容器成员默认不校验）。
+ * 只给 validateTopology / validateVoltageSetpointDeviations 用；编号类计算仍走 `topologyValidationInput`。
+ */
+export function topologyCheckValidationInput(nodes: ModelNode[], edges: Edge[]): { nodes: ModelNode[]; edges: Edge[] } {
+  const excludedNodeIds = topologyExcludedNodeIds(nodes);
+  for (const nodeId of containerCheckDisabledNodeIds(nodes)) {
+    excludedNodeIds.add(nodeId);
+  }
+  if (excludedNodeIds.size === 0) {
+    return { nodes, edges };
+  }
+  return {
+    nodes: nodes.filter((node) => !excludedNodeIds.has(node.id)),
+    edges: edges.filter((edge) => !excludedNodeIds.has(edge.sourceId) && !excludedNodeIds.has(edge.targetId))
+  };
+}
+
+export type EndpointContainerValidationDomain = {
+  containerId: string;
+  nodes: ModelNode[];
+  edges: Edge[];
+};
+
+/**
+ * 端点容器内部成员自成校验域：成员不进外部拓扑（由 `topologyValidationInput` 剔除），
+ * 但成员之间的子图仍要独立校验，与外部设备隔离开。
+ * 多层嵌套：域 = 「最近端点容器祖先」相同的节点集合（子端点容器算父域成员，其内部自成子域）。
+ * 跨边界连线（成员 ↔ 外部设备、或两个不同容器的成员）由调用方按「禁止」处理。
+ */
+export function endpointContainerValidationDomains(
+  nodes: ModelNode[],
+  edges: Edge[]
+): { domains: EndpointContainerValidationDomain[]; crossBoundaryEdges: Edge[] } {
+  const domainIdByNodeId = endpointContainerDomainIdByNodeId(nodes);
+  if (domainIdByNodeId.size === 0) {
+    return { domains: [], crossBoundaryEdges: [] };
+  }
+  // 容器开关关闭时该容器内部整体不检查:既不进域,也不参与跨边界判定
+  const byId = new Map(nodes.map((node) => [node.id, node] as const));
+  const membersByContainerId = new Map<string, ModelNode[]>();
+  for (const node of nodes) {
+    const containerId = domainIdByNodeId.get(node.id);
+    if (!containerId) {
+      continue;
+    }
+    if (uncheckedByContainerSwitch(node.id, byId)) {
+      continue;
+    }
+    membersByContainerId.set(containerId, [...(membersByContainerId.get(containerId) ?? []), node]);
+  }
+  const internalEdgesByContainerId = new Map<string, Edge[]>();
+  const crossBoundaryEdges: Edge[] = [];
+  for (const edge of edges) {
+    const sourceContainerId = domainIdByNodeId.get(edge.sourceId);
+    const targetContainerId = domainIdByNodeId.get(edge.targetId);
+    if (!sourceContainerId && !targetContainerId) {
+      continue;
+    }
+    if (uncheckedByContainerSwitch(edge.sourceId, byId) || uncheckedByContainerSwitch(edge.targetId, byId)) {
+      continue;
+    }
+    if (sourceContainerId && sourceContainerId === targetContainerId) {
+      internalEdgesByContainerId.set(sourceContainerId, [
+        ...(internalEdgesByContainerId.get(sourceContainerId) ?? []),
+        edge
+      ]);
+      continue;
+    }
+    crossBoundaryEdges.push(edge);
+  }
+  const domains = Array.from(membersByContainerId, ([containerId, members]) => ({
+    containerId,
+    nodes: members,
+    edges: internalEdgesByContainerId.get(containerId) ?? []
+  }));
+  return { domains, crossBoundaryEdges };
+}
+
+export function validateVoltageSetpointDeviations(
+  inputNodes: ModelNode[],
+  inputEdges: Edge[]
+): TopologyValidationError[] {
+  const { domains } = endpointContainerValidationDomains(inputNodes, inputEdges);
+  const topologyInput = topologyCheckValidationInput(inputNodes, inputEdges);
+  let nodes = topologyInput.nodes;
+  let edges = topologyInput.edges;
   const synchronized = synchronizeBusTerminalsWithEdges(nodes, edges);
   nodes = synchronized.nodes;
   edges = synchronized.edges;
@@ -354,6 +480,9 @@ export function validateVoltageSetpointDeviations(nodes: ModelNode[], edges: Edg
     }
   }
 
+  for (const domain of domains) {
+    errors.push(...validateVoltageSetpointDeviations(domain.nodes, domain.edges));
+  }
   return errors;
 }
 
@@ -1333,16 +1462,12 @@ export function normalizeDeviceOperatingLimitsAfterTopology(
 ): { nodes: ModelNode[]; warnings: TopologyValidationError[]; corrections: DeviceOperatingLimitCorrection[] } {
   const warnings: TopologyValidationError[] = [];
   const corrections: DeviceOperatingLimitCorrection[] = [];
-  const excludedNodeIds = topologyExcludedNodeIds(nodes);
   const sourceNodeById = new Map((options.sourceNodes ?? []).map((node) => [node.id, node]));
   // 两段式额定容量处理的作用域：仅在拓扑检查入口传入，非检查入口保持原行为。
   const capacityFix: RatedCapacityFixTracker | undefined = options.capacityFixScopeKey
     ? { scopeKey: options.capacityFixScopeKey, decisions: new Map() }
     : undefined;
   const normalizedNodes = nodes.map((node) => {
-    if (excludedNodeIds.has(node.id)) {
-      return node;
-    }
     if (isStaticNode(node)) {
       return node;
     }

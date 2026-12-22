@@ -2,6 +2,7 @@
 import { describe, it, test, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { decodeAuto } from "./encoding/gbk";
+import { sanitizeContainerLinks } from "./model";
 import {
   serializeModel,
   serializeDevices,
@@ -633,6 +634,93 @@ describe("serializeTab tree 分组 nodeIds", () => {
     const groupNode = tree.find((node) => node.kind === "group");
     expect(groupNode?.id).toBe("g1");
     expect(groupNode?.children).toEqual([]);
+  });
+});
+
+// ---- tree tab：容器嵌套的层级 ----
+
+describe("serializeTab tree 容器嵌套", () => {
+  test("子容器/设备挂到祖先容器的 children 下,跨层父引用不挂树", () => {
+    const outer = mockNode({ id: "c1", kind: "ac-switch-box", name: "外层容器", layerId: "L1" });
+    const inner = mockNode({ id: "c2", kind: "ac-endpoint-container", name: "内层容器", layerId: "L1", containerId: "c1" });
+    const member = mockNode({ id: "m1", kind: "generator", name: "成员设备", layerId: "L1", containerId: "c2" });
+    // 父引用存在但不是容器 → 顶层(脏数据不得让树把设备当父节点)
+    const stray = mockNode({ id: "m2", kind: "generator", name: "悬空归属", layerId: "L1", containerId: "m1" });
+    const res = serializeTab(
+      mockScope({ nodes: [outer, inner, member, stray], nodeById: new Map([["c1", outer], ["c2", inner], ["m1", member], ["m2", stray]]) }),
+      "tree"
+    );
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const layer = res.data.tree!.nodes.find((node) => node.kind === "layer" && node.id === "layer:L1");
+    expect(layer).toBeDefined();
+    expect(layer!.children!.map((node) => node.id).sort()).toEqual(["c1", "m2"]);
+    const outerEntry = layer!.children!.find((node) => node.id === "c1")!;
+    expect(outerEntry.children!.map((node) => node.id)).toEqual(["c2"]);
+    expect(outerEntry.children![0].children!.map((node) => node.id)).toEqual(["m1"]);
+  });
+
+  test("三层嵌套:contA→contB→contC→设备 逐层挂载,sanitize 后根节点只出现一次", () => {
+    const raw = [
+      mockNode({ id: "A", kind: "ac-vpp-box", name: "外层容器", layerId: "L1" }),
+      mockNode({ id: "B", kind: "ac-switch-box", name: "中层容器", layerId: "L1", containerId: "A" }),
+      mockNode({ id: "C", kind: "ac-endpoint-container", name: "内层容器", layerId: "L1", containerId: "B" }),
+      mockNode({ id: "D", kind: "generator", name: "成员设备", layerId: "L1", containerId: "C" }),
+      // 悬空父 → sanitize 清掉归属,回到顶层
+      mockNode({ id: "X", kind: "generator", name: "悬空归属", layerId: "L1", containerId: "ghost" })
+    ];
+    const nodes = sanitizeContainerLinks(raw);
+    const res = serializeTab(
+      mockScope({ nodes, nodeById: new Map(nodes.map((n) => [n.id, n] as const)) }),
+      "tree"
+    );
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const layer = res.data.tree!.nodes.find((node) => node.kind === "layer" && node.id === "layer:L1")!;
+    expect(layer.children!.map((node) => node.id)).toEqual(["A", "X"]);
+    const a = layer.children!.find((node) => node.id === "A")!;
+    const b = a.children![0];
+    expect(b.id).toBe("B");
+    const c = b.children![0];
+    expect(c.id).toBe("C");
+    expect(c.children!.map((node) => node.id)).toEqual(["D"]);
+    expect(c.children![0].children).toBeUndefined();
+    // 整棵树里每个节点只出现一次(含容器根)
+    const allIds: string[] = [];
+    const walk = (list: any[]) => {
+      for (const item of list) {
+        allIds.push(item.id);
+        if (item.children) walk(item.children);
+      }
+    };
+    walk(layer.children!);
+    expect(allIds.sort()).toEqual(["A", "B", "C", "D", "X"]);
+  });
+
+  test("父链成环:两个容器互指时都能出现在树里(不整体消失)", () => {
+    // 脏数据(导入/SVG 等入口可能给出环):直接喂给 buildTreeNodes 验它自己那道清洗
+    const raw = [
+      mockNode({ id: "c1", kind: "ac-switch-box", name: "容器1", layerId: "L1", containerId: "c2" }),
+      mockNode({ id: "c2", kind: "ac-switch-box", name: "容器2", layerId: "L1", containerId: "c1" }),
+      mockNode({ id: "m1", kind: "generator", name: "成员设备", layerId: "L1", containerId: "c1" })
+    ];
+    const res = serializeTab(
+      mockScope({ nodes: raw, nodeById: new Map(raw.map((n) => [n.id, n] as const)) }),
+      "tree"
+    );
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const layer = res.data.tree!.nodes.find((node) => node.kind === "layer" && node.id === "layer:L1")!;
+    const allIds: string[] = [];
+    const walk = (list: any[]) => {
+      for (const item of list) {
+        allIds.push(item.id);
+        if (item.children) walk(item.children);
+      }
+    };
+    walk(layer.children!);
+    // 环被断开后,三个节点仍都在树里且各出现一次
+    expect(allIds.sort()).toEqual(["c1", "c2", "m1"]);
   });
 });
 

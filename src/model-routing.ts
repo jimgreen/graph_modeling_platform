@@ -163,7 +163,9 @@ import {
   isTransformerNodeForTopology,
   modelTypeVoltageRangeFor,
   savedSchemeChildren,
+  endpointContainerValidationDomains,
   topologyValidationInput,
+  topologyCheckValidationInput,
   validateVoltageSetpointDeviations,
 } from "./routing/electricalTopology.ts";
 
@@ -2250,12 +2252,48 @@ export function calculateElectricalTopology(nodes: ModelNode[], edges: Edge[]): 
   return originalNodes.map((node) => calculatedById.get(node.id) ?? node);
 }
 
+/**
+ * 拓扑校验的完整口径（含端点容器两个域）：
+ * - 外部域：容器自身参与，端点容器成员被剔除（`topologyValidationInput`）；
+ * - 内部域：每个端点容器内部成员自成一体，成员之间照上述规则再校验一遍；
+ * - 跨边界连线：成员不得与容器外部设备（或另一容器的成员）直连，对外只能走端点容器自身端子。
+ * ponytail: 内部域单独成域，因此「成员与外部设备 idx/name 重复」这类跨域查重查不出；
+ * 跨域查重真需要时在 `duplicateDeviceIdentityErrors` 出口按全局 node 集另跑一次。
+ */
 export function validateTopology(
   nodes: ModelNode[],
   edges: Edge[],
   options: ValidateTopologyOptions = {}
 ): TopologyValidationError[] {
-  ({ nodes, edges } = topologyValidationInput(nodes, edges));
+  const errors = validateTopologyInDomain(nodes, edges, options);
+  const { domains, crossBoundaryEdges } = endpointContainerValidationDomains(nodes, edges);
+  for (const domain of domains) {
+    errors.push(...validateTopologyInDomain(domain.nodes, domain.edges, options));
+  }
+  if (crossBoundaryEdges.length > 0) {
+    const nodeById = new Map(nodes.map((node) => [node.id, node]));
+    for (const edge of crossBoundaryEdges) {
+      const sourceName = nodeById.get(edge.sourceId)?.name ?? edge.sourceId;
+      const targetName = nodeById.get(edge.targetId)?.name ?? edge.targetId;
+      errors.push({
+        id: `endpoint-container-external-link:${edge.id}`,
+        type: "endpoint-container-external-link",
+        edgeId: edge.id,
+        relatedNodeIds: [edge.sourceId, edge.targetId],
+        message: `图上拓扑失败：${sourceName} 与 ${targetName} 直连，但一端属于端点容器内部设备，内部设备不能与容器外部设备连线；对外连接请使用端点容器自身的端子。`
+      });
+    }
+  }
+  return errors;
+}
+
+function validateTopologyInDomain(
+  nodes: ModelNode[],
+  edges: Edge[],
+  options: ValidateTopologyOptions = {}
+): TopologyValidationError[] {
+  // 校验入口比编号入口多剔除一类：容器开关「内部是否拓扑检查」关闭（默认）的容器内部
+  ({ nodes, edges } = topologyCheckValidationInput(nodes, edges));
   const synchronized = synchronizeBusTerminalsWithEdges(nodes, edges);
   nodes = synchronized.nodes;
   edges = synchronized.edges;

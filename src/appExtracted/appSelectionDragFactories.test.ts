@@ -1,9 +1,9 @@
 // createCurrentProject 输出 backgroundProjectIdx：服务端靠它定位背景模型（前端 id 服务端无法解析）
 import { describe, expect, test, vi } from "vitest";
 import { ELECTRIC_FLOW_DEFAULTS } from "../model";
-import { createAddToContainer, createCanvasPointerKeyboardShortcutAvailability, createConfirmAddGraphTemplate, createConfirmAddToContainer, createCreateGraphTemplateType, createCurrentProject, createCutSelection, createDeleteSelection, createDropGraphTemplate, createEnsureDraggingUndoSnapshot, createFinalizeMovedNodeEdgesFast, createGroupDeviceTerminalAssociationFor, createGroupSelectedGraphics, createPasteSelection, createPersistDeviceLibraryChange, createQueuePendingBlankCanvasDeselect, createRemoveFromContainer, createToggleFilterSelectionType } from "./appSelectionDragFactories";
+import { createAddToContainer, createAutoShrinkContainer, createCanvasPointerKeyboardShortcutAvailability, createConfirmAddGraphTemplate, createConfirmAddToContainer, createCreateGraphTemplateType, createCurrentProject, createCutSelection, createDeleteSelection, createDropGraphTemplate, createEnsureDraggingUndoSnapshot, createFinalizeMovedNodeEdgesFast, createGroupDeviceTerminalAssociationFor, createGroupSelectedGraphics, createPasteSelection, createPersistDeviceLibraryChange, createQueuePendingBlankCanvasDeselect, createRemoveFromContainer, createToggleFilterSelectionType } from "./appSelectionDragFactories";
 import { canvasClipboardBounds, cloneCanvasClipboard, createCanvasGroupFromSelection, expandSelectionByGroups } from "../selectionActions";
-import { containerKindSwitch, containerNamePick, containerNameSearch } from "../acContainer";
+import { CONTAINER_PADDING, containerKindSwitch, containerNamePick, containerNameSearch } from "../acContainer";
 import { deleteNodesWithConnectedEdges } from "../model-routing";
 import { createUndoGraphSnapshotPatchPlan } from "./appGraphMeasurementFactories";
 import { normalizeProjectMeasurements } from "../measurements";
@@ -266,6 +266,55 @@ describe("归属入口的量测同步", () => {
   });
 });
 
+// ─── 自动收缩:选中容器 → 缩到恰好包住全部成员(内壁 CONTAINER_PADDING) ────────
+describe("自动收缩(createAutoShrinkContainer)", () => {
+  test("选中容器 → patchGraphNodes 写入 fit 结果 + 一次撤销点", () => {
+    const container = bareNode("c1", "ac-vpp-box", { position: { x: 500, y: 400 }, size: { width: 600, height: 500 }, params: { _labelVisible: "0" } });
+    const member = bareNode("m1", "ac-load", { containerId: "c1", position: { x: 500, y: 400 }, size: { width: 200, height: 150 }, params: { _labelVisible: "0" } });
+    const patchGraphNodes = vi.fn();
+    const pushUndoSnapshot = vi.fn();
+    createAutoShrinkContainer({ activeSelectedNodeIds: ["c1"], nodes: [container, member], patchGraphNodes, pushUndoSnapshot, writeOperationLog: vi.fn(), showGlobalMessage: vi.fn() } as any)();
+    expect(pushUndoSnapshot).toHaveBeenCalledWith(true, false, undefined, "自动收缩容器");
+    const updates = patchGraphNodes.mock.calls[0][0];
+    expect(updates).toHaveLength(1);
+    expect(updates[0].size).toEqual({ width: 200 + CONTAINER_PADDING * 2, height: 150 + CONTAINER_PADDING * 2 });
+  });
+
+  test("未选中容器 → 不写 patch、不记撤销", () => {
+    const patchGraphNodes = vi.fn();
+    const pushUndoSnapshot = vi.fn();
+    createAutoShrinkContainer({ activeSelectedNodeIds: ["m1"], nodes: [bareNode("m1", "ac-load")], patchGraphNodes, pushUndoSnapshot, writeOperationLog: vi.fn(), showGlobalMessage: vi.fn() } as any)();
+    expect(patchGraphNodes).not.toHaveBeenCalled();
+    expect(pushUndoSnapshot).not.toHaveBeenCalled();
+  });
+
+  test("收缩后仍走归属重算:框内非成员被挤出、父容器跟着长", () => {
+    const outer = bareNode("outer", "ac-switch-box", { position: { x: 0, y: 0 }, size: { width: 900, height: 700 }, params: { _labelVisible: "0" } });
+    const inner = bareNode("c1", "ac-switch-box", { containerId: "outer", position: { x: 0, y: 0 }, size: { width: 600, height: 500 }, params: { _labelVisible: "0" } });
+    const member = bareNode("m1", "ac-load", { containerId: "c1", position: { x: 0, y: 0 }, size: { width: 100, height: 80 }, params: { _labelVisible: "0" } });
+    // 不属于 c1 的设备正好落在收缩后的 c1 矩形里 → 必须被挤出去(容器互斥)
+    const outsider = bareNode("o1", "ac-load", { position: { x: 160, y: 0 }, size: { width: 60, height: 40 }, params: { _labelVisible: "0" } });
+    const patchGraphNodes = vi.fn();
+    createAutoShrinkContainer({
+      activeSelectedNodeIds: ["c1"],
+      nodes: [outer, inner, member, outsider],
+      patchGraphNodes,
+      pushUndoSnapshot: vi.fn(),
+      writeOperationLog: vi.fn(),
+      showGlobalMessage: vi.fn()
+    } as any)();
+    const updates = patchGraphNodes.mock.calls[0][0] as any[];
+    const outsiderAfter = updates.find((n) => n.id === "o1");
+    expect(outsiderAfter, "框内非成员应被挤出(进 patch)").toBeDefined();
+    const shrunk = updates.find((n) => n.id === "c1") ?? inner;
+    const left = shrunk.position.x - shrunk.size.width / 2;
+    const right = shrunk.position.x + shrunk.size.width / 2;
+    const oLeft = outsiderAfter.position.x - outsiderAfter.size.width / 2;
+    const oRight = outsiderAfter.position.x + outsiderAfter.size.width / 2;
+    expect(oRight <= left || oLeft >= right).toBe(true);
+  });
+});
+
 // ─── 删除容器收尾:确认框提示散出 + 成员 containerId 清空(成员保留) ──────────
 // spec「其它交互边界」:删除容器 → 成员 containerId 全清(成员保留),确认框提示「N 个成员将散出」。
 describe("删除容器收尾(deleteSelection)", () => {
@@ -310,29 +359,32 @@ describe("删除容器收尾(deleteSelection)", () => {
     return { scope, state };
   };
   /**
-   * showGlobalConfirm 桩(审查收口:删除确认从 antd 静态 Modal.confirm 改走仓库统一确认):
-   * 记录文案;autoOk 决定点「确定」还是「取消」。弹窗横跨交互窗口 —— 需要「先弹、后改图、再确认」
-   * 的用例用 deferredConfirm 拿手动 resolve。
+   * showGlobalChoice 桩(删除容器要选「级联删除」还是「提升到外层」,走仓库统一全局对话框):
+   * 记录文案;autoOk=false → 取消(null),true → 选 mode(默认 promote = 只删容器、成员散出)。
+   * 弹窗横跨交互窗口 —— 需要「先弹、后改图、再确认」的用例自己拿手动 resolve。
    */
-  const confirmStub = (autoOk: boolean) => {
+  const confirmStub = (autoOk: boolean, mode: "cascade" | "promote" = "promote") => {
     const seen: string[] = [];
-    const previous = (globalThis as any).showGlobalConfirm;
-    (globalThis as any).showGlobalConfirm = (text: string) => {
+    const optionValues: string[][] = []; // 选项顺序 = 按钮顺序,首位拿主色(见 showGlobalChoice)
+    const previous = (globalThis as any).showGlobalChoice;
+    (globalThis as any).showGlobalChoice = (text: string, options: { value: string }[] = []) => {
       seen.push(text);
-      return Promise.resolve(autoOk);
+      optionValues.push(options.map((option) => option.value));
+      return Promise.resolve(autoOk ? mode : null);
     };
     return {
       seen,
+      optionValues,
       restore: () => {
-        if (previous === undefined) delete (globalThis as any).showGlobalConfirm;
-        else (globalThis as any).showGlobalConfirm = previous;
+        if (previous === undefined) delete (globalThis as any).showGlobalChoice;
+        else (globalThis as any).showGlobalChoice = previous;
       }
     };
   };
 
   test("有成员的容器:弹确认(文案含容器名与成员数),确认后容器删除、成员保留且归属清空", async () => {
     const { scope, state } = mkDeleteScope([container(), member()], ["c1"]);
-    const { seen, restore } = confirmStub(true);
+    const { seen, optionValues, restore } = confirmStub(true);
     try {
       await createDeleteSelection(scope)();
     } finally {
@@ -341,6 +393,8 @@ describe("删除容器收尾(deleteSelection)", () => {
     expect(seen).toHaveLength(1);
     expect(seen[0]).toContain("虚拟电厂1");
     expect(seen[0]).toContain("1 个成员");
+    // 主色位(首位)必须是**非破坏性**的「提升到外层」,级联删除(不可逆)排次位
+    expect(optionValues[0]).toEqual(["promote", "cascade"]);
     expect(state.nodes.map((n: any) => n.id)).toEqual(["m1"]);
     expect(state.nodes[0].containerId).toBeUndefined();
   });
@@ -384,17 +438,17 @@ describe("删除容器收尾(deleteSelection)", () => {
   test("确认时刻现取最新图:弹窗期间的并发改动不被点击快照覆盖", async () => {
     const { scope, state } = mkDeleteScope([container(), member()], ["c1"]);
     // 手动 resolve:模拟「确认框挂着时第三方 WS control 改图,之后用户才点确定」
-    let resolveConfirm!: (value: boolean) => void;
-    const previous = (globalThis as any).showGlobalConfirm;
-    (globalThis as any).showGlobalConfirm = () => new Promise<boolean>((resolve) => { resolveConfirm = resolve; });
+    let resolveConfirm!: (value: string | null) => void;
+    const previous = (globalThis as any).showGlobalChoice;
+    (globalThis as any).showGlobalChoice = () => new Promise<string | null>((resolve) => { resolveConfirm = resolve; });
     try {
       const pending = createDeleteSelection(scope)();
       state.nodes = [...state.nodes, bareNode("late", "ac-load")]; // 弹窗期间第三方 WS control 加图
-      resolveConfirm(true);
+      resolveConfirm("promote");
       await pending;
     } finally {
-      if (previous === undefined) delete (globalThis as any).showGlobalConfirm;
-      else (globalThis as any).showGlobalConfirm = previous;
+      if (previous === undefined) delete (globalThis as any).showGlobalChoice;
+      else (globalThis as any).showGlobalChoice = previous;
     }
     expect(state.nodes.map((n: any) => n.id)).toEqual(["m1", "late"]);
   });

@@ -531,6 +531,25 @@ describe(apiPath("/v1/control/device/property/update"), () => {
     expect(status).toBe(503);
     expect(json.error.code).toBe("no-online-client");
   });
+
+  // 容器成员规则由前端工厂兜底(astra T11-F1):非法归属必须原样变成 400 bad-request,
+  // 不能被包成 500 control-failed —— 调用方要能区分「请求被拒」与「前端炸了」
+  test("前端拒绝非法容器归属 → 400 bad-request 透传文案", async () => {
+    const ws = await connectCommandResponder("c1", (name) => {
+      expect(name).toBe("control.device.property.update");
+      return { ok: false, error: { code: "bad-request", message: "容器不能归属于自身(c1)" } };
+    });
+    const { status, json } = await postV1(apiPath("/v1/control/device/property/update"), {
+      id: "c1",
+      category: "graphic",
+      patch: { containerId: "c1" }
+    });
+    expect(status).toBe(400);
+    expect(json.ok).toBe(false);
+    expect(json.error.code).toBe("bad-request");
+    expect(json.error.message).toBe("容器不能归属于自身(c1)");
+    ws.close();
+  });
 });
 
 describe(apiPath("/v1/control/save"), () => {

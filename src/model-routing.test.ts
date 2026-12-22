@@ -1207,6 +1207,27 @@ test("rejects ordinary link edges connected to station feeder district source/lo
   }
 });
 
+test("rejects links between endpoint container members and outside devices", () => {
+  const container = createDefaultNode("ac-endpoint-container", { x: 100, y: 100 });
+  const member = createDefaultNode("ac-source", { x: 160, y: 140 });
+  member.containerId = container.id;
+  const outside = createDefaultNode("ac-load", { x: 400, y: 140 });
+  const link = (sourceId: string, targetId: string) => ({
+    id: `link-${sourceId}-${targetId}`,
+    sourceId,
+    targetId,
+    sourceTerminalId: "t1",
+    targetTerminalId: "t1"
+  });
+
+  // 成员 ↔ 外部设备：禁止，对外只能走容器自身端子
+  expect(validateConnectionEndpointRules([container, member, outside], [], link(member.id, outside.id))).toEqual([
+    expect.objectContaining({ type: "endpoint-container-external-link" })
+  ]);
+  // 容器自身 ↔ 外部设备：允许
+  expect(validateConnectionEndpointRules([container, outside], [], link(container.id, outside.id))).toEqual([]);
+});
+
 
 test("synchronizes bus terminals only around affected moved nodes", () => {
   const busA = createDefaultNode("ac-bus", { x: 500, y: 100 });
