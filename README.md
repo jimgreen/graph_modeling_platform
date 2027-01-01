@@ -12,7 +12,7 @@
 | 界面 | React 单页应用（端口 5173） | 人工建模、方案管理、属性编辑、导出 |
 | REST API | `/webgrp/v1/**` 只读 + 控制台写操作信封 API | 第三方系统集成 |
 | WebSocket | `/webgrp/ws` 运行时桥接、`/webgrp/v1/subscriptions/ws` 模型更新订阅 | 实时读取页面状态、接收已保存模型更新；Node/Python 客户端见 `clients/` |
-| MCP 服务 | `/webgrp/mcp`（Model Context Protocol） | 让 AI 客户端直接读写模型，详见 [docs/MCP.md](docs/MCP.md) |
+| MCP 服务 | `/mcp`、`/api/mcp`、`/webgrp/mcp`（Model Context Protocol） | 让 AI 客户端直接读写模型与在线画布，详见 [docs/MCP.md](docs/MCP.md) |
 
 ---
 
@@ -22,9 +22,10 @@
 
 - 拓扑画布：节点 / 边 / 连线 / 选择 / 拖拽 / 缩放 / 视口
 - 图层管理（显隐、排序、锁定）、多页背景页、页切换
-- 对齐与分布工具、小地图、浮动工具栏、键盘快捷键
+- 对齐与分布工具、小地图、浮动工具栏、键盘快捷键；自动对齐支持自定义网格间距输入与按网格吸附（保留 Worker 进度、取消与撤销）
+- 容器与端点容器多层嵌套：支持任意层级递归嵌套、同族校验与跨族/自指/成环防护、逐层裁剪渲染与容器删除双策略（提升子元素到外层或级联删除）；容器内置「内部是否拓扑检查」开关（默认关闭，端点容器内部设备独立成拓扑域并阻断跨边界直连）
 - 画布 LOD（细节层次）与视口批处理，大模型下保持交互流畅
-- 端子锚点交互、设备图元渲染（DeviceGlyph）、状态图标绘制
+- 端子锚点交互、设备图元渲染（DeviceGlyph）、图元倍率贯通预览/导出与状态图标绘制
 
 ### 设备与图元库
 
@@ -34,6 +35,7 @@
 - 设备定义覆盖（override）机制与定义-实例同步
 - 图元库 / 方案树的拖动排序（本机 UI 偏好，跨层级移动才落库）
 - 共享图标库管理（`public/icon-library/`，含完整性审计）
+- 内置前端插件系统：包含「全部图元模型」插件（`src/plugins/all-elements/`，支持按分类/组件/单个图元勾选并按网格批量生成模型至指定方案），以及 IEEE 预设、状态估计与拓扑校验插件
 
 ### 方案与模型
 
@@ -54,18 +56,18 @@
 | 格式 | 说明 |
 |------|------|
 | JSON | 模型原始数据（落盘唯一格式，`data/schemes/files/**` 只存 `.json`） |
-| E 文件 | 电力系统 E 格式，支持 GBK / UTF-8、预定义模板（国网E格式 / 主网实时库 / 配网实时库 / 台区实时库）与自定义模板 |
+| E 文件 | 电力系统 E 格式，支持 GBK / UTF-8、预定义模板（国网E格式 / 主网实时库 / 配网实时库 / 台区实时库）与自定义模板；容器表支持 `node` 与 `parent`（父容器行号）列 |
 | CIM/XML | IEC 61970 CIM16，单文件整合 AC 设备 + 拓扑端子连接 + 量测 |
-| SVG | 自包含 SVG（内联样式、图片内联为 data URL），前后端共用同一套渲染 |
+| SVG | 自包含 SVG（内联样式、图片内联为 data URL），前后端共用同一套渲染；图元 `<symbol>` SVG/ZIP 导出在前端本地生成（基于 `fflate` 浏览器侧打包，不依赖后端 `/symbol-export`） |
 | PNG | 画布截图（SVG → PNG base64） |
 | ZIP | 整个方案打包（派生格式实时生成，不落盘） |
 
 E / SVG / CIM 一律**按需实时生成**，不写派生文件到磁盘。
 
-### 多工作空间（空间隔离）
+### 多工作空间与统一工作区规范
 
 一个部署内可并存多套互相隔离的数据空间：`data/` 是 default 空间根，其余在 `data/workspaces/<id>/`。
-顶栏空间选择器支持导出 / 导入 / 改名 / 删除当前空间（ZIP）。
+顶栏空间选择器支持导出 / 导入 / 改名 / 删除当前空间（ZIP）。面向全平台协同导出/保存时，统一遵循 `<workspace>/<scene>/<runtime>` 工作区层级，并将模型矢量图与 E 格式模型文件规范命名为 `devices.svg` 与 `devices.e`。
 
 ### 其它
 
@@ -103,7 +105,9 @@ pnpm dev
 - 前端应用：<http://127.0.0.1:5173>
 - 后端服务：<http://127.0.0.1:5174>
 - 接口文档：<http://127.0.0.1:5174/swigger>
-- MCP 端点：<http://127.0.0.1:5174/webgrp/mcp>
+- MCP 端点：<http://127.0.0.1:5174/mcp>（与 `/api/mcp`、`/webgrp/mcp` 等价）
+
+Windows 生产/单机启动支持 `.\start.ps1` 默认后台脱离运行（`.\start.ps1 -Foreground` 切换前台调试）。
 
 ### 常用命令
 
@@ -135,6 +139,7 @@ pnpm purge:derived    # 归档存量派生文件（默认 dry-run，--apply 才�
 | `VITE_PORT` | `5173` | 前端端口 |
 | `GRAPH_MODEL_API_PREFIX` | `/webgrp` | 接口前缀 |
 | `GRAPH_MODEL_FRONTEND_PREFIX` | `/` | 前端部署子路径（如 `/app/`） |
+| `GRAPH_MODEL_FRONTEND_MODE` | `backend` | 前端运行模式（`platform.config.base.json` 默认 `frontend.mode: "backend"`） |
 | `GRAPH_MODEL_DATA_DIR` | `./data` | 数据根目录（测试用 tmpdir 隔离） |
 | `GRAPH_MODEL_CONFIG` | `./platform.config.json` | 配置文件路径 |
 | `GRAPH_MODEL_PROJECT` | 未指定 | 项目配置目录名称（可被 `--project` 覆盖） |
@@ -278,7 +283,7 @@ GRAPH_MODEL_PROJECT=demo pnpm server
 - 方案：`GET /schemes`、`GET /schemes/export`、`POST /schemes/import`、`GET/PUT/DELETE /schemes/project`、`PUT/DELETE /schemes/scheme`
 - 图片：`GET/POST /images`、`GET/POST /image-folders`、`POST /icon-library/import`、`POST /image-library/import`
 - 全局线路：`GET /global-lines`、`POST /global-lines/{attach,detach,sync-project}`、`PUT/DELETE /global-lines/record`
-- 配置：`GET/PUT /color-config`、`/measurement-config`、`/device-library`、`/symbol-export-schemes`、`POST /symbol-export`
+- 配置：`GET/PUT /color-config`、`/measurement-config`、`/device-library`、`/symbol-export-schemes`（图元 Symbol SVG/ZIP 导出已改为前端本地生成）
 - 本机导出：`POST /exports/native/{select-file,write-text,open-file}`
 
 ---
@@ -288,11 +293,10 @@ GRAPH_MODEL_PROJECT=demo pnpm server
 平台内置 **Model Context Protocol** 服务，让 Claude Code、Cursor、MCP Inspector 等 AI 客户端
 用统一协议读方案、读图元库、取前端运行时态、直接改前端画布。
 
-- **传输**：streamable HTTP，**无状态**（每个 POST 一次 JSON-RPC 往返，不建 SSE 长连接）
-- **地址**：`http://127.0.0.1:5174/webgrp/mcp`
-- **协议版本**：MCP `2025-06-18`（`@modelcontextprotocol/sdk` 1.32.2）
-- **不是第二份实现**：全部工具转调 `server/apiV1*.mjs` / `eFileExport.mjs` / `cimExport.mjs` / `sendModel.mjs`
-  已导出的 handler，参数校验、错误码、空间隔离口径与 v1 同源
+- **传输**：Streamable HTTP，**无状态**（每个 POST 一次 JSON-RPC 往返，不建 SSE 长连接）；同时提供 `pnpm mcp:stdio`（`server/mcp/stdio.mjs`）桥接仅支持 stdio 的本地客户端
+- **地址**：`http://127.0.0.1:5174/mcp`（与 `/api/mcp`、`/webgrp/mcp` 等价）
+- **协议版本**：MCP **`2025-11-25`**（`@modelcontextprotocol/sdk` **1.32.3**，向后兼容 `2025-06-18` / `2025-03-26` / `2024-11-05`），支持 `tools/*` 与 8 项只读 `resources/*`
+- **不是第二份实现**：全部工具转调 `server/apiV1*.mjs` / `eFileExport.mjs` / `cimExport.mjs` / `sendModel.mjs` 及后端管理面服务原语，参数校验、错误码、空间隔离口径与 v1 同源
 
 ### 接入
 
@@ -301,7 +305,7 @@ GRAPH_MODEL_PROJECT=demo pnpm server
   "mcpServers": {
     "graph-modeling-platform": {
       "type": "http",
-      "url": "http://127.0.0.1:5174/webgrp/mcp"
+      "url": "http://127.0.0.1:5174/mcp"
     }
   }
 }
@@ -312,20 +316,21 @@ GRAPH_MODEL_PROJECT=demo pnpm server
 ```bash
 npx @modelcontextprotocol/inspector
 # Transport: Streamable HTTP
-# URL:        http://127.0.0.1:5174/webgrp/mcp
+# URL:        http://127.0.0.1:5174/mcp
 ```
 
-### 工具域（31 个 `gmp_*` 工具）
+### 工具域（63 个 `gmp_*` 工具 + 8 项只读 Resources）
 
 | 域 | 工具数 | 依赖前端在线 | 代表工具 |
 |----|--------|--------------|----------|
-| 方案域 | 6 | 否 | `gmp_list_schemes`、`gmp_get_model_json`、`gmp_export_model`、`gmp_export_scheme_archive`、`gmp_send_model` |
-| 图元库域 | 1 | 否 | `gmp_get_library` |
-| 运行时态域 | 8 | **是** | `gmp_list_runtime_clients`、`gmp_get_runtime_model`、`gmp_get_runtime_devices`、`gmp_get_runtime_selection`、`gmp_get_runtime_tabs`、`gmp_capture_runtime_screenshot`、`gmp_get_runtime_svg`、`gmp_get_runtime_e_file` |
-| 页面结构域 | 1 | **是** | `gmp_get_page_dom` |
-| 拓扑域 | 2 | **是/否** | `gmp_check_topology`、`gmp_repair_topology` |
-| 控制台写操作 | 12 | **是** | `gmp_add_device`、`gmp_create_scheme`、`gmp_create_model`、`gmp_save_model`、`gmp_switch_model`、`gmp_switch_space` |
-| 元件定义导出 | 1 | **是** | `gmp_export_device_definition` |
+| 工作空间管理域 | 5 | 否 | `gmp_space_list`、`gmp_space_create`、`gmp_space_rename`、`gmp_space_delete`、`gmp_space_export_artifacts` |
+| 方案与批量导出域 | 7 | 否 | `gmp_list_schemes`、`gmp_get_model_json`、`gmp_export_model`、`gmp_batch_export_models`、`gmp_export_scheme_archive`、`gmp_send_model` |
+| 离线方案与模型 CRUD 域 | 4 | 否 | `gmp_offline_upsert_scheme`、`gmp_offline_delete_scheme`、`gmp_offline_save_model`、`gmp_offline_delete_model` |
+| 全局线路注册表域 | 3 | 否 | `gmp_global_line_list`、`gmp_global_line_update`、`gmp_global_line_delete_empty` |
+| 图元库、配置、联调与运行日志域 | 14 | 否 | `gmp_get_library`、`gmp_symbol_export_svg`、`gmp_config_*`、`gmp_receive_*`、`gmp_runtime_log_list_files`、`gmp_runtime_log_query_content`、`gmp_runtime_log_get_retention`、`gmp_runtime_log_set_retention` |
+| 拓扑诊断与修复域 | 2 | **是/否** | `gmp_check_topology`、`gmp_repair_topology` |
+| 运行时态与页面结构域 | 10 | **是** | `gmp_list_runtime_clients`、`gmp_get_runtime_model`、`gmp_get_runtime_devices`、`gmp_capture_runtime_screenshot`、`gmp_get_runtime_svg`、`gmp_get_runtime_e_file`、`gmp_get_page_dom` |
+| 在线画布与控制台写操作域 | 18 | **是** | `gmp_add_device`、`gmp_create_scheme`、`gmp_create_model`、`gmp_save_model`、`gmp_switch_model`、`gmp_switch_space`、`gmp_canvas_*`、`gmp_export_device_definition` |
 
 ### 三条硬约束
 
@@ -352,8 +357,7 @@ npx @modelcontextprotocol/inspector
 { "name": "gmp_check_topology", "arguments": { "target": "current", "token": "page-3f8a1c9d2b4e" } }
 ```
 
-> 📖 **完整文档：[docs/MCP.md](docs/MCP.md)** —— 31 个工具的参数表、连接与空间/token 规则、
-> 返回形状、错误码与已知限制。评测题集见 [docs/mcp-evaluation.xml](docs/mcp-evaluation.xml)。
+> 📖 **完整文档：[docs/MCP.md](docs/MCP.md)** —— 连接与空间/token 规则、工具参数表、返回形状、错误码与已知限制。评测题集见 [docs/mcp-evaluation.xml](docs/mcp-evaluation.xml)。
 
 ---
 
@@ -383,7 +387,7 @@ graph_modeling_platform/
 | 文档 | 内容 |
 |------|------|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 功能清单、符号映射、架构风格索引 |
-| [docs/MCP.md](docs/MCP.md) | MCP 服务：连接方式、31 个工具速查、错误码、限制 |
+| [docs/MCP.md](docs/MCP.md) | MCP 服务：连接方式、工具与资源速查、错误码、限制 |
 | [docs/mcp-evaluation.xml](docs/mcp-evaluation.xml) | MCP 只读评测题集 |
 | [docs/ModelDefJson.md](docs/ModelDefJson.md) | 设备定义 JSON 结构 |
 | [docs/WEBGRP-INTEGRATION-GUIDE.md](docs/WEBGRP-INTEGRATION-GUIDE.md) | 第三方系统接入：页面嵌入、模型读取和 WebSocket 更新订阅 |
@@ -395,4 +399,4 @@ graph_modeling_platform/
 ## 技术栈
 
 React 19 · TypeScript 5.5 · Vite 7 · antd 6 · ReactFlow（@xyflow/react）· Node.js ≥ 24（ESM）
-· ws · `@modelcontextprotocol/sdk` 1.32.2 · Vitest · Playwright
+· ws · fflate · `@modelcontextprotocol/sdk` 1.32.3 · Vitest · Playwright
