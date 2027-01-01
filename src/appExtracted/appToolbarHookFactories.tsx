@@ -2397,14 +2397,21 @@ export function createAppHookCallback64(__appScope: ToolbarHookScope) {
       });
       const previewEdge = slidePatch ? { ...frozenPreviewEdge, ...slidePatch } : frozenPreviewEdge;
       const previewNodes = compactPreviewNodes(sourceNode, targetNode);
-      const preservedPreviewEdge = preserveConnectionEdgeRouteShape(previewNodes, previewEdge, previewStoredPoints, canvasBounds);
-      const route = preservedPreviewEdge.routePoints?.length
-        ? {
-            edgeId: edge.id,
-            points: preservedPreviewEdge.routePoints,
-            path: pointsToPreviewPath(preservedPreviewEdge.routePoints)
-          }
-        : routeEdgesForStoredRendering(previewNodes, [previewEdge], canvasBounds)[0];
+      const clearedPreviewEdge: Edge = { ...previewEdge };
+      delete clearedPreviewEdge.manualPoints;
+      delete clearedPreviewEdge.routePoints;
+      const route =
+        routeEdgesForStoredRendering(previewNodes, [clearedPreviewEdge], canvasBounds)[0] ??
+        (() => {
+          const preservedPreviewEdge = preserveConnectionEdgeRouteShape(previewNodes, previewEdge, previewStoredPoints, canvasBounds);
+          return preservedPreviewEdge.routePoints?.length
+            ? {
+                edgeId: edge.id,
+                points: preservedPreviewEdge.routePoints,
+                path: pointsToPreviewPath(preservedPreviewEdge.routePoints)
+              }
+            : routeEdgesForStoredRendering(previewNodes, [previewEdge], canvasBounds)[0];
+        })();
       return route ? [{
         edgeId: edge.id,
         path: route.path

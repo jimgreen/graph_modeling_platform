@@ -535,7 +535,8 @@ export function createFinishTerminalPress(__appScope: EdgeRouteInteractionScope)
         terminalPress.nodeId,
         terminalPress.terminalId,
         terminalPress.currentPoint,
-        terminalPress.startPoint
+        terminalPress.startPoint,
+        { snapToMidpointsOnly: terminalPress.snapToMidpointsOnly }
       );
     }
     setTerminalPress(null);

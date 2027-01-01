@@ -4176,12 +4176,33 @@ body.canvas-drawing-mode .image-picker-backdrop * {
     transform 120ms ease;
 }
 
+.terminal-dot.single-movable:not(.disabled) {
+  cursor: grab;
+}
+
 .terminal-dot:not(.disabled):active {
   cursor: grabbing;
 }
 
 .terminal-drag-overlay {
   pointer-events: none;
+}
+
+.terminal-drag-perimeter-track {
+  fill: none;
+  stroke: var(--terminal-drag-color, #f59e0b);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.72;
+}
+
+.terminal-drag-midpoint-tick {
+  fill: #ffffff;
+  stroke: var(--terminal-drag-color, #f59e0b);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.85;
 }
 
 .terminal-drag-preview-line {

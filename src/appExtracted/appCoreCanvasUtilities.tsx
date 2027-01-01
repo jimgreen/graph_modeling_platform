@@ -117,7 +117,14 @@ import {
 import {
   type NodeLabelDisplayMode
 } from "../nodeLabelUtils";
-import { snapSingleTerminalAnchorToNearestSide, projectedProportionalScaleFromHandleDelta, resizeLineSegmentBusGeometryFromHandleDrag } from "../transformUtils";
+import {
+  snapSingleTerminalAnchorToNearestSide,
+  snapSingleTerminalAnchorToPerimeter,
+  singleTerminalCanvasSide,
+  singleTerminalAnchorForCanvasSide,
+  projectedProportionalScaleFromHandleDelta,
+  resizeLineSegmentBusGeometryFromHandleDrag
+} from "../transformUtils";
 import { busConnectableHalfWidth } from "../model-routing";
 import { type StateVisualShapeKind, type StateIconDrawingElement, type DeviceDefinitionStateDraftRow } from "../stateIconDrawing";
 export const ENABLE_REACT_FLOW_PREVIEW = import.meta.env.DEV;
@@ -459,7 +466,14 @@ export function localScaleKindForScreenHandle(kind: ScaleHandleKind, rotation: n
   return Math.abs(localVector.x) >= Math.abs(localVector.y) ? "scale-x" : "scale-y";
 }
 
-export { snapSingleTerminalAnchorToNearestSide, projectedProportionalScaleFromHandleDelta, resizeLineSegmentBusGeometryFromHandleDrag } from "../transformUtils";
+export {
+  snapSingleTerminalAnchorToNearestSide,
+  snapSingleTerminalAnchorToPerimeter,
+  singleTerminalCanvasSide,
+  singleTerminalAnchorForCanvasSide,
+  projectedProportionalScaleFromHandleDelta,
+  resizeLineSegmentBusGeometryFromHandleDrag
+} from "../transformUtils";
 
 export function groupTransformGeometry(drag: GroupTransformDrag, point: Point, options?: { snapRotation?: boolean }): GroupTransformGeometry {
   if (drag.kind === "rotate") {
@@ -737,6 +751,7 @@ export type TerminalPressState = {
   startPoint: Point;
   currentPoint: Point;
   moved: boolean;
+  snapToMidpointsOnly?: boolean;
   historyCaptured?: boolean;
 } | null;
 

@@ -40,6 +40,192 @@ export function snapSingleTerminalAnchorToNearestSide(node: ModelNode, point: Po
   return { ...best };
 }
 
+export type SingleTerminalCanvasSide = "top" | "bottom" | "left" | "right";
+
+export type SingleTerminalPerimeterSnapOptions = {
+  /** 为 true 时（如按住 Shift）强制仅吸附四边正中点 */
+  snapToMidpointsOnly?: boolean;
+  /** 已连对端端子的画布坐标列表：沿边滑动经过其同轴投影时自动磁吸对齐拉直 */
+  alignTargets?: readonly Point[];
+  /** 边中点磁吸像素阈值，默认 10px */
+  midpointSnapPx?: number;
+  /** 对端同轴对齐磁吸像素阈值，默认 12px */
+  alignSnapPx?: number;
+  /** 端角内缩比例（占边长比例），默认 0.1（沿边范围 [-0.4, 0.4]），避免压角导致外法向歧义 */
+  cornerInsetRatio?: number;
+};
+
+function cleanAnchorCoord(value: number): number {
+  const rounded = Math.round(value * 1000) / 1000;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+/**
+ * 将单端设备端子沿图元四条外边框连续自由滑移并智能磁吸：
+ * - 自动兼容节点旋转（rotation）与镜像/缩放（scaleX/scaleY）
+ * - 优先磁吸对齐已连对端端子同轴投影线，其次磁吸边中点
+ * - 沿边坐标夹取在 [-(0.5 - cornerInsetRatio), +(0.5 - cornerInsetRatio)] 内，保证外法向清晰无歧义
+ */
+export function snapSingleTerminalAnchorToPerimeter(
+  node: ModelNode,
+  point: Point,
+  options: SingleTerminalPerimeterSnapOptions = {}
+): Point {
+  if (options.snapToMidpointsOnly) {
+    return snapSingleTerminalAnchorToNearestSide(node, point);
+  }
+  const radians = (-normalizeRotationDegrees(node.rotation) * Math.PI) / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  const toLocal = (target: Point): Point => {
+    const dx = target.x - node.position.x;
+    const dy = target.y - node.position.y;
+    return {
+      x: dx * cos - dy * sin,
+      y: dx * sin + dy * cos
+    };
+  };
+  const local = toLocal(point);
+  const signedWidth = node.size.width * (getNodeScaleX(node) || 1);
+  const signedHeight = node.size.height * (getNodeScaleY(node) || 1);
+  const absWidth = Math.max(1, Math.abs(signedWidth));
+  const absHeight = Math.max(1, Math.abs(signedHeight));
+  const halfW = absWidth / 2;
+  const halfH = absHeight / 2;
+  const cornerInset = Math.min(0.45, Math.max(0.05, options.cornerInsetRatio ?? 0.1));
+  const maxAlong = 0.5 - cornerInset;
+  const maxAlongX = absWidth * maxAlong;
+  const maxAlongY = absHeight * maxAlong;
+  const clampAlong = (value: number, limit: number) => Math.max(-limit, Math.min(limit, value));
+
+  const sides: Array<{ axis: "x" | "y"; sign: 1 | -1; projX: number; projY: number; distSq: number }> = [
+    {
+      axis: "x",
+      sign: 1,
+      projX: halfW,
+      projY: clampAlong(local.y, maxAlongY),
+      distSq: 0
+    },
+    {
+      axis: "x",
+      sign: -1,
+      projX: -halfW,
+      projY: clampAlong(local.y, maxAlongY),
+      distSq: 0
+    },
+    {
+      axis: "y",
+      sign: 1,
+      projX: clampAlong(local.x, maxAlongX),
+      projY: halfH,
+      distSq: 0
+    },
+    {
+      axis: "y",
+      sign: -1,
+      projX: clampAlong(local.x, maxAlongX),
+      projY: -halfH,
+      distSq: 0
+    }
+  ];
+  let best = sides[0];
+  let bestDistSq = Number.POSITIVE_INFINITY;
+  for (const side of sides) {
+    side.distSq = (local.x - side.projX) ** 2 + (local.y - side.projY) ** 2;
+    if (side.distSq < bestDistSq) {
+      best = side;
+      bestDistSq = side.distSq;
+    }
+  }
+
+  const midpointSnapPx = options.midpointSnapPx ?? 10;
+  const alignSnapPx = options.alignSnapPx ?? 12;
+  const alignLocals = (options.alignTargets ?? []).map(toLocal);
+
+  let finalX = best.projX;
+  let finalY = best.projY;
+  if (best.axis === "x") {
+    let snappedY: number | null = null;
+    let bestAlignDelta = alignSnapPx + 1e-6;
+    for (const target of alignLocals) {
+      if (Math.abs(target.y) <= maxAlongY + 1e-6) {
+        const delta = Math.abs(target.y - finalY);
+        if (delta <= bestAlignDelta) {
+          bestAlignDelta = delta;
+          snappedY = clampAlong(target.y, maxAlongY);
+        }
+      }
+    }
+    if (snappedY !== null) {
+      finalY = snappedY;
+    } else if (Math.abs(finalY) <= midpointSnapPx) {
+      finalY = 0;
+    }
+    const edgeAnchorX = best.sign * (Math.sign(signedWidth) || 1) * 0.5;
+    return {
+      x: cleanAnchorCoord(edgeAnchorX),
+      y: cleanAnchorCoord(finalY / signedHeight)
+    };
+  }
+
+  let snappedX: number | null = null;
+  let bestAlignDelta = alignSnapPx + 1e-6;
+  for (const target of alignLocals) {
+    if (Math.abs(target.x) <= maxAlongX + 1e-6) {
+      const delta = Math.abs(target.x - finalX);
+      if (delta <= bestAlignDelta) {
+        bestAlignDelta = delta;
+        snappedX = clampAlong(target.x, maxAlongX);
+      }
+    }
+  }
+  if (snappedX !== null) {
+    finalX = snappedX;
+  } else if (Math.abs(finalX) <= midpointSnapPx) {
+    finalX = 0;
+  }
+  const edgeAnchorY = best.sign * (Math.sign(signedHeight) || 1) * 0.5;
+  return {
+    x: cleanAnchorCoord(finalX / signedWidth),
+    y: cleanAnchorCoord(edgeAnchorY)
+  };
+}
+
+/** 计算单端端子当前对应的画布视觉方位（已抵消节点旋转与镜像） */
+export function singleTerminalCanvasSide(node: ModelNode, anchor: Point): SingleTerminalCanvasSide {
+  const scaledX = anchor.x * (Math.sign(getNodeScaleX(node)) || 1);
+  const scaledY = anchor.y * (Math.sign(getNodeScaleY(node)) || 1);
+  const raw =
+    Math.abs(scaledX) >= Math.abs(scaledY)
+      ? { x: Math.sign(scaledX || 1), y: 0 }
+      : { x: 0, y: Math.sign(scaledY || 1) };
+  const radians = (normalizeRotationDegrees(node.rotation) * Math.PI) / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  const worldX = raw.x * cos - raw.y * sin;
+  const worldY = raw.x * sin + raw.y * cos;
+  if (Math.abs(worldX) >= Math.abs(worldY)) {
+    return worldX >= 0 ? "right" : "left";
+  }
+  return worldY >= 0 ? "bottom" : "top";
+}
+
+/** 根据期望的画布视觉方位（上/下/左/右），计算单端端子的局部锚点（已抵消旋转与镜像） */
+export function singleTerminalAnchorForCanvasSide(node: ModelNode, side: SingleTerminalCanvasSide): Point {
+  const dir: Record<SingleTerminalCanvasSide, Point> = {
+    top: { x: 0, y: -1 },
+    bottom: { x: 0, y: 1 },
+    left: { x: -1, y: 0 },
+    right: { x: 1, y: 0 }
+  };
+  const d = dir[side];
+  const probeDistance = Math.max(1000, node.size.width * 10, node.size.height * 10);
+  return snapSingleTerminalAnchorToNearestSide(node, {
+    x: node.position.x + d.x * probeDistance,
+    y: node.position.y + d.y * probeDistance
+  });
+}
+
 /** 按比例缩放时，将手柄位移投影到对角线方向计算缩放比例 */
 export function projectedProportionalScaleFromHandleDelta({
   currentScale,

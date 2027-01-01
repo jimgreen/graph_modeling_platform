@@ -13,6 +13,7 @@ import type { ScaleHandleConfig } from "./appCoreCanvasUtilities";
 import { computeElectricFlowDirections, type ElectricFlowLinePath } from "../export/electric-flow";
 import { buildElectricFlowLayerMarkup, buildElectricFlowStyleMarkup } from "../export/electric-flow-markup";
 import { isContainerNode } from "../acContainer";
+import { snapSingleTerminalAnchorToPerimeter } from "../transformUtils";
 import { CanvasRulers } from "./appCanvasRulers";
 import { SelectionActionCluster } from "./appTopbar";
 import { CanvasConnectionPaths } from "./canvasLayers/CanvasConnectionPaths";
@@ -921,7 +922,9 @@ export const CanvasGraphContentLayer = memo(function CanvasGraphContentLayerInne
             : undefined;
         const terminalDragPreview = terminalDragTerminal
           ? (() => {
-              const previewAnchor = snapSingleTerminalAnchorToNearestSide(node, terminalPress.currentPoint);
+              const previewAnchor = snapSingleTerminalAnchorToPerimeter(node, terminalPress.currentPoint, {
+                snapToMidpointsOnly: terminalPress.snapToMidpointsOnly
+              });
               const previewTerminal = { ...terminalDragTerminal, anchor: previewAnchor };
               const previewRenderPoint = terminalRenderLocalPoint(
                 previewTerminal,
@@ -1234,6 +1237,28 @@ export const CanvasGraphContentLayer = memo(function CanvasGraphContentLayerInne
                   className="terminal-drag-overlay"
                   style={{ "--terminal-drag-color": terminalDragPreview.color } as CSSProperties}
                 >
+                  <rect
+                    className="terminal-drag-perimeter-track"
+                    x={-node.size.width / 2}
+                    y={-node.size.height / 2}
+                    width={node.size.width}
+                    height={node.size.height}
+                    rx="6"
+                  />
+                  {[
+                    { key: "top", x: 0, y: -node.size.height / 2 },
+                    { key: "bottom", x: 0, y: node.size.height / 2 },
+                    { key: "left", x: -node.size.width / 2, y: 0 },
+                    { key: "right", x: node.size.width / 2, y: 0 }
+                  ].map((mid) => (
+                    <circle
+                      key={mid.key}
+                      className="terminal-drag-midpoint-tick"
+                      cx={mid.x}
+                      cy={mid.y}
+                      r="3"
+                    />
+                  ))}
                   <line
                     className="terminal-drag-preview-line"
                     style={{ "--terminal-drag-width": terminalDragPreview.previewStrokeWidth } as CSSProperties}
@@ -1293,6 +1318,8 @@ export const CanvasGraphContentLayer = memo(function CanvasGraphContentLayerInne
                   colorPalette,
                   themeMode
                 );
+                const isSingleMovableTerminal =
+                  isEditMode && !hideFixedTerminal && !connectSource && node.terminals.length === 1;
                 return hideFixedTerminal ? null : (
                   <g
                     key={terminal.id}
@@ -1314,7 +1341,7 @@ export const CanvasGraphContentLayer = memo(function CanvasGraphContentLayerInne
                       y2={stub.to.y}
                     />
                     <circle
-                      className={`terminal-dot ${terminal.type} ${overlapped ? "overlapped" : ""} ${disabled ? "disabled" : ""} ${isConnectCandidate ? "connect-candidate" : ""}`}
+                      className={`terminal-dot ${terminal.type} ${overlapped ? "overlapped" : ""} ${disabled ? "disabled" : ""} ${isConnectCandidate ? "connect-candidate" : ""} ${isSingleMovableTerminal ? "single-movable" : ""}`}
                       style={{ "--terminal-color": terminalDisplayColor } as CSSProperties}
                       cx="0"
                       cy="0"
@@ -1325,7 +1352,11 @@ export const CanvasGraphContentLayer = memo(function CanvasGraphContentLayerInne
                           : undefined
                       }
                     >
-                      <title>{`${terminal.label} / ${terminal.type.toUpperCase()}`}</title>
+                      <title>
+                        {isSingleMovableTerminal
+                          ? `${terminal.label} / ${terminal.type.toUpperCase()}（单击连线，按住可沿图元四周拖动）`
+                          : `${terminal.label} / ${terminal.type.toUpperCase()}`}
+                      </title>
                     </circle>
                   </g>
                 );

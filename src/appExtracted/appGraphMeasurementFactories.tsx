@@ -7,6 +7,13 @@ import EyeTwoTone from "@ant-design/icons/es/icons/EyeTwoTone";
 import EyeInvisibleTwoTone from "@ant-design/icons/es/icons/EyeInvisibleTwoTone";
 import { clampNumber } from "../canvasViewport";
 import { reconcileNodeWithDefinition } from "../definitionInstanceSync";
+import { snapSingleTerminalAnchorToPerimeter } from "../transformUtils";
+import {
+  getTerminalPoint as getModelTerminalPoint,
+  rebuildSingleConnectionRoute,
+  redrawRoutableLineDeviceRoutes,
+  routableLineDeviceEndpointRefs
+} from "../model-routing";
 import { degreesToRadians } from "../formatUtils";
 import type {
   DeviceMeasurementProfileItem,
@@ -29,6 +36,7 @@ import {
   defaultMeasurementDisplayFormat,
 } from "../measurements";
 import {
+  isRoutableLineDeviceKind,
   type CanvasBounds,
   type DeviceParameterDefinition,
   type DeviceTemplate,
@@ -728,16 +736,61 @@ export function createPatchSingleTerminalAnchorFromPoint(__appScope: GraphMeasur
     nodeId: string,
     terminalId: string,
     point: Point,
-    originalMovingPoint: Point
+    originalMovingPoint: Point,
+    options: { snapToMidpointsOnly?: boolean; explicitAnchor?: Point } = {}
   ) => {
-  const { canvasBounds, currentStoredRoutePointsForEdge, edgeWithFrozenBusEndpointPoints, graphStoreApplyPatch, isBusNode, markGraphDirtyForInteractiveCommit, markRouteEdgesDirty, markStoredRouteEdgesDirty, overlayGraphStoreNodes, preserveConnectionEdgeRouteShape, resolveStraightBusSlideEndpoint, sameOptionalPoint, setGraphStore, snapSingleTerminalAnchorToNearestSide } = __appScope;
+  const { canvasBounds, currentStoredRoutePointsForEdge, edgeWithFrozenBusEndpointPoints, graphStoreApplyPatch, isBusNode, markGraphDirtyForInteractiveCommit, markRouteEdgesDirty, markStoredRouteEdgesDirty, overlayGraphStoreNodes, preserveConnectionEdgeRouteShape, resolveStraightBusSlideEndpoint, sameOptionalPoint, setGraphStore } = __appScope;
     markGraphDirtyForInteractiveCommit();
     setGraphStore((current: any) => {
       const currentNode = current.nodeMap.get(nodeId);
       if (!currentNode || isBusNode(currentNode) || currentNode.terminals.length !== 1) {
         return current;
       }
-      const anchor = snapSingleTerminalAnchorToNearestSide(currentNode, point);
+      const dirtyEdges = (current.edgesByNodeId.get(nodeId) ?? []).filter((edge: any) =>
+        (edge.sourceId === nodeId && edge.sourceTerminalId === terminalId) ||
+        (edge.targetId === nodeId && edge.targetTerminalId === terminalId)
+      );
+      // 收集已连对端端子的画布坐标（同时涵盖普通联络线与自适应线路设备），用于拖动沿边滑移时的同轴对齐磁吸
+      const alignTargets: Point[] = [];
+      for (const edge of dirtyEdges) {
+        const otherNodeId = edge.sourceId === nodeId ? edge.targetId : edge.sourceId;
+        const otherTerminalId = edge.sourceId === nodeId ? edge.targetTerminalId : edge.sourceTerminalId;
+        const otherPoint = edge.sourceId === nodeId ? edge.targetPoint : edge.sourcePoint;
+        if (otherPoint) {
+          alignTargets.push(otherPoint);
+        } else {
+          const otherNode = current.nodeMap.get(otherNodeId);
+          if (otherNode) {
+            alignTargets.push(getModelTerminalPoint(otherNode, otherTerminalId));
+          }
+        }
+      }
+      const connectedRoutableLineIds: string[] = [];
+      for (const candidate of current.nodes as ModelNode[]) {
+        if (!isRoutableLineDeviceKind(candidate.kind)) {
+          continue;
+        }
+        const refs = routableLineDeviceEndpointRefs(candidate);
+        const matchesSource = refs.source?.nodeId === nodeId && refs.source?.terminalId === terminalId;
+        const matchesTarget = refs.target?.nodeId === nodeId && refs.target?.terminalId === terminalId;
+        if (!matchesSource && !matchesTarget) {
+          continue;
+        }
+        connectedRoutableLineIds.push(candidate.id);
+        const otherRef = matchesSource ? refs.target : refs.source;
+        if (otherRef) {
+          const otherNode = current.nodeMap.get(otherRef.nodeId);
+          if (otherNode) {
+            alignTargets.push(getModelTerminalPoint(otherNode, otherRef.terminalId));
+          }
+        }
+      }
+      const anchor = options.explicitAnchor
+        ? { ...options.explicitAnchor }
+        : snapSingleTerminalAnchorToPerimeter(currentNode, point, {
+            snapToMidpointsOnly: options.snapToMidpointsOnly,
+            alignTargets
+          });
       let changed = false;
       const nextTerminals = currentNode.terminals.map((terminal: any) => {
         if (terminal.id !== terminalId || sameOptionalPoint(terminal.anchor, anchor)) {
@@ -751,10 +804,6 @@ export function createPatchSingleTerminalAnchorFromPoint(__appScope: GraphMeasur
       }
       const nextNode = { ...currentNode, terminals: nextTerminals };
       const nextNodes = overlayGraphStoreNodes(current, [nextNode]);
-      const dirtyEdges = (current.edgesByNodeId.get(nodeId) ?? []).filter((edge: any) =>
-        (edge.sourceId === nodeId && edge.sourceTerminalId === terminalId) ||
-        (edge.targetId === nodeId && edge.targetTerminalId === terminalId)
-      );
       const dirtyEdgeIds = dirtyEdges.map((edge: any) => edge.id);
       markRouteEdgesDirty(dirtyEdgeIds);
       markStoredRouteEdgesDirty(dirtyEdgeIds);
@@ -780,10 +829,21 @@ export function createPatchSingleTerminalAnchorFromPoint(__appScope: GraphMeasur
             })
           : null;
         const nextEdge = slidePatch ? { ...frozenEdge, ...slidePatch } : frozenEdge;
-        return preserveConnectionEdgeRouteShape(nextNodes, nextEdge, storedPoints, canvasBounds);
+        // 端子移位后清除陈旧破折拐点，重算最优短直连正交路径
+        const clearedEdge: Edge = { ...nextEdge };
+        delete clearedEdge.manualPoints;
+        delete clearedEdge.routePoints;
+        const rebuilt = rebuildSingleConnectionRoute(nextNodes, [clearedEdge], clearedEdge.id, canvasBounds)[0];
+        return rebuilt?.routePoints?.length
+          ? rebuilt
+          : preserveConnectionEdgeRouteShape(nextNodes, nextEdge, storedPoints, canvasBounds);
       });
+      // 同步重路由直接相连的自适应线路设备（routable-line），使风机/光伏等出线随端子移动即时拉直
+      const routableLineUpdates = connectedRoutableLineIds.length > 0
+        ? redrawRoutableLineDeviceRoutes(nextNodes, connectedRoutableLineIds, canvasBounds, current.nodes)
+        : [];
       return graphStoreApplyPatch(current, {
-        nodeUpdates: [nextNode],
+        nodeUpdates: [nextNode, ...routableLineUpdates],
         edgeUpserts: nextEdges
       });
     });

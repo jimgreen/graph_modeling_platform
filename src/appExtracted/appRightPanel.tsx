@@ -16,10 +16,15 @@ import {
   isContainerTopologyCheckEnabled,
   withNodeUpdates,
 } from "../acContainer";
-import { BUILTIN_VOLTAGE_LEVELS, MODEL_TYPES, formatPowerBaseDisplayValue } from "../model";
+import { BUILTIN_VOLTAGE_LEVELS, MODEL_TYPES, formatPowerBaseDisplayValue, isRoutableLineDeviceKind } from "../model";
 import { nodeLabelOffsetScale } from "../nodeLabelUtils";
 import { firstNonZeroVoltageBase, inferESection, isThreeWindingTransformer } from "../model-eexport";
-import { getTerminalVoltageLevel, voltageBaseSettingModeForNode } from "../model-routing";
+import { getTerminalPoint, getTerminalVoltageLevel, voltageBaseSettingModeForNode } from "../model-routing";
+import {
+  singleTerminalAnchorForCanvasSide,
+  singleTerminalCanvasSide,
+  type SingleTerminalCanvasSide
+} from "../transformUtils";
 import { VOLTAGE_BASE_PARAM_KEYS, resolveContainerModelPanelParamKeys } from "./appCoreCanvasUtilities";
 import { formatNumericAtMostThreeDecimals } from "./appInlineUtilityFunctions";
 // 画布底色按主题取纯白/纯黑（不依赖 canvasBackgroundColor，存量项目里它是浅灰 #f1f5f9）
@@ -1214,6 +1219,43 @@ function AppRightPanelContent({ scope, embedded = false }: { scope: Record<strin
                             </span>
                           </td>
                         </tr>
+                        {!isBusNode(inspectorSelectedNode) &&
+                          !isRoutableLineDeviceKind(inspectorSelectedNode.kind) &&
+                          inspectorSelectedNode.terminals.length === 1 && (() => {
+                            const soleTerminal = inspectorSelectedNode.terminals[0];
+                            const currentSide = singleTerminalCanvasSide(inspectorSelectedNode, soleTerminal.anchor);
+                            return (
+                              <tr>
+                                <th>端子方位</th>
+                                <td>
+                                  <Segmented
+                                    size="small"
+                                    block
+                                    value={currentSide}
+                                    options={[
+                                      { label: "上", value: "top" },
+                                      { label: "下", value: "bottom" },
+                                      { label: "左", value: "left" },
+                                      { label: "右", value: "right" }
+                                    ]}
+                                    onChange={(nextValue) => {
+                                      const side = nextValue as SingleTerminalCanvasSide;
+                                      const nextAnchor = singleTerminalAnchorForCanvasSide(inspectorSelectedNode, side);
+                                      const curPoint = getTerminalPoint(inspectorSelectedNode, soleTerminal.id);
+                                      pushUndoSnapshot();
+                                      __appScope.patchSingleTerminalAnchorFromPoint(
+                                        inspectorSelectedNode.id,
+                                        soleTerminal.id,
+                                        curPoint,
+                                        curPoint,
+                                        { explicitAnchor: nextAnchor }
+                                      );
+                                    }}
+                                  />
+                                </td>
+                              </tr>
+                            );
+                          })()}
                       </>)}
                     {__appScope.isStaticGraphicNode(inspectorSelectedNode) && (<>
                         <tr>

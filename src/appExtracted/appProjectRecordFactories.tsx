@@ -1180,7 +1180,12 @@ export function createHandlePointerMove(__appScope: ProjectCanvasScope) {
         return;
       }
       const distance = Math.hypot(point.x - terminalPress.startPoint.x, point.y - terminalPress.startPoint.y);
-      const nextPress = { ...terminalPress, currentPoint: point, moved: terminalPress.moved || distance > 4 };
+      const nextPress = {
+        ...terminalPress,
+        currentPoint: point,
+        moved: terminalPress.moved || distance > 4,
+        snapToMidpointsOnly: event.shiftKey
+      };
       if (!nextPress.moved) {
         setTerminalPress(nextPress);
         return;
@@ -1194,7 +1199,9 @@ export function createHandlePointerMove(__appScope: ProjectCanvasScope) {
         nextPress.historyCaptured = true;
       }
       setTerminalPress(nextPress);
-      patchSingleTerminalAnchorFromPoint(terminalPress.nodeId, terminalPress.terminalId, point, terminalPress.startPoint);
+      patchSingleTerminalAnchorFromPoint(terminalPress.nodeId, terminalPress.terminalId, point, terminalPress.startPoint, {
+        snapToMidpointsOnly: event.shiftKey
+      });
       return;
     }
     if (manualPathDrag && svgRef.current) {
