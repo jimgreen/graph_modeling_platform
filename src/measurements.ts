@@ -204,6 +204,7 @@ const ASSOCIATED_RUNTIME_MEASUREMENT_FIELDS: Record<string, readonly DeviceParam
     { cnName: "有功值", enName: "p", valueType: "float", typicalValue: "0", readonly: true },
     { cnName: "无功值", enName: "q", valueType: "float", typicalValue: "0", readonly: true },
     { cnName: "电压值", enName: "u", valueType: "float", typicalValue: "0", readonly: true },
+    { cnName: "电流值", enName: "i", valueType: "float", typicalValue: "0", readonly: true },
     { cnName: "频率值", enName: "f", valueType: "float", typicalValue: "0", readonly: true }
   ],
   DCGenerator: [

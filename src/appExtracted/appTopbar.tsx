@@ -739,9 +739,39 @@ function AppTopbarContent({ scope }: { scope: Record<string, any> }) {
   const canUndo = !modelActionsDisabled && Array.isArray(undoStack) && undoStack.length > 0 && typeof undoLastOperation === "function";
   const canRedo = !modelActionsDisabled && Array.isArray(redoStack) && redoStack.length > 0 && typeof redoLastOperation === "function";
 
+  const leftPanelVisible = Boolean(scope.leftPanelVisible);
+  const leftPanelMode = scope.leftPanelMode;
+  const setSidePanelMode = scope.setSidePanelMode;
+  const toggleLeftSidebar = () => {
+    if (typeof setSidePanelMode !== "function") return;
+    if (leftPanelMode === "hidden") {
+      setSidePanelMode("left", "pinned");
+    } else if (leftPanelMode === "pinned") {
+      setSidePanelMode("left", "hidden");
+    } else {
+      setSidePanelMode("left", leftPanelVisible ? "hidden" : "pinned");
+    }
+  };
+
   return (
     <>
     <header className="topbar">
+      {visible("module.leftPanel") && (
+        <button
+          type="button"
+          id="topbar-left-panel-toggle"
+          className={`ui-sidebar-toggle${leftPanelVisible ? " is-active" : ""}`}
+          title={leftPanelVisible ? "隐藏左栏" : "展开左栏"}
+          aria-label={leftPanelVisible ? "隐藏左栏" : "展开左栏"}
+          aria-expanded={leftPanelVisible}
+          onClick={toggleLeftSidebar}
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <path d="M9 4v16" />
+          </svg>
+        </button>
+      )}
       {visible("topbar.brand") && <div id="topbar-brand" className="brand topbar-brand">
         <div className="brand-mark">GRP</div>
         <div>

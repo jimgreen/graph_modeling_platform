@@ -735,4 +735,96 @@ describe("normalizeSharedDeviceDefinitionOverrides：peer 裁剪", () => {
     expect(out[tpl.kind]!.parameterDefinitions).toEqual([{ enName: "probe_shared", cnName: "探针" }]);
     expect(out[tpl.kind]!.params).toEqual({ probe_biz: "1" });
   });
+
+  test("自定义模板按自身 componentClass / overrides 派生元数据定位，绝不误落入 ACLoad/DCLoad 跨类污染", () => {
+    const customTemplates = [
+      {
+        kind: "custom-ACDieselGen",
+        label: "交流柴油发电机-副本",
+        componentClass: "ACDieselGen",
+        categoryLibrary: "交流设备",
+        custom: true,
+        params: { fillColor: "transparent" }
+      },
+      {
+        kind: "custom-ACBranch",
+        label: "交流线路-副本",
+        componentClass: "ACBranch",
+        categoryLibrary: "交流设备",
+        custom: true,
+        params: { fillColor: "transparent" }
+      },
+      {
+        kind: "custom-DCWindGen",
+        label: "直流风机-副本",
+        componentClass: "DCWindGen",
+        categoryLibrary: "直流设备",
+        custom: true,
+        params: { fillColor: "transparent" }
+      }
+    ] as any;
+    const overrides = {
+      "shared:ACLoad": {
+        kind: "shared:ACLoad",
+        parameterDefinitions: [{ enName: "ac_load_only_probe", cnName: "交流负荷探针" }]
+      },
+      "shared:DCLoad": {
+        kind: "shared:DCLoad",
+        parameterDefinitions: [{ enName: "dc_load_only_probe", cnName: "直流负荷探针" }]
+      },
+      "shared:ACBranch": {
+        kind: "shared:ACBranch",
+        parameterDefinitions: [{ enName: "r", cnName: "电阻" }]
+      },
+      "custom-ACDieselGen": {
+        kind: "custom-ACDieselGen",
+        params: {
+          component_type: "ACGenerator",
+          derived_from_component_type: "ACGenerator",
+          derived_component_type: "ACDieselGen",
+          is_derived_component_library: "1"
+        }
+      },
+      "custom-DCWindGen": {
+        kind: "custom-DCWindGen",
+        params: {
+          component_type: "DCGenerator",
+          derived_from_component_type: "DCGenerator",
+          derived_component_type: "DCWindGen",
+          is_derived_component_library: "1"
+        }
+      }
+    } as any;
+
+    const effective = shared.buildEffectiveLibraryTemplates(customTemplates, overrides);
+    const customDiesel = effective.find((tpl) => tpl.kind === "custom-ACDieselGen")!;
+    const customBranch = effective.find((tpl) => tpl.kind === "custom-ACBranch")!;
+    const customDcWind = effective.find((tpl) => tpl.kind === "custom-DCWindGen")!;
+
+    expect((customDiesel.parameterDefinitions ?? []).map((p) => p.enName)).not.toContain("ac_load_only_probe");
+    expect((customBranch.parameterDefinitions ?? []).map((p) => p.enName)).toEqual(["r"]);
+    expect((customDcWind.parameterDefinitions ?? []).map((p) => p.enName)).not.toContain("dc_load_only_probe");
+  });
+
+  test("非派生基类归一化时剥离误混入的派生元数据，防止污染回基类 shared:<BaseClass>", () => {
+    const acSource = DEVICE_LIBRARY_BY_KIND.get("ac-source")!;
+    const overrides = {
+      "shared:ACGenerator": {
+        kind: "shared:ACGenerator",
+        params: {
+          component_type: "ACGenerator",
+          derived_from_component_type: "ACGenerator",
+          derived_component_type: "ACDieselGen",
+          derived_component_library_label: "交流柴油发电机",
+          is_derived_component_library: "1",
+          pbase: "0"
+        }
+      }
+    } as any;
+    const normalized = shared.normalizeSharedDeviceDefinitionOverrides(overrides, [acSource]);
+    expect(normalized["shared:ACGenerator"]?.params?.component_type).toBe("ACGenerator");
+    expect(normalized["shared:ACGenerator"]?.params?.pbase).toBe("0");
+    expect(normalized["shared:ACGenerator"]?.params?.derived_component_type).toBeUndefined();
+    expect(normalized["shared:ACGenerator"]?.params?.is_derived_component_library).toBeUndefined();
+  });
 });

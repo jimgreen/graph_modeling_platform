@@ -2738,6 +2738,8 @@ export function renderAppView(__appScope: Record<string, any>) {
           scope={__appScope}
           inputs={[
             activeModelPathName,
+            leftPanelMode,
+            leftPanelVisible,
             // 保存动作闭包依赖当前模型身份；即使模型显示路径未变，也必须重建顶栏。
             activeProjectKey,
             __appScope.hasActiveModel,

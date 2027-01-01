@@ -1809,6 +1809,52 @@ export function createRenderSidePanelModeControls(__appScope: CanvasInteractionS
     const label = side === "left" ? "左侧栏" : "右侧栏";
     // 引导期间该侧边栏被锁定为展开：三个模式按钮一并禁用，避免点了没反应。
     const tourLocked = typeof tourBlockedSidePanelMode === "function" && Boolean(tourBlockedSidePanelMode(side));
+    // 左侧栏采用全平台统一模式条：[悬浮(auto) | 内嵌(pinned)] + [<](hidden)
+    if (side === "left") {
+      return (
+        <div
+          className="side-panel-mode-controls ui-sidebar-bar"
+          role="group"
+          aria-label="左侧栏显示模式"
+          data-tour-locked={tourLocked ? "true" : undefined}
+        >
+          <div className="ui-sidebar-mode-seg">
+            <Button
+              htmlType="button"
+              className={`ui-sidebar-mode-btn${mode === "auto" ? " active is-active" : ""}`}
+              title={tourLocked ? "新手引导进行中，左侧栏暂时保持展开" : "悬浮模式（自动显示/隐藏）"}
+              aria-label="悬浮模式"
+              disabled={tourLocked}
+              onClick={() => setSidePanelMode("left", "auto")}
+            >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="10" height="16" rx="2" /><path d="M17 7h4M17 12h4M17 17h4" /></svg>
+              <span>悬浮</span>
+            </Button>
+            <Button
+              htmlType="button"
+              className={`ui-sidebar-mode-btn${mode === "pinned" ? " active is-active" : ""}`}
+              title={tourLocked ? "新手引导进行中，左侧栏暂时保持展开" : "内嵌模式（常驻固定）"}
+              aria-label="内嵌模式"
+              disabled={tourLocked}
+              onClick={() => setSidePanelMode("left", "pinned")}
+            >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></svg>
+              <span>内嵌</span>
+            </Button>
+          </div>
+          <Button
+            htmlType="button"
+            className="ui-sidebar-hide-btn"
+            title={tourLocked ? "新手引导进行中，左侧栏暂时保持展开" : "隐藏左栏"}
+            aria-label="隐藏左栏"
+            disabled={tourLocked}
+            onClick={() => setSidePanelMode("left", "hidden")}
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+          </Button>
+        </div>
+      );
+    }
     const options: Array<{ mode: SidePanelMode; title: string; icon: typeof Pin }> = [
       { mode: "pinned", title: `${label}永久显示`, icon: Pin },
       { mode: "auto", title: `${label}自动显示/隐藏`, icon: MousePointer2 },

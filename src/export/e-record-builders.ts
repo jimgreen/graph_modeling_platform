@@ -763,6 +763,15 @@ export const DERIVED_COMPONENT_COMMON_PARAM_NAMES = new Set([
   "q_set",
   "v_set",
   "i_set",
+  "pbase",
+  "pv0",
+  "pv1",
+  "pv2",
+  "qbase",
+  "qv0",
+  "qv1",
+  "qv2",
+  "i",
   "alpha",
   "vbase",
   "ratedPower",
@@ -2184,7 +2193,7 @@ function defaultEColumnValue(column: string, rowIndex: number) {
 }
 
 export function defaultContainerAssociatedColumnValue(section: string, column: string, rowIndex = 0) {
-  if (section === "ACLoad" || section === "DCLoad") {
+  if (section === "ACLoad" || section === "DCLoad" || section === "ACGenerator" || section === "DCGenerator") {
     if (column === "pv0" || column === "qv0") return "1.0";
     if (column === "pv1" || column === "pv2" || column === "qv1" || column === "qv2") return "0.0";
   }
@@ -2214,6 +2223,10 @@ function formatEColumnValue(section: string, column: string, value: string | und
       ? "P"
       : (section === "HydroSource" || section === "HydroLoad") && column === "control_type"
         ? "FLOW"
+      : (section === "ACLoad" || section === "DCLoad" || section === "ACGenerator" || section === "DCGenerator") && (column === "pv0" || column === "qv0")
+        ? "1.0"
+      : (section === "ACLoad" || section === "DCLoad" || section === "ACGenerator" || section === "DCGenerator") && (column === "pv1" || column === "pv2" || column === "qv1" || column === "qv2")
+        ? "0.0"
       : defaultEColumnValue(column, rowIndex);
   const text = String(value ?? "").trim();
   if (!text) {

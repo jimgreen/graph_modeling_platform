@@ -78,6 +78,12 @@ export function resolveTemplateComponentLibrary(template: DeviceTemplate) {
   if (inferred) {
     return inferred;
   }
+  if (template.custom) {
+    const explicitClassName = normalizeComponentLibraryName(template.componentClass ?? "");
+    if (explicitClassName) {
+      return explicitClassName;
+    }
+  }
   const categoryLibrary = template.categoryLibrary ?? (template as DeviceTemplate & { attributeLibrary?: string }).attributeLibrary ?? "交流设备";
   return fallbackComponentLibraryForCategoryLibrary(categoryLibrary);
 }
@@ -215,6 +221,50 @@ export function visualOnlyOverride(
   return next;
 }
 
+const DERIVED_ONLY_METADATA_PARAM_NAMES = new Set([
+  "derived_from_component_type",
+  "derived_component_type",
+  "derived_component_library_label",
+  "is_derived_component_library"
+]);
+
+/**
+ * 为自定义模板预注入保存在 overrides 中的归属/派生元参数，
+ * 避免解析 sharedKey 时因自定义模板原始 params 仅含视觉参数而误落入分类兜底（如 ACLoad/DCLoad）。
+ */
+function templateWithOverrideMetadata(
+  template: DeviceTemplate,
+  overrides: Record<string, DeviceTemplateDefinitionOverride>
+): DeviceTemplate {
+  if (!template.custom) return template;
+  const baseKind = baseDeviceKind(template.kind);
+  const metaSources = [
+    overrides[`shared:${baseKind}`]?.params,
+    overrides[`shared:${template.kind}`]?.params,
+    overrides[baseKind]?.params,
+    overrides[template.kind]?.params
+  ];
+  let mergedMeta: Record<string, string> | null = null;
+  for (const source of metaSources) {
+    if (!source) continue;
+    for (const key of SHARED_DEFINITION_METADATA_PARAM_NAMES) {
+      const value = source[key];
+      if (value !== undefined && String(value).trim() !== "" && template.params?.[key] === undefined) {
+        if (!mergedMeta) mergedMeta = {};
+        mergedMeta[key] = value;
+      }
+    }
+  }
+  if (!mergedMeta) return template;
+  return {
+    ...template,
+    params: {
+      ...mergedMeta,
+      ...(template.params ?? {})
+    }
+  };
+}
+
 export function normalizeSharedDeviceDefinitionOverrides(
   overrides: Record<string, DeviceTemplateDefinitionOverride>,
   templates: readonly DeviceTemplate[]
@@ -247,8 +297,9 @@ export function normalizeSharedDeviceDefinitionOverrides(
     }
     return [key, sanitized];
   })) as Record<string, DeviceTemplateDefinitionOverride>;
+  const resolvedTemplates = templates.map((template) => templateWithOverrideMetadata(template, next));
   const templatesBySharedIdentity = new Map<string, DeviceTemplate[]>();
-  for (const template of templates) {
+  for (const template of resolvedTemplates) {
     const identity = deviceDefinitionSharedIdentityForTemplate(template);
     templatesBySharedIdentity.set(identity, [...(templatesBySharedIdentity.get(identity) ?? []), template]);
   }
@@ -305,14 +356,21 @@ export function normalizeSharedDeviceDefinitionOverrides(
       }
       continue;
     }
+    const groupHasDerivedPeer = peers.some((peer) => Boolean(modelTemplateDerivedComponentLibraryInfo(peer)));
+    const nextSharedParams = {
+      ...migratedBusinessParams,
+      ...sharedDefinitionParams(parameterSource),
+      ...sharedDefinitionParams(measurementSource),
+      ...sharedDefinitionParams(currentShared)
+    };
+    if (!groupHasDerivedPeer) {
+      for (const metaKey of DERIVED_ONLY_METADATA_PARAM_NAMES) {
+        delete nextSharedParams[metaKey];
+      }
+    }
     next[sharedKey] = {
       kind: sharedKey,
-      params: {
-        ...migratedBusinessParams,
-        ...sharedDefinitionParams(parameterSource),
-        ...sharedDefinitionParams(measurementSource),
-        ...sharedDefinitionParams(currentShared)
-      },
+      params: nextSharedParams,
       ...(Array.isArray(parameterSource?.parameterDefinitions)
         ? { parameterDefinitions: parameterSource.parameterDefinitions.map((definition) => ({ ...definition })) }
         : {}),
@@ -416,13 +474,14 @@ export function deviceDefinitionOverrideForTemplate(
   templates: readonly DeviceTemplate[] = DEVICE_LIBRARY,
   peerKindsBySharedKey?: Map<string, readonly string[]>
 ) {
-  const sharedKey = deviceDefinitionSharedKeyForTemplate(template);
-  const { parameterSource, measurementSource } = sharedDefinitionSourceForTemplate(template, overrides, templates, peerKindsBySharedKey);
+  const effectiveTemplate = templateWithOverrideMetadata(template, overrides);
+  const sharedKey = deviceDefinitionSharedKeyForTemplate(effectiveTemplate);
+  const { parameterSource, measurementSource } = sharedDefinitionSourceForTemplate(effectiveTemplate, overrides, templates, peerKindsBySharedKey);
   const sharedOverride = parameterSource ?? measurementSource ?? overrides[sharedKey];
   const exactOverride = overrides[template.kind];
-  const derivedInfo = modelTemplateDerivedComponentLibraryInfo(template);
+  const derivedInfo = modelTemplateDerivedComponentLibraryInfo(effectiveTemplate);
   const terminalDefinitionClass = normalizeComponentLibraryName(
-    derivedInfo?.baseComponentLibrary || componentClassForConcreteTemplate(template)
+    derivedInfo?.baseComponentLibrary || componentClassForConcreteTemplate(effectiveTemplate)
   );
   const classOverride = terminalDefinitionClass
     ? overrides[`class:${terminalDefinitionClass}`]
@@ -503,10 +562,18 @@ export function buildEffectiveLibraryTemplates(
   deviceDefinitionOverrides: Record<string, DeviceTemplateDefinitionOverride>
 ): DeviceTemplate[] {
   const baseLibraryTemplates = buildBaseLibraryTemplates(customDeviceTemplates);
+  const metadataTemplates = baseLibraryTemplates.map((template) => (
+    templateWithOverrideMetadata(template, deviceDefinitionOverrides)
+  ));
   // peer 分组建一次表给全部模板复用（不缓存到模块级：库态随 /device-library 写入变化，多端并发会读到陈旧库态）
-  const peerKindsBySharedKey = groupPeerKindsBySharedKey(baseLibraryTemplates);
-  return baseLibraryTemplates.map((template) => applyDeviceTemplateDefinitionOverride(
+  const peerKindsBySharedKey = groupPeerKindsBySharedKey(metadataTemplates);
+  return baseLibraryTemplates.map((template, index) => applyDeviceTemplateDefinitionOverride(
     template,
-    deviceDefinitionOverrideForTemplate(template, deviceDefinitionOverrides, baseLibraryTemplates, peerKindsBySharedKey)
+    deviceDefinitionOverrideForTemplate(
+      metadataTemplates[index],
+      deviceDefinitionOverrides,
+      metadataTemplates,
+      peerKindsBySharedKey
+    )
   ));
 }
