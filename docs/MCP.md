@@ -1,6 +1,6 @@
 # MCP 服务使用与接入文档
 
-本平台内置标准 **Model Context Protocol (MCP)** 服务（协议 `2025-06-18`），完整支持 `initialize`、`tools/list`、`tools/call` 以及只读 `resources/list`、`resources/read`，将平台的后端数据/导出/配置能力与前端实时画布控机能力统一开放给外部 AI 客户端调用。
+本平台内置标准 **Model Context Protocol (MCP)** 服务（基于 `@modelcontextprotocol/sdk 1.32.3`，支持协议 `2025-11-25` 及向后兼容 `2025-06-18` / `2025-03-26` / `2024-11-05`），完整支持 `initialize`、`tools/list`、`tools/call` 以及只读 `resources/list`、`resources/read`，将平台的后端数据/导出/配置能力与前端实时画布控机能力统一开放给外部 AI 客户端调用。
 
 ---
 
