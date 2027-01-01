@@ -1,7 +1,7 @@
 // dot 厂站图解析器：把 powsybi sld 输出的 graphviz dot 文本解析为中间图结构。
 // 后续 classify/collapse/map 阶段（同一文件追加）基于本结构继续加工。
 
-import { DEFAULT_MODEL_LAYER_ID, DEFAULT_MODEL_LAYER_NAME, makeId } from "./model";
+import { DEFAULT_MODEL_LAYER_ID, DEFAULT_MODEL_LAYER_NAME, getNodeScaleX, getNodeScaleY, makeId } from "./model";
 import type { DeviceKind, Edge, ModelNode, Point, ProjectFile, Terminal } from "./model";
 import { createDefaultNode } from "./model-node-ops";
 import { getTerminalPoint, projectPointToBusCenterline } from "./model-routing";
@@ -500,16 +500,18 @@ export function deviceRotation(
 // 避让净距：Z 形 lane 由阻挡盒边界再外扩此值（语义同引擎 ROUTE_BLOCKER_PADDING 的最小净距）
 const IMPORT_ROUTE_PADDING = 2;
 
-// 阻挡盒（position 为中心；90/270 旋转交换宽高，语义同引擎 bodyVisualBoxForNode）
-function importRouteBlockerBox(node: Pick<ModelNode, "position" | "size" | "rotation">): {
+// 阻挡盒（position 为中心；90/270 旋转交换宽高并计入缩放倍率，语义同引擎 bodyVisualBoxForNode）
+function importRouteBlockerBox(node: Pick<ModelNode, "position" | "size" | "rotation" | "scale" | "scaleX" | "scaleY">): {
   minX: number;
   minY: number;
   maxX: number;
   maxY: number;
 } {
+  const scaledW = Math.abs(node.size.width * (getNodeScaleX(node as ModelNode) || 1));
+  const scaledH = Math.abs(node.size.height * (getNodeScaleY(node as ModelNode) || 1));
   const swap = Math.abs(Math.sin((node.rotation * Math.PI) / 180)) > 0.5;
-  const hw = (swap ? node.size.height : node.size.width) / 2;
-  const hh = (swap ? node.size.width : node.size.height) / 2;
+  const hw = (swap ? scaledH : scaledW) / 2;
+  const hh = (swap ? scaledW : scaledH) / 2;
   return {
     minX: node.position.x - hw,
     minY: node.position.y - hh,
@@ -841,13 +843,12 @@ export function mapDotGraphToModel(graph: DotGraph): DotImportResult {
       : undefined;
     let best: Terminal | undefined = facing;
     if (!best) {
-      // 兜底：最近未占用端子（无朝向命中，spec §4）
+      // 兜底：最近未占用端子（无朝向命中，spec §4；复用 getTerminalPoint 兼顾缩放与旋转）
       let bestDist = Infinity;
       for (const t of node.terminals) {
         if (used.has(t.id)) continue;
-        const wx = node.position.x + t.anchor.x * node.size.width;
-        const wy = node.position.y + t.anchor.y * node.size.height;
-        const dist = (wx - refPos.x) ** 2 + (wy - refPos.y) ** 2;
+        const pt = getTerminalPoint(node, t.id);
+        const dist = (pt.x - refPos.x) ** 2 + (pt.y - refPos.y) ** 2;
         if (dist < bestDist) {
           bestDist = dist;
           best = t;
@@ -860,9 +861,8 @@ export function mapDotGraphToModel(graph: DotGraph): DotImportResult {
       let nearest: Terminal | undefined;
       let nearestDist = Infinity;
       for (const t of node.terminals) {
-        const wx = node.position.x + t.anchor.x * node.size.width;
-        const wy = node.position.y + t.anchor.y * node.size.height;
-        const dist = (wx - refPos.x) ** 2 + (wy - refPos.y) ** 2;
+        const pt = getTerminalPoint(node, t.id);
+        const dist = (pt.x - refPos.x) ** 2 + (pt.y - refPos.y) ** 2;
         if (dist < nearestDist) {
           nearestDist = dist;
           nearest = t;

@@ -6822,6 +6822,32 @@ function designCommitSafeRoute(
   return best ? { edge: best.edge, route: best.route } : null;
 }
 
+/** 将母线侧的 sourcePoint / targetPoint 与已提交路由的首末点同步，防止母线缩短后残留母线外旧端点。 */
+function syncBusEdgeEndpointsToRoute(nodes: ModelNode[], edge: Edge): Edge {
+  const points = edge.routePoints;
+  if (!points || points.length < 2) {
+    return edge;
+  }
+  const nodeById = new Map(nodes.map((node) => [node.id, node]));
+  const source = nodeById.get(edge.sourceId);
+  const target = nodeById.get(edge.targetId);
+  const nextStart = points[0];
+  const nextEnd = points[points.length - 1];
+  const nextSourcePoint = source && isBusNode(source) && nextStart ? { ...nextStart } : edge.sourcePoint;
+  const nextTargetPoint = target && isBusNode(target) && nextEnd ? { ...nextEnd } : edge.targetPoint;
+  if (
+    (!nextSourcePoint || (edge.sourcePoint && samePoint(edge.sourcePoint, nextSourcePoint))) &&
+    (!nextTargetPoint || (edge.targetPoint && samePoint(edge.targetPoint, nextTargetPoint)))
+  ) {
+    return edge;
+  }
+  return {
+    ...edge,
+    ...(nextSourcePoint ? { sourcePoint: nextSourcePoint } : {}),
+    ...(nextTargetPoint ? { targetPoint: nextTargetPoint } : {})
+  };
+}
+
 export function prepareConnectionEdgeForCommit(
   nodes: ModelNode[],
   edges: Edge[],
@@ -6839,7 +6865,7 @@ export function prepareConnectionEdgeForCommit(
   if (options.preserveManualRouteDisplay && edge.manualPoints?.length) {
     const route = routeEdgesForStoredRendering(nodes, [edge], bounds, { preserveManualRouteDisplay: true })[0];
     if (route) {
-      const manualEdge = edgeWithCommitManualPoints(edge, route);
+      const manualEdge = syncBusEdgeEndpointsToRoute(nodes, edgeWithCommitManualPoints(edge, route));
       const validation = validateConnectionEdgeRoute(nodes, [manualEdge], edgeId, bounds, previousRoutes);
       if (validation.ok) {
         return { ...validation, edge: manualEdge };
@@ -6850,7 +6876,7 @@ export function prepareConnectionEdgeForCommit(
   const edgeForDesign = edgeWithoutManualPoints(edge);
   const safeDesign = designCommitSafeRoute(nodes, [edgeForDesign], edgeId, bounds);
   if (safeDesign) {
-    const safeEdge = edgeWithCommitManualPoints(safeDesign.edge, safeDesign.route);
+    const safeEdge = syncBusEdgeEndpointsToRoute(nodes, edgeWithCommitManualPoints(safeDesign.edge, safeDesign.route));
     const safeValidation = validateConnectionEdgeRoute(nodes, [safeEdge], edgeId, bounds, previousRoutes);
     if (safeValidation.ok) {
       return { ...safeValidation, edge: safeEdge };
@@ -6863,7 +6889,7 @@ export function prepareConnectionEdgeForCommit(
     return { ...validation };
   }
 
-  const preparedEdge = edgeWithCommitManualPoints(edgeForDesign, designedRoute);
+  const preparedEdge = syncBusEdgeEndpointsToRoute(nodes, edgeWithCommitManualPoints(edgeForDesign, designedRoute));
   const validation = validateConnectionEdgeRoute(nodes, [preparedEdge], edgeId, bounds, previousRoutes);
   if (validation.ok) {
     return { ...validation, edge: preparedEdge };

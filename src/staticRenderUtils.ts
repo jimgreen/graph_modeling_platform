@@ -221,9 +221,31 @@ const DEVICE_GLYPH_DESIGN_LONGEST_SIDE = 100;
 
 // ─── Bus Glyph Rect ──────────────────────────────────────────────────────────
 
-function renderBusGlyphRect(width: number, height: number, color: string) {
+/**
+ * 计算在非等比 SVG `scale(scaleX, scaleY)` 下仍保持视觉等半径圆角的 `{ rx, ry }` 属性。
+ * 等比缩放（`|scaleX| === |scaleY|`）时仅返回 `{ rx: radius }`，与历史 SVG 输出保持逐字节兼容。
+ */
+function unskewedCornerRadiusAttrs(
+  radius: number,
+  width: number,
+  height: number,
+  scaleX = 1,
+  scaleY = 1
+): { rx: number; ry?: number } {
+  const safeScaleX = Math.abs(scaleX) || 1;
+  const safeScaleY = Math.abs(scaleY) || 1;
+  const clamped = Math.max(0, Math.min(radius, width / 2, height / 2));
+  if (clamped <= 0 || Math.abs(safeScaleX - safeScaleY) < 1e-6) {
+    return { rx: radius };
+  }
+  const rx = Math.round(Math.min(width / 2, (clamped * safeScaleY) / safeScaleX) * 10000) / 10000;
+  return { rx, ry: clamped };
+}
+
+function renderBusGlyphRect(width: number, height: number, color: string, scaleX = 1, scaleY = 1) {
   const thickness = Math.max(8, height / 3);
-  return createElement("rect", { className: "bus-glyph", x: -width / 2, y: -thickness / 2, width, height: thickness, rx: thickness / 2, fill: color, stroke: color, strokeWidth: "0" });
+  const cornerAttrs = unskewedCornerRadiusAttrs(thickness / 2, width, thickness, scaleX, scaleY);
+  return createElement("rect", { className: "bus-glyph", x: -width / 2, y: -thickness / 2, width, height: thickness, ...cornerAttrs, fill: color, stroke: color, strokeWidth: "0" });
 }
 
 function deviceStateVisualToken(visual?: DeviceStateVisual | null) {
@@ -290,6 +312,7 @@ export {
   staticHandleDot,
   staticFrameHandles,
   DEVICE_GLYPH_DESIGN_LONGEST_SIDE,
+  unskewedCornerRadiusAttrs,
   renderBusGlyphRect,
   deviceStateVisualToken,
   stateVisualText,

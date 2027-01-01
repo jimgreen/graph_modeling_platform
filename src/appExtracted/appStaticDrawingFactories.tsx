@@ -14,8 +14,8 @@ import {
   refitContainersAfterTransform,
   withNodeUpdates,
 } from "../acContainer";
-import { cloneEdgeEditablePoints } from "../model";
-import { voltageBaseParamTerminalIndexForNode } from "../model-routing";
+import { cloneEdgeEditablePoints, isLineSegmentBusNode } from "../model";
+import { reanchorRoutableLinesForResizedBus, voltageBaseParamTerminalIndexForNode } from "../model-routing";
 import type {
   CanvasBounds,
   Edge,
@@ -1593,15 +1593,24 @@ export function createFinishTransformDrag(__appScope: CanvasInteractionScope) {
               clampedPosition.x === currentNode.position.x && clampedPosition.y === currentNode.position.y
                 ? []
                 : [{ ...currentNode, position: clampedPosition }];
-            const nextNodes = nodeUpdates.length > 0 ? overlayGraphStoreNodes(current, nodeUpdates) : current.nodes;
+            const nextNodesBase = nodeUpdates.length > 0 ? overlayGraphStoreNodes(current, nodeUpdates) : current.nodes;
+            const reanchoredLineUpdates = isLineSegmentBusNode(currentNode)
+              ? reanchorRoutableLinesForResizedBus(nextNodesBase, currentNode.id)
+              : [];
+            const nextNodes = reanchoredLineUpdates.length > 0
+              ? overlayGraphStoreNodes(current, mergeNodeUpdateLists(nodeUpdates, reanchoredLineUpdates))
+              : nextNodesBase;
             const routableLineNodeUpdates = rebuildRoutableLineNodeUpdatesForChangedNodes(
-              current.nodes,
+              nextNodes,
               nextNodes,
               transformedNodeIds,
               transformBounds
             );
-            const finalNodeUpdates = mergeNodeUpdateLists(nodeUpdates, routableLineNodeUpdates);
-            const finalNextNodes = routableLineNodeUpdates.length > 0
+            const finalNodeUpdates = mergeNodeUpdateLists(
+              mergeNodeUpdateLists(nodeUpdates, reanchoredLineUpdates),
+              routableLineNodeUpdates
+            );
+            const finalNextNodes = (reanchoredLineUpdates.length > 0 || routableLineNodeUpdates.length > 0)
               ? overlayGraphStoreNodes(current, finalNodeUpdates)
               : nextNodes;
             // 容器跟随:成员缩放 → 容器矩形同批重算(见 refitContainersAfterTransform)
@@ -2188,14 +2197,24 @@ export function createUpdateSelectedNode(__appScope: CanvasInteractionScope) {
       return;
     }
     if (geometryPatch) {
+      const reanchoredLineUpdates =
+        sizePatch && patch.rotation === undefined && isLineSegmentBusNode(nextSelectedNode)
+          ? reanchorRoutableLinesForResizedBus(nextNodes, selectedNodeId)
+          : [];
+      const nodesForRoutableLines = reanchoredLineUpdates.length > 0
+        ? overlayGraphStoreNodes(graphStore, mergeNodeUpdateLists(nextSelectedNode ? [nextSelectedNode] : [], reanchoredLineUpdates))
+        : nextNodes;
       const routableLineNodeUpdates = rebuildRoutableLineNodeUpdatesForChangedNodes(
-        nodes,
-        nextNodes,
+        reanchoredLineUpdates.length > 0 ? nodesForRoutableLines : nodes,
+        nodesForRoutableLines,
         [selectedNodeId],
         selectedNodeCanvasBounds
       );
-      const nodeUpdates = mergeNodeUpdateLists(nextSelectedNode ? [nextSelectedNode] : [], routableLineNodeUpdates);
-      const finalNextNodes = routableLineNodeUpdates.length > 0
+      const nodeUpdates = mergeNodeUpdateLists(
+        mergeNodeUpdateLists(nextSelectedNode ? [nextSelectedNode] : [], reanchoredLineUpdates),
+        routableLineNodeUpdates
+      );
+      const finalNextNodes = (reanchoredLineUpdates.length > 0 || routableLineNodeUpdates.length > 0)
         ? overlayGraphStoreNodes(graphStore, nodeUpdates)
         : nextNodes;
       // 容器收尾(与变换句柄 / 拖角 resize 同一出口):本次几何变更后重算容器矩形并**挤出**非成员。

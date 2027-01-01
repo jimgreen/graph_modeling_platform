@@ -9,7 +9,7 @@ import { modelTrace } from "../modelTrace";
 import { resolveEffectiveTemplateParameterDefinitions, withNodesParentModelId } from "../model";
 import { buildEffectiveLibraryTemplates } from "../export/device-definition-shared";
 import { isContainerNode, sortNodesForRenderOrder } from "../acContainer";
-import { computeMeasurementColumnPositions } from "./appGraphMeasurementFactories";
+import { computeMeasurementColumnPositions, computeMeasurementVisibleContentBox } from "./appGraphMeasurementFactories";
 import { isCommandPaletteShortcut, isShortcutHelpShortcut } from "../keyboardShortcuts";
 import { toggleCommandPalette } from "../commandPaletteStore";
 import { createRafLatestScheduler } from "../lib/rafCoalescer";
@@ -245,6 +245,7 @@ export function createRenderMeasurementGroup(__appScope: ToolbarHookScope) {
       return null;
     }
     const position = measurementGroupCanvasPosition(node, group);
+    const contentBox = computeMeasurementVisibleContentBox(metrics);
     const isSelectedMeasurement = selectedMeasurementGroup?.id === group.id;
     const isFocusedMeasurement = isSelectedMeasurement && lastCanvasClickTarget === "measurement";
     return (
@@ -269,10 +270,10 @@ export function createRenderMeasurementGroup(__appScope: ToolbarHookScope) {
         <title>{`${node.name} 动态量测；拖拽可调整位置`}</title>
         <rect
           className="measurement-group-bg"
-          x={formatSvgNumber(-metrics.width / 2)}
-          y={formatSvgNumber(-metrics.height / 2)}
-          width={formatSvgNumber(metrics.width)}
-          height={formatSvgNumber(metrics.height)}
+          x={formatSvgNumber(contentBox.x)}
+          y={formatSvgNumber(contentBox.y)}
+          width={formatSvgNumber(contentBox.width)}
+          height={formatSvgNumber(contentBox.height)}
           rx="4"
           fill={measurementGroupBackgroundColor(group)}
           stroke={measurementGroupBorderColor(group)}
@@ -282,10 +283,10 @@ export function createRenderMeasurementGroup(__appScope: ToolbarHookScope) {
         {isFocusedMeasurement && (
           <rect
             className="measurement-group-selection-outline"
-            x={formatSvgNumber(-metrics.width / 2 - 4)}
-            y={formatSvgNumber(-metrics.height / 2 - 4)}
-            width={formatSvgNumber(metrics.width + 8)}
-            height={formatSvgNumber(metrics.height + 8)}
+            x={formatSvgNumber(contentBox.x - 4)}
+            y={formatSvgNumber(contentBox.y - 4)}
+            width={formatSvgNumber(contentBox.width + 8)}
+            height={formatSvgNumber(contentBox.height + 8)}
             rx="5"
           />
         )}
@@ -335,13 +336,13 @@ export function createRenderMeasurementGroup(__appScope: ToolbarHookScope) {
               data-export-device-name={node.name}
               data-export-device-kind={node.kind}
             >
-              {row.labelText && (
+              {(row.labelText ?? "").trim() && (
                 <tspan
                   className="measurement-label ml"
                   x={formatSvgNumber(labelEndX)}
                   textAnchor="end"
                 >
-                  {row.labelText}
+                  {(row.labelText ?? "").trimStart()}
                 </tspan>
               )}
               <tspan
@@ -708,7 +709,7 @@ export function createRenderReadonlyBackgroundPage(__appScope: ToolbarHookScope)
                     y={-node.size.height / 2}
                     width={node.size.width}
                     height={node.size.height}
-                    rx="8"
+                    rx={nodeIsBus ? 0 : 8}
                     className={`node-hitbox ${nodeIsBus ? "bus-hitbox" : ""} ${isStaticNode(node) ? "static-hitbox" : ""}`}
                   />
                   <MemoDeviceGlyph node={node} mode="geometry" colorDisplayMode={colorDisplayMode} colorPalette={colorPalette} themeMode={themeMode} stateVisual={resolveNodeStateVisual(node)} />

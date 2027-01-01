@@ -431,4 +431,37 @@ describe("DeviceGlyph line-segment buses", () => {
     expect(markup).toContain('<rect class="bus-glyph" x="-120" y="-10" width="240" height="20"');
     expect(markup).not.toContain('<g transform="scale(');
   });
+
+  it.each([
+    "ac-bus",
+    "dc-bus",
+    "hydrogen-bus",
+    "heat-bus"
+  ] as const)("%s 单轴拉伸 scaleX=15 时水平圆角 rx 按比例反补偿，端头保持正圆不变尖", (kind) => {
+    const stretched = {
+      ...createDefaultNode(kind, { x: 0, y: 0 }),
+      size: { width: 150, height: 36 },
+      scale: 15,
+      scaleX: 15,
+      scaleY: 1
+    };
+
+    const markup = renderToStaticMarkup(<svg><DeviceGlyph node={stretched} /></svg>);
+    // height=36 => thickness=12, ry=6, scaleX=15 => rx = 6 / 15 = 0.4（屏幕显示 0.4*15 = 6px 正圆端头）
+    expect(markup).toContain('rx="0.4" ry="6"');
+  });
+
+  it("静态矩形单轴拉伸时圆角 rx 同样反补偿，不出现扁尖圆角", () => {
+    const rectNode = {
+      ...createDefaultNode("static-rect", { x: 0, y: 0 }),
+      size: { width: 120, height: 60 },
+      scale: 5,
+      scaleX: 5,
+      scaleY: 1,
+      params: { cornerRadius: "10" }
+    };
+
+    const markup = renderToStaticMarkup(<svg><DeviceGlyph node={rectNode} /></svg>);
+    expect(markup).toContain('rx="2" ry="10"');
+  });
 });

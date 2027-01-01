@@ -1054,7 +1054,7 @@ export const CanvasGraphContentLayer = memo(function CanvasGraphContentLayerInne
                 y={-node.size.height / 2}
                 width={node.size.width}
                 height={node.size.height}
-                rx="8"
+                rx={nodeIsBus ? 0 : 8}
                 className={`node-hitbox ${nodeIsBus ? "bus-hitbox" : ""} ${nodeIsStatic ? "static-hitbox" : ""}`}
               />
               <MemoDeviceGlyph

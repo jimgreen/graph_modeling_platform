@@ -1315,7 +1315,9 @@ function matchedTerminal(node: ModelNode, point: Point, warnings: string[], edge
   if (!best) {
     return null;
   }
-  const tolerance = Math.max(24, Math.min(node.size.width, node.size.height) / 2);
+  const scaledWidth = Math.abs(node.size.width * getSafeNodeScaleX(node));
+  const scaledHeight = Math.abs(node.size.height * getSafeNodeScaleY(node));
+  const tolerance = Math.max(24, Math.min(scaledWidth, scaledHeight) / 2);
   const tied = ranked[1] && Math.abs(ranked[1].distance - best.distance) <= 0.5;
   if (best.distance > tolerance || tied) {
     warnings.push(`连接线“${edgeId}”的${endpointLabel}端子无法唯一精确匹配，已使用最近端子“${best.terminal.id}”。`);

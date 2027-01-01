@@ -455,6 +455,89 @@ export function computeMeasurementColumnPositions(
   return { labelEndX, valueEndX, unitStartX };
 }
 
+// 实际等宽字体（Consolas / ui-monospace）半角字符宽约为字号的 0.6 倍，
+// 用于紧致估算可见文本右边界与标签左边界，避免大字号下单位被选框裁切。
+const MEASUREMENT_RENDER_CHAR_WIDTH_RATIO = 0.6;
+const MEASUREMENT_VALUE_START_X = 4;
+
+/**
+ * 基于量测组内实际非空可见文本（去空标签、去前导补齐空格的数值、非空单位）计算紧致局部包围盒。
+ * 保持文本自身锚点不变，仅收缩透明背景热区与选中虚线框，避免隐藏标签时左侧大块透明区域拦截下方设备点击。
+ */
+export function computeMeasurementVisibleContentBox(
+  metrics: {
+    rows: Array<{ labelText: string; valueText: string; unitText: string; fontSize: number }>;
+    width: number;
+    height: number;
+    columns: number;
+    columnWidth: number;
+    columnMetrics: Array<{ labelWidth: number; valueWidth: number; unitWidth: number }>;
+    interColumnGap: number;
+  },
+  padX = 6,
+  padY = 2
+): { x: number; y: number; width: number; height: number } {
+  let minX = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+
+  for (let index = 0; index < metrics.rows.length; index++) {
+    const row = metrics.rows[index];
+    const col = metrics.columns <= 1 ? 0 : index % metrics.columns;
+    const { labelEndX } = computeMeasurementColumnPositions(metrics, col);
+    const charWidth = row.fontSize * MEASUREMENT_CHAR_WIDTH_RATIO;
+    const renderCharWidth = row.fontSize * MEASUREMENT_RENDER_CHAR_WIDTH_RATIO;
+
+    const trimmedLabel = (row.labelText ?? "").trim();
+    if (trimmedLabel) {
+      const labelVisualWidth = measurementVisualWidth(trimmedLabel);
+      minX = Math.min(minX, labelEndX - labelVisualWidth * renderCharWidth);
+      maxX = Math.max(maxX, labelEndX);
+    }
+
+    const rawValueText = row.valueText ?? "";
+    const trimmedValue = rawValueText.trim();
+    const trimmedUnit = (row.unitText ?? "").trim();
+
+    if (trimmedValue) {
+      const leadingSpaceCount = rawValueText.length - rawValueText.trimStart().length;
+      // 前导空格按较保守的 0.5 倍字号估算，避免左框线贴切首字符
+      const valueVisibleStartX = MEASUREMENT_VALUE_START_X + leadingSpaceCount * charWidth;
+      minX = Math.min(minX, valueVisibleStartX);
+
+      if (trimmedUnit) {
+        // 有单位时 unit 紧接完整定宽 valueText（保留尾随空格）之后再空 1 个 charWidth
+        const valueFullEndX = MEASUREMENT_VALUE_START_X + measurementVisualWidth(rawValueText) * renderCharWidth;
+        const unitEndX = valueFullEndX + charWidth + measurementVisualWidth(trimmedUnit) * renderCharWidth;
+        maxX = Math.max(maxX, unitEndX);
+      } else {
+        const valueTrimmedEndText = rawValueText.trimEnd();
+        const valueEndX = MEASUREMENT_VALUE_START_X + measurementVisualWidth(valueTrimmedEndText) * renderCharWidth;
+        maxX = Math.max(maxX, valueEndX);
+      }
+    } else if (trimmedUnit) {
+      const unitStartX = MEASUREMENT_VALUE_START_X + measurementVisualWidth(rawValueText) * charWidth + charWidth;
+      minX = Math.min(minX, unitStartX);
+      maxX = Math.max(maxX, unitStartX + measurementVisualWidth(trimmedUnit) * renderCharWidth);
+    }
+  }
+
+  if (!Number.isFinite(minX) || !Number.isFinite(maxX) || maxX <= minX) {
+    return {
+      x: -metrics.width / 2,
+      y: -metrics.height / 2,
+      width: metrics.width,
+      height: metrics.height
+    };
+  }
+
+  return {
+    x: minX - padX,
+    y: -metrics.height / 2 - padY,
+    width: Math.max(16, maxX - minX + padX * 2),
+    height: metrics.height + padY * 2
+  };
+}
+
 // 量测框 metrics 缓存：以 group 对象引用为 key。拖动中仅被拖 group 每帧新建对象，
 // 其他 group 引用不变，直接命中缓存，避免每帧全量重算。
 // 量测配置引用变化时整体失效（WeakMap 无 clear，直接换新实例）。
@@ -557,11 +640,12 @@ export function createIncludeMeasurementGroupBounds(__appScope: GraphMeasurement
         continue;
       }
       const position = measurementGroupCanvasPosition(node, group);
+      const contentBox = computeMeasurementVisibleContentBox(metrics);
       includeBox({
-        left: position.x - metrics.width / 2,
-        right: position.x + metrics.width / 2,
-        top: position.y - metrics.height / 2,
-        bottom: position.y + metrics.height / 2
+        left: position.x + contentBox.x,
+        right: position.x + contentBox.x + contentBox.width,
+        top: position.y + contentBox.y,
+        bottom: position.y + contentBox.y + contentBox.height
       });
     }
   };
@@ -592,16 +676,18 @@ export function createBuildMeasurementGroupMarkup(__appScope: GraphMeasurementSc
       const unitX = valueX + MEASUREMENT_VALUE_TOTAL_WIDTH * charGap;
       const baseAttributes = `fill="${escapeXml(row.display.color)}" font-family="${escapeXml(metrics.fontFamily)}" font-size="${formatSvgNumber(row.fontSize)}" font-weight="${escapeXml(row.display.fontWeight)}" font-style="${escapeXml(row.display.fontStyle)}" text-decoration="${escapeXml(row.display.textDecoration)}"`;
       const itemMetadata = exportMeasurementItemMetadataAttributes(row.item, node.id);
-      const labelMarkup = row.labelText
-        ? `<tspan class="measurement-label ml" x="${formatSvgNumber(labelEndX)}" text-anchor="end">${escapeXml(row.labelText)}</tspan>`
+      const trimmedLabelText = (row.labelText ?? "").trimStart();
+      const labelMarkup = (row.labelText ?? "").trim()
+        ? `<tspan class="measurement-label ml" x="${formatSvgNumber(labelEndX)}" text-anchor="end">${escapeXml(trimmedLabelText)}</tspan>`
         : "";
       const valueMarkup = `<tspan class="measurement-value mv" id="mv-${escapeXml(row.item.id)}" x="4" text-anchor="start" xml:space="preserve" ${itemMetadata}>${escapeXml(row.valueText)}</tspan>`;
       const unitMarkup = `<tspan class="measurement-unit mu" dx="${formatSvgNumber(charGap * 2)}" text-anchor="start">${escapeXml(row.unitText)}</tspan>`;
       return `<text class="measurement-item mi" ${baseAttributes} y="${formatSvgNumber(textY)}" dominant-baseline="middle">${labelMarkup}${valueMarkup}${unitMarkup}</text>`;
     }).join("");
+    const contentBox = computeMeasurementVisibleContentBox(metrics);
     const extraClass = options.className ? ` ${escapeXml(options.className)}` : "";
     return `<g class="measurement-group drag-preview-measurement-group${selectedClass}${extraClass}" transform="translate(${formatSvgNumber(position.x)} ${formatSvgNumber(position.y)})" ${exportMeasurementGroupMetadataAttributes(node, group)}>
-  <rect class="measurement-group-bg" x="${formatSvgNumber(-metrics.width / 2)}" y="${formatSvgNumber(-metrics.height / 2)}" width="${formatSvgNumber(metrics.width)}" height="${formatSvgNumber(metrics.height)}" rx="4" fill="${escapeXml(measurementGroupBackgroundColor(group))}" stroke="${escapeXml(measurementGroupBorderColor(group))}" stroke-width="${formatSvgNumber(measurementGroupBorderWidth(group))}"${borderDashAttribute}/>
+  <rect class="measurement-group-bg" x="${formatSvgNumber(contentBox.x)}" y="${formatSvgNumber(contentBox.y)}" width="${formatSvgNumber(contentBox.width)}" height="${formatSvgNumber(contentBox.height)}" rx="4" fill="${escapeXml(measurementGroupBackgroundColor(group))}" stroke="${escapeXml(measurementGroupBorderColor(group))}" stroke-width="${formatSvgNumber(measurementGroupBorderWidth(group))}"${borderDashAttribute}/>
   ${rowsMarkup}
 </g>`;
   };

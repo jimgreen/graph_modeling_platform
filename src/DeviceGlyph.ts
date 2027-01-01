@@ -11,6 +11,8 @@ import {
   getDeviceGlyphVariant,
   getDeviceStrokeColor,
   getDeviceStrokeWidth,
+  getNodeScaleX,
+  getNodeScaleY,
   getSwitchVisualState,
   isContainerKind,
   isLineSegmentBusNode,
@@ -29,6 +31,7 @@ import {
   deviceStateVisualToken,
   estimateSvgTextWidth,
   nodeCounterTransformMatrix,
+  unskewedCornerRadiusAttrs,
   renderBusGlyphRect,
   routableLineDeviceRenderLocalPoints,
   stateVisualText,
@@ -159,6 +162,8 @@ export function DeviceGlyph({ node, miniature = false, mode = "full", colorDispl
     : Math.max(1, Math.max(rawW, rawH) / DEVICE_GLYPH_DESIGN_LONGEST_SIDE);
   const w = rawW / glyphContentScale;
   const h = rawH / glyphContentScale;
+  const glyphScaleX = miniature ? 1 : getNodeScaleX(node);
+  const glyphScaleY = miniature ? 1 : getNodeScaleY(node);
   const staticRenderKind = isStaticGlyph ? staticRenderKindForNode(node) : node.kind;
   const glyphVariant = getDeviceGlyphVariant(node.kind);
   const renderGeometry = mode !== "text";
@@ -369,7 +374,7 @@ export function DeviceGlyph({ node, miniature = false, mode = "full", colorDispl
         return null;
       }
       return (
-        createElement("g", null, createElement("rect", { x: -width / 2, y: -height / 2, width, height, rx: cornerRadius, fill: staticTextFill, stroke: lineWidth > 0 ? staticStroke : "transparent", strokeWidth: lineWidth, strokeDasharray: dashArray }), renderSimpleAccentRule(width, height))
+        createElement("g", null, createElement("rect", { x: -width / 2, y: -height / 2, width, height, ...unskewedCornerRadiusAttrs(cornerRadius, width, height, glyphScaleX, glyphScaleY), fill: staticTextFill, stroke: lineWidth > 0 ? staticStroke : "transparent", strokeWidth: lineWidth, strokeDasharray: dashArray }), renderSimpleAccentRule(width, height))
       );
     };
     if (staticRenderKind === "static-text") {
@@ -431,7 +436,7 @@ export function DeviceGlyph({ node, miniature = false, mode = "full", colorDispl
         return null;
       }
       return (
-        createElement("g", null, createElement("rect", { x: -w / 2, y: -h / 2, width: w, height: h, rx: cornerRadius, fill: staticFill, stroke: staticStroke, strokeWidth: lineWidth, strokeDasharray: dashArray }), renderSimpleAccentRule(w, h), renderText && hasStaticText && staticShapeText(node, w, h, miniature))
+        createElement("g", null, createElement("rect", { x: -w / 2, y: -h / 2, width: w, height: h, ...unskewedCornerRadiusAttrs(cornerRadius, w, h, glyphScaleX, glyphScaleY), fill: staticFill, stroke: staticStroke, strokeWidth: lineWidth, strokeDasharray: dashArray }), renderSimpleAccentRule(w, h), renderText && hasStaticText && staticShapeText(node, w, h, miniature))
       );
     }
     if (staticRenderKind === "static-image") {
@@ -1090,7 +1095,7 @@ export function DeviceGlyph({ node, miniature = false, mode = "full", colorDispl
     if (mode === "text") {
       return null;
     }
-    return renderBusGlyphRect(w, h, stroke);
+    return renderBusGlyphRect(w, h, stroke, glyphScaleX, glyphScaleY);
   }
 
   if (glyphVariant === "hydrogen-pipeline") {
@@ -1253,7 +1258,7 @@ export function DeviceGlyph({ node, miniature = false, mode = "full", colorDispl
     if (mode === "text") {
       return null;
     }
-    return renderBusGlyphRect(w, h, stroke);
+    return renderBusGlyphRect(w, h, stroke, glyphScaleX, glyphScaleY);
   }
 
   if (glyphVariant === "heat-pipeline") {
@@ -1348,7 +1353,7 @@ export function DeviceGlyph({ node, miniature = false, mode = "full", colorDispl
     if (mode === "text") {
       return null;
     }
-    return renderBusGlyphRect(w, h, stroke);
+    return renderBusGlyphRect(w, h, stroke, glyphScaleX, glyphScaleY);
   }
 
   if (glyphVariant === "ac-line") {

@@ -43,6 +43,7 @@ import {
   deviceParamValue,
   getDeviceStrokeWidth,
   isContainerParams,
+  isLineSegmentBusNode,
   modelAssociationModelTypeForKind,
   isRoutableLineDeviceKind,
   isStaticNode,
@@ -322,6 +323,71 @@ export function syncRoutableLineDeviceEndpointsToRefs(
     return nodeWithRefs;
   }
   return setRoutableLineDeviceEndpointsPreservingRoute(nodeWithRefs, nextStart, nextEnd, refs, nodeById);
+}
+
+/**
+ * 线状母线缩放（拉长/缩短）时，母线中心 position 会移动，但挂接在母线上的自适应线路
+ * 若仍按旧的 ref.localPoint（相对母线中心的偏移）解析端点，会被整体横移扯歪。
+ * 本函数将挂接在该母线上的自适应线路端点引用按原画布端点投影到缩放后的新母线上重锚定：
+ * 仍在母线范围内的保持原地不动，仅超界端头平滑收回新母线端头。
+ */
+export function reanchorRoutableLinesForResizedBus(
+  nodes: ModelNode[],
+  resizedBusId: string
+): ModelNode[] {
+  const resizedBus = nodes.find((node) => node.id === resizedBusId);
+  if (!resizedBus || !isLineSegmentBusNode(resizedBus)) {
+    return [];
+  }
+  const updates: ModelNode[] = [];
+  for (const node of nodes) {
+    if (!isRoutableLineDeviceKind(node.kind)) {
+      continue;
+    }
+    const refs = routableLineDeviceEndpointRefs(node);
+    const touchesSource = refs.source?.nodeId === resizedBusId;
+    const touchesTarget = refs.target?.nodeId === resizedBusId;
+    if (!touchesSource && !touchesTarget) {
+      continue;
+    }
+    const points = routableLineDeviceCanvasPoints(node);
+    const currentStart = points[0];
+    const currentEnd = points[points.length - 1];
+    if (!currentStart || !currentEnd) {
+      continue;
+    }
+    const nextRefs: RoutableLineDeviceEndpointRefs = { ...refs };
+    let changed = false;
+    if (touchesSource && refs.source) {
+      const snappedStart = projectPointToBusCenterline(resizedBus, currentStart);
+      const nextSourceRef = routableLineDeviceEndpointRefForNode(resizedBus, refs.source.terminalId, snappedStart);
+      if (
+        nextSourceRef.localPoint?.x !== refs.source.localPoint?.x ||
+        nextSourceRef.localPoint?.y !== refs.source.localPoint?.y
+      ) {
+        nextRefs.source = nextSourceRef;
+        changed = true;
+      }
+    }
+    if (touchesTarget && refs.target) {
+      const snappedEnd = projectPointToBusCenterline(resizedBus, currentEnd);
+      const nextTargetRef = routableLineDeviceEndpointRefForNode(resizedBus, refs.target.terminalId, snappedEnd);
+      if (
+        nextTargetRef.localPoint?.x !== refs.target.localPoint?.x ||
+        nextTargetRef.localPoint?.y !== refs.target.localPoint?.y
+      ) {
+        nextRefs.target = nextTargetRef;
+        changed = true;
+      }
+    }
+    if (changed) {
+      updates.push({
+        ...node,
+        params: applyRoutableLineEndpointRefs(node.params, nextRefs)
+      });
+    }
+  }
+  return updates;
 }
 
 export function realignRoutableLineDeviceBusEndpointPoints(
@@ -3011,15 +3077,31 @@ export function deserializeProject(json: string): ProjectFile {
  * 画面上就是「线路在母线附近断开了」。这里统一把端点与端子压回母排范围内。
  */
 function busBarHalfThickness(node: ModelNode): number {
-  return Math.max(8, (Math.abs(node.size.height) || 0) / 3) / 2;
+  const scaleY = Math.abs(getNodeScaleY(node) || 1);
+  return (Math.max(8, (Math.abs(node.size.height) || 0) / 3) * scaleY) / 2;
 }
 
 function clampPointToBusBar(node: ModelNode, point: Point): Point {
-  const halfWidth = Math.abs(node.size.width) / 2;
+  if (usesBoundaryBusAnchors(node)) {
+    return projectPointToNodeBoundary(node, point);
+  }
+  const scaleX = Math.abs(getNodeScaleX(node) || 1);
+  const halfWidth = (Math.abs(node.size.width) * scaleX) / 2;
   const barHalf = busBarHalfThickness(node);
+  const local = pointToNodeLocal(node, point);
+  const clampedLocal = {
+    x: clampNumber(local.x, -halfWidth, halfWidth),
+    y: clampNumber(local.y, -barHalf, barHalf)
+  };
+  if (Math.abs(clampedLocal.x - local.x) <= 0.01 && Math.abs(clampedLocal.y - local.y) <= 0.01) {
+    return point;
+  }
+  const radians = degreesToRadians(node.rotation);
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
   return {
-    x: Math.max(node.position.x - halfWidth, Math.min(node.position.x + halfWidth, point.x)),
-    y: Math.max(node.position.y - barHalf, Math.min(node.position.y + barHalf, point.y))
+    x: node.position.x + clampedLocal.x * cos - clampedLocal.y * sin,
+    y: node.position.y + clampedLocal.x * sin + clampedLocal.y * cos
   };
 }
 
@@ -3072,8 +3154,11 @@ function alignBusTerminalsWithLandingPoints(edge: Edge, nodeById: Map<string, Mo
     if (Math.abs(snapped.x - point.x) > 0.01 || Math.abs(snapped.y - point.y) > 0.01) {
       applyEndpoint(snapped);
     }
-    const anchorX = (snapped.x - node.position.x) / (node.size.width || 1);
-    const anchorY = (snapped.y - node.position.y) / (node.size.height || 1);
+    const localSnapped = pointToNodeLocal(node, snapped);
+    const effectiveWidth = node.size.width * (getNodeScaleX(node) || 1);
+    const effectiveHeight = node.size.height * (getNodeScaleY(node) || 1);
+    const anchorX = localSnapped.x / (effectiveWidth || 1);
+    const anchorY = localSnapped.y / (effectiveHeight || 1);
     terminal.anchor = {
       x: Math.max(-0.5, Math.min(0.5, anchorX)),
       y: Math.max(-0.5, Math.min(0.5, anchorY))
@@ -4315,6 +4400,11 @@ export function preserveConnectionEdgeRouteShape(
   };
   const nextStart = getEdgeEndpointPoint(source, routeEdge.sourcePoint, routeEdge.sourceTerminalId);
   const nextEnd = getEdgeEndpointPoint(target, routeEdge.targetPoint, routeEdge.targetTerminalId);
+  const syncedRouteEdge: Edge = {
+    ...routeEdge,
+    sourcePoint: isBusNode(source) ? { ...nextStart } : routeEdge.sourcePoint,
+    targetPoint: isBusNode(target) ? { ...nextEnd } : routeEdge.targetPoint
+  };
   const sourceNormal = routeEndpointNormal(source, nextStart, nextEnd, edge.sourceTerminalId);
   const targetNormal = routeEndpointNormal(target, nextEnd, nextStart, edge.targetTerminalId);
   const preserved = preserveDraggedRouteShape({
@@ -4330,10 +4420,12 @@ export function preserveConnectionEdgeRouteShape(
   const bounded = bounds
     ? orthogonalizeRouteKeepingCollinear(preserved.map((point) => clampPointToBounds(point, bounds)))
     : preserved;
-  if (samePointList(edge.routePoints ?? [], bounded)) {
+  const sourceEndpointUnchanged = !isBusNode(source) || (edge.sourcePoint && samePoint(edge.sourcePoint, nextStart));
+  const targetEndpointUnchanged = !isBusNode(target) || (edge.targetPoint && samePoint(edge.targetPoint, nextEnd));
+  if (samePointList(edge.routePoints ?? [], bounded) && sourceEndpointUnchanged && targetEndpointUnchanged) {
     return edge;
   }
-  return edgeWithCommitManualPoints(routeEdge, {
+  return edgeWithCommitManualPoints(syncedRouteEdge, {
     edgeId: edge.id,
     points: bounded,
     path: pointsToOrthogonalPath(bounded)

@@ -273,6 +273,7 @@ import {
   type ProjectFile
 } from "./model";
 import { degreesToRadians } from "./formatUtils";
+import { reanchorRoutableLinesForResizedBus } from "./model-routing";
 import {
   BUS_CONNECTABLE_INSET_RATIO,
   busConnectableHalfWidth,
@@ -4206,6 +4207,216 @@ describe("母线端子与线路落点", () => {
       const current = route[index];
       expect(previous.x === current.x || previous.y === current.y).toBe(true);
     }
+  });
+
+  test("单轴拉伸的长母线在保存/加载锁定时按缩放后真实宽度保留落点，缩放母线不拉乱直连线", () => {
+    const bus = {
+      ...createDefaultNode("ac-bus-vertical", { x: 1800, y: 1200 }),
+      id: "scaled-ac-bus",
+      size: { width: 100, height: 36 },
+      scale: 12,
+      scaleX: 12,
+      scaleY: 1,
+      rotation: 0
+    };
+    const leftSwitch = {
+      ...createDefaultNode("ac-breaker", { x: 1300, y: 1340 }),
+      id: "left-switch",
+      rotation: 90
+    };
+    const rightSwitch = {
+      ...createDefaultNode("ac-breaker", { x: 2250, y: 1340 }),
+      id: "right-switch",
+      rotation: 90
+    };
+    const leftTerm = getTerminalPoint(leftSwitch, "t1");
+    const rightTerm = getTerminalPoint(rightSwitch, "t1");
+    const leftBusPoint = { x: leftTerm.x, y: 1200 };
+    const rightBusPoint = { x: rightTerm.x, y: 1200 };
+
+    const locked = lockProjectEdgeTerminals({
+      version: 1,
+      name: "scaled-bus-lock",
+      canvasWidth: 3000,
+      canvasHeight: 1600,
+      nodes: [bus, leftSwitch, rightSwitch],
+      edges: [
+        {
+          id: "e-left",
+          sourceId: leftSwitch.id,
+          targetId: bus.id,
+          sourceTerminalId: "t1",
+          targetTerminalId: "t1",
+          targetPoint: leftBusPoint,
+          routePoints: [leftTerm, leftBusPoint]
+        },
+        {
+          id: "e-right",
+          sourceId: rightSwitch.id,
+          targetId: bus.id,
+          sourceTerminalId: "t1",
+          targetTerminalId: "t2",
+          targetPoint: rightBusPoint,
+          routePoints: [rightTerm, rightBusPoint]
+        }
+      ]
+    });
+
+    const lockedBus = locked.nodes.find((n) => n.id === bus.id)!;
+    // 端点绝不能被压缩到 1800 ± 50 中心区间
+    expect(locked.edges[0]?.targetPoint).toEqual(leftBusPoint);
+    expect(locked.edges[1]?.targetPoint).toEqual(rightBusPoint);
+    expect(locked.edges[0]?.routePoints).toEqual([leftTerm, leftBusPoint]);
+    expect(locked.edges[1]?.routePoints).toEqual([rightTerm, rightBusPoint]);
+    expect(getTerminalPoint(lockedBus, "t1")).toEqual(leftBusPoint);
+    expect(getTerminalPoint(lockedBus, "t2")).toEqual(rightBusPoint);
+
+    // 模拟右侧拉短一点母线（仍在两台开关覆盖范围内），重建路由后两条垂线应保持完全笔直
+    const resizedBus = {
+      ...lockedBus,
+      position: { x: 1775, y: 1200 },
+      size: { width: 95, height: 36 }
+    };
+    const rebuilt = rebuildConnectionRoutesForNodes(
+      [resizedBus, leftSwitch, rightSwitch],
+      locked.edges,
+      [resizedBus.id],
+      { width: 3000, height: 1600 }
+    );
+    const leftPoints = rebuilt[0]?.routePoints ?? [];
+    const rightPoints = rebuilt[1]?.routePoints ?? [];
+    expect(leftPoints[0]).toEqual(leftTerm);
+    expect(leftPoints[leftPoints.length - 1]).toEqual(leftBusPoint);
+    expect(leftPoints.every((pt) => pt.x === leftTerm.x)).toBe(true);
+    expect(rightPoints[0]).toEqual(rightTerm);
+    expect(rightPoints[rightPoints.length - 1]).toEqual(rightBusPoint);
+    expect(rightPoints.every((pt) => pt.x === rightTerm.x)).toBe(true);
+  });
+
+  test("旋转 90° 的缩放竖向母线在锁定时按母线局部轴向保留落点与端子锚点", () => {
+    const verticalBus = {
+      ...createDefaultNode("dc-bus", { x: 600, y: 500 }),
+      id: "rotated-bus",
+      size: { width: 100, height: 36 },
+      scale: 4,
+      scaleX: 4,
+      scaleY: 1,
+      rotation: 90
+    };
+    const load = createDefaultNode("dc-load", { x: 740, y: 660 });
+    const landing = { x: 600, y: 660 };
+    const locked = lockProjectEdgeTerminals({
+      version: 1,
+      name: "rotated-scaled-bus",
+      canvasWidth: 1200,
+      canvasHeight: 1000,
+      nodes: [verticalBus, load],
+      edges: [
+        {
+          id: "e-vert",
+          sourceId: verticalBus.id,
+          targetId: load.id,
+          sourceTerminalId: "t1",
+          targetTerminalId: load.terminals[0]?.id,
+          sourcePoint: landing,
+          routePoints: [landing, { x: 740, y: 660 }]
+        }
+      ]
+    });
+
+    const lockedBus = locked.nodes.find((n) => n.id === verticalBus.id)!;
+    expect(locked.edges[0]?.sourcePoint).toEqual(landing);
+    expect(getTerminalPoint(lockedBus, "t1")).toEqual(landing);
+  });
+
+  test("母线缩短将连线挤出旧端头时，targetPoint 与 routePoints 末点同步更新到新端头", () => {
+    const bus = {
+      ...createDefaultNode("ac-bus-vertical", { x: 1800, y: 1200 }),
+      id: "shrink-bus",
+      size: { width: 100, height: 36 },
+      scale: 10,
+      scaleX: 10,
+      scaleY: 1,
+      rotation: 0
+    };
+    const rightSwitch = {
+      ...createDefaultNode("ac-breaker", { x: 2200, y: 1340 }),
+      id: "right-switch",
+      rotation: 90
+    };
+    const swTerm = getTerminalPoint(rightSwitch, "t1");
+    const initialEdge: Edge = {
+      id: "edge-shrink",
+      sourceId: rightSwitch.id,
+      targetId: bus.id,
+      sourceTerminalId: "t1",
+      targetTerminalId: "t1",
+      targetPoint: { x: 2200, y: 1200 },
+      routePoints: [swTerm, { x: 2200, y: 1200 }]
+    };
+
+    // 将母线右端缩短至 2000（中心 1650，视觉宽 700 -> [1300, 2000]，可连最右端 1980）
+    const shrunkBus = {
+      ...bus,
+      position: { x: 1650, y: 1200 },
+      size: { width: 70, height: 36 }
+    };
+    const rebuilt = rebuildConnectionRoutesForNodes(
+      [shrunkBus, rightSwitch],
+      [initialEdge],
+      [shrunkBus.id],
+      { width: 3000, height: 1600 }
+    );
+    const updatedEdge = rebuilt[0]!;
+    const routeEnd = updatedEdge.routePoints?.[updatedEdge.routePoints.length - 1];
+    expect(routeEnd).toEqual(projectPointToBusCenterline(shrunkBus, { x: 2200, y: 1200 }));
+    // targetPoint 必须同步写回为新母线端头，绝不残留母线外的旧坐标 2200
+    expect(updatedEdge.targetPoint).toEqual(routeEnd);
+  });
+
+  test("拉伸线状母线时，挂接在母线上的自适应线路重锚定后保持原地垂直不随母线中心漂移", () => {
+    const bus = {
+      ...createDefaultNode("ac-bus-vertical", { x: 1600, y: 1200 }),
+      id: "bus-rl",
+      size: { width: 100, height: 36 },
+      scale: 8,
+      scaleX: 8,
+      scaleY: 1,
+      rotation: 0
+    };
+    const sw = {
+      ...createDefaultNode("ac-breaker", { x: 1400, y: 1360 }),
+      id: "sw-rl",
+      rotation: 90
+    };
+    const swTerm = getTerminalPoint(sw, "t1");
+    const busLanding = { x: swTerm.x, y: 1200 };
+    const lineNode = setRoutableLineDeviceEndpoints(
+      { ...createDefaultNode("ac-routable-line", { x: swTerm.x, y: 1260 }), id: "rl-1" },
+      swTerm,
+      busLanding,
+      {
+        source: routableLineDeviceEndpointRefForNode(sw, "t1", swTerm),
+        target: routableLineDeviceEndpointRefForNode(bus, "t1", busLanding)
+      }
+    );
+
+    // 拖右端手柄将母线拉长 +400px（左端 1200 不动，中心右移 +200 到 1800，宽 1200）
+    const extendedBus = {
+      ...bus,
+      position: { x: 1800, y: 1200 },
+      size: { width: 150, height: 36 }
+    };
+    const nodesAfterExtend = [extendedBus, sw, lineNode];
+    const reanchored = reanchorRoutableLinesForResizedBus(nodesAfterExtend, extendedBus.id);
+    expect(reanchored).toHaveLength(1);
+    const syncedNodes = [extendedBus, sw, reanchored[0]!];
+    const routeUpdates = rebuildRoutableLineDeviceRouteUpdates(syncedNodes, [lineNode.id], { width: 3000, height: 1600 });
+    const finalLine = routeUpdates[0] ?? reanchored[0]!;
+    const finalPts = routableLineDeviceCanvasPoints(finalLine);
+    // 挂接点必须原地停在 x=1400，不得跟着母线中心右移 +200 变成 1600
+    expect(finalPts[0]).toEqual(swTerm);
+    expect(finalPts[finalPts.length - 1]).toEqual(busLanding);
   });
 });
 
