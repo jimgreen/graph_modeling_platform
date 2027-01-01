@@ -158,7 +158,7 @@ export function areCanvasPropsEqual(prevProps: any, nextProps: any) {
     // activeProjectKey 不进这组键，关闭模型后画布会停在旧图上不重渲染。
     'activeProjectKey',
     'visibleNodes', 'visibleEdges', 'selectedNodeIdSet', 'selectedEdgeIds',
-    'visibleMeasurementGroups',
+    'visibleMeasurementGroups', 'lastCanvasClickTarget', 'selectedMeasurementGroupId',
     'marquee', 'connectPreviewDom', 'routableLinePreview', 'resizeSizeHint',
     'routableLineEndpointDragPreviewRoute', 'rewiringPreviewRoute', 'manualPathPreviewRoute',
     'dragPreviewEdgeRoutes', 'dragGhostEdgeRoutes',
@@ -254,6 +254,7 @@ export const CanvasGraphContentLayer = memo(function CanvasGraphContentLayerInne
     selectedNodeId,
     selectedNodeIdSet,
     selectedNodeCount,
+    lastCanvasClickTarget,
     selectedEdge,
     activeSelectedEdgeSet,
     selectedTransformGroupUnit,
@@ -793,15 +794,17 @@ export const CanvasGraphContentLayer = memo(function CanvasGraphContentLayerInne
           ))}
         </g>
       )}
-      {lodSelectedNodeMarkup && (
+      {lastCanvasClickTarget !== "measurement" && lodSelectedNodeMarkup && (
         <g className="lod-node-selection-layer" dangerouslySetInnerHTML={{ __html: lodSelectedNodeMarkup }} />
       )}
       {detailedViewportNodes.map((node: ModelNode) => {
         if (groupTransformPreviewNodeIdSet.has(node.id)) {
           return null;
         }
-        const selected = selectedNodeIdSet.has(node.id);
-        const focused = node.id === selectedNodeId;
+        // 点击量测框时，视觉选中高亮与变换手柄落在量测框上，设备本体不再抢镜显示橙框/手柄误导用户
+        const measurementSelectionActive = lastCanvasClickTarget === "measurement";
+        const selected = !measurementSelectionActive && selectedNodeIdSet.has(node.id);
+        const focused = !measurementSelectionActive && node.id === selectedNodeId;
         const editable = activeLayerNodeIdSet.has(node.id);
         const inactiveLayerGraphic = isEditMode && !editable;
         const nodeIsBus = isBusNode(node);

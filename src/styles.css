@@ -15767,6 +15767,17 @@ body.canvas-drawing-mode .image-picker-backdrop * {
   filter: drop-shadow(0 0 1px rgba(37, 99, 235, 0.72));
 }
 
+/* 点击选中量测框时的独立高亮外框：即使量测框默认透明无边框也能一眼辨识选中目标 */
+.measurement-group-selection-outline {
+  fill: rgba(249, 115, 22, 0.08);
+  stroke: #f97316;
+  stroke-width: 2;
+  stroke-dasharray: 5 3;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+  filter: drop-shadow(0 0 4px rgba(249, 115, 22, 0.36));
+}
+
 /* 量测文本的描边（光晕）用来把字从背景上托起来。
    浅色画布：浅底 + 深字 → 白色光晕。
    深色画布：黑底 + 白字 → 必须换成黑色光晕，否则白描边会和浅色字糊成一团。

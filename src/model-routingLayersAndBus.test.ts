@@ -144,20 +144,32 @@ describe("projectPointToBusCenterlineIfInRange", () => {
 
   test("★ 横向在半宽内才投影，出界返回 null（闭区间含端点）", () => {
     expect(projectPointToBusCenterlineIfInRange(bus, { x: 180, y: 50 })).toEqual({ x: 180, y: 50 });
-    // 正好落在半宽端点上仍算命中
+    // 正好落在半宽端点上仍算命中，且受单侧最大 20px 端头禁绘区收敛至 180
     expect(projectPointToBusCenterlineIfInRange(bus, { x: 200, y: 50 })).toEqual({ x: 180, y: 50 });
     expect(projectPointToBusCenterlineIfInRange(bus, { x: 260, y: 50 })).toBeNull();
   });
 
-  test("★ 命中界与投影界不是同一个：判定用半宽 100，投影收到禁绘区的 80", () => {
-    // x=200 命中（<= 半宽 100）却仍被投影带走 —— 判据与结果各用一套界
+  test("★ 命中界与投影界不是同一个：判定用半宽 100，投影按单侧上限 20px 收到 80", () => {
     expect(projectPointToBusCenterlineIfInRange(bus, { x: 200, y: 50 })).toEqual({ x: 180, y: 50 });
   });
 
-  test("★ 命中界也随 scale 放大：scale=2 时半宽 200、投影收到 160", () => {
+  test("★ 命中界随 scale 放大且长母线端头禁绘保持 20px 上限：scale=2 时半宽 200、投影收到 180", () => {
     const scaled = { ...bus, scale: 2 } as unknown as ModelNode;
-    expect(projectPointToBusCenterlineIfInRange(scaled, { x: 300, y: 50 })).toEqual({ x: 260, y: 50 });
+    expect(projectPointToBusCenterlineIfInRange(scaled, { x: 300, y: 50 })).toEqual({ x: 280, y: 50 });
     expect(projectPointToBusCenterlineIfInRange(scaled, { x: 400, y: 50 })).toBeNull();
+  });
+
+  test("★ 超长母线（如 scaleX=11.87）靠近端头的开关仍可垂直直联，不出现百像素死区", () => {
+    const longBus = {
+      ...bus,
+      position: { x: 2040, y: 1190 },
+      size: { width: 150, height: 36 },
+      scale: 8.97,
+      scaleX: 11.86667,
+      scaleY: 1
+    } as unknown as ModelNode;
+    expect(projectPointToBusCenterlineIfInRange(longBus, { x: 2820, y: 1190 })).toEqual({ x: 2820, y: 1190 });
+    expect(projectPointToBusCenterlineIfInRange(longBus, { x: 2860, y: 1190 })).toEqual({ x: 2860, y: 1190 });
   });
 
   test("边界型母线不做范围判定：任意点都投影到矩形边界", () => {

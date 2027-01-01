@@ -138,6 +138,8 @@ const GRAPH_CONTENT_KEYS = [
   "selectedNodeId",
   "selectedNodeIdSet",
   "selectedNodeCount",
+  "lastCanvasClickTarget",
+  "selectedMeasurementGroupId",
   "selectedEdge",
   "selectedEdgeIds",
   "activeSelectedEdgeSet",

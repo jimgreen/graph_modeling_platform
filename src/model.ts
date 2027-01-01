@@ -474,30 +474,62 @@ export function gatewayBoundMemberId(container: ModelNode, nodeById: ReadonlyMap
 }
 
 /**
- * 线路避让豁免:容器是线路避让(routing avoidance)的障碍物;服务容器内设备的线路豁免 ——
- * 线路端点(至少一端)所连设备位于某容器内(端点节点 containerId === 容器 id)时,
- * 该线路无需避让该容器(允许穿过容器矩形)。
- * 返回剔除豁免容器后的节点列表;无豁免时原样返回(零分配)。
+ * 线路避让豁免:容器是线路避让(routing avoidance)的障碍物;
+ * 1) 服务容器内设备的线路豁免 —— 线路端点所连设备位于某容器内(endpoint.containerId === 容器 id)时，
+ *    该线路无需避让该容器(允许穿过容器矩形);
+ * 2) 端点自身就是容器时 —— 容器对外连线由容器外框自身承担碰撞语义，
+ *    其内部成员节点(含多层嵌套后代)不应反过来用碰撞盒阻挡容器对外端子的出线。
+ * 返回剔除豁免节点后的节点列表;无豁免时原样返回(零分配)。
  */
 export function nodesExcludingEndpointContainers(
   nodes: ModelNode[],
-  endpoints: readonly (Pick<ModelNode, "containerId"> | undefined)[]
+  endpoints: readonly ((Partial<Pick<ModelNode, "id" | "kind">> & Pick<ModelNode, "containerId">) | undefined)[]
 ): ModelNode[] {
-  let containerIds: Set<string> | null = null;
+  let exemptContainerIds: Set<string> | null = null;
+  let endpointContainerIds: Set<string> | null = null;
   for (const endpoint of endpoints) {
     const containerId = endpoint?.containerId;
     if (containerId) {
-      if (!containerIds) {
-        containerIds = new Set();
+      if (!exemptContainerIds) {
+        exemptContainerIds = new Set();
       }
-      containerIds.add(containerId);
+      exemptContainerIds.add(containerId);
+    }
+    if (endpoint?.id && endpoint.kind && isContainerKind(endpoint.kind)) {
+      if (!endpointContainerIds) {
+        endpointContainerIds = new Set();
+      }
+      endpointContainerIds.add(endpoint.id);
     }
   }
-  if (!containerIds) {
+  if (!exemptContainerIds && !endpointContainerIds) {
     return nodes;
   }
-  const exemptIds = containerIds;
-  return nodes.filter((node) => !(exemptIds.has(node.id) && isContainerKind(node.kind)));
+  const nodeById = endpointContainerIds ? new Map(nodes.map((node) => [node.id, node])) : null;
+  const isDescendantOfEndpointContainer = (node: ModelNode): boolean => {
+    if (!endpointContainerIds || !nodeById) {
+      return false;
+    }
+    let currentContainerId = node.containerId;
+    const visited = new Set<string>();
+    while (currentContainerId && !visited.has(currentContainerId)) {
+      if (endpointContainerIds.has(currentContainerId)) {
+        return true;
+      }
+      visited.add(currentContainerId);
+      currentContainerId = nodeById.get(currentContainerId)?.containerId;
+    }
+    return false;
+  };
+  return nodes.filter((node) => {
+    if (exemptContainerIds?.has(node.id) && isContainerKind(node.kind)) {
+      return false;
+    }
+    if (isDescendantOfEndpointContainer(node)) {
+      return false;
+    }
+    return true;
+  });
 }
 
 export function isStaticGraphicParams(params?: Record<string, string>): boolean {

@@ -716,6 +716,7 @@ export function useAppStateBatch(__appScope: Record<string, any>) {
     selectedDefinitionKind,
     selectedEdgeId,
     selectedEdgeIds,
+    selectedMeasurementGroupId,
     subcontrolarea,
     substation,
     feeder,
@@ -1021,7 +1022,11 @@ export function useAppStateBatch(__appScope: Record<string, any>) {
       [inspectorSelectedNode, projectMeasurements]
     );
   Object.assign(__appScope, { selectedMeasurementGroups });
-  const selectedMeasurementGroup = selectedMeasurementGroups[0]; Object.assign(__appScope, { selectedMeasurementGroup });
+  const selectedMeasurementGroup =
+    (selectedMeasurementGroupId
+      ? selectedMeasurementGroups.find((group: MeasurementGroup) => group.id === selectedMeasurementGroupId)
+      : undefined) ?? selectedMeasurementGroups[0];
+  Object.assign(__appScope, { selectedMeasurementGroup });
   const selectedMeasurementGroupIdSet = useMemo(
       () => new Set(selectedMeasurementGroups.map((group) => group.id)),
       [selectedMeasurementGroups]

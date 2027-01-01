@@ -274,6 +274,7 @@ export function useRenderBatch(__appScope: Record<string, any>) {
     activeSelectedEdgeIds,
     activeSelectedEdgeSet,
     activeSelectedNodeIds,
+    lastCanvasClickTarget,
     activeVoltageBaseTerminalKey,
     allowAutoExpandCanvas,
     applyCanvasBounds,
@@ -3944,7 +3945,7 @@ export function useRenderBatch(__appScope: Record<string, any>) {
   Object.assign(__appScope, { selectedFloatingToolbarAvoidRect });
   const placeFloatingToolbar = createPlaceFloatingToolbar(__appScope); Object.assign(__appScope, { placeFloatingToolbar });
   const nodeFloatingToolbar =
-      isEditMode && !selectedToolbarHidden && activeSelectedNodeIds.length > 0 && selectedFloatingToolbarBounds
+      isEditMode && !selectedToolbarHidden && lastCanvasClickTarget !== "measurement" && activeSelectedNodeIds.length > 0 && selectedFloatingToolbarBounds
         ? (() => {
             const width = Math.round(nodeFloatingToolbarWidth * floatingToolbarScreenScale);
             const height = Math.round(NODE_FLOATING_TOOLBAR_HEIGHT * floatingToolbarScreenScale);

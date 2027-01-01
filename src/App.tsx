@@ -1068,7 +1068,13 @@ const [projectMeasurements, setProjectMeasurements] = useState<ProjectMeasuremen
   );
 Object.assign(__appScope, { projectMeasurements, setProjectMeasurements, applyStateEstimation: (updates: readonly { id: string; value: number }[]) => setProjectMeasurements((current) => updateMeasurementValuesById(current, updates)) });
 const [lastCanvasClickTarget, setLastCanvasClickTarget] = useState<"device" | "measurement" | null>(null);
-Object.assign(__appScope, { lastCanvasClickTarget, setLastCanvasClickTarget });
+const [selectedMeasurementGroupId, setSelectedMeasurementGroupId] = useState<string | null>(null);
+Object.assign(__appScope, {
+  lastCanvasClickTarget,
+  setLastCanvasClickTarget,
+  selectedMeasurementGroupId,
+  setSelectedMeasurementGroupId
+});
 const [layers, setLayers] = useState<ModelLayer[]>(() => initialLayeredProject.layers ?? []);
 Object.assign(__appScope, { layers, setLayers });
 const [activeLayerId, setActiveLayerId] = useState(() => initialLayeredProject.activeLayerId ?? DEFAULT_MODEL_LAYER_ID);

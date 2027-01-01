@@ -4,6 +4,7 @@ import type { ProjectCanvasScope } from "./appScopeTypes";
 import { createRafLatestScheduler, sharedElementRectCache, type RafLatestScheduler } from "../lib/rafCoalescer";
 import { applyImperativeMarqueeRect } from "./imperativeMarquee";
 import { promptText } from "../globalDialogs";
+import { nodeLabelOffsetScale } from "../nodeLabelUtils";
 
 // 滚轮连续缩放时的视口裁剪静默窗口（ms）：避免在 16k SVG 上施加 CSS transform 引发重光栅化，
 // 同时在连续缩放期间抑制视口子集裁剪重渲染，停手后补一次精确 canvasVisibleViewBox 同步
@@ -814,12 +815,13 @@ export function createHandleRoutableLineNodePointerDown(__appScope: ProjectCanva
 
 export function createHandleNodePointerDown(__appScope: ProjectCanvasScope) {
   return (event: ReactPointerEvent<SVGGElement>, node: ModelNode) => {
-  const { activateInspectorFromCanvas, activeLayerNodeIdSet, activeSelectedEdgeIds, activeSelectedNodeIds, appendStaticDrawingPoint, applyConnectPreviewState, beginStaticButtonPointerFeedback, buildMultiNodeDragOverlayPreview, buildSingleNodeDragCache, canvasSelectionScope, clampPointToCanvas, clearNodeDragMoveSchedule, connectSource, connectTargetSnapPoint, createCanvasSelectionSnapshot, dragUndoCapturedRef, edgeListForNodeIds, expandActiveGroupSelection, findConnectTargetAtPoint, finishConnectToTarget, groupExpandedCanvasSelection, handleRoutableLineNodePointerDown, handleTerminalPointerDown, hasCanvasSelectionModifier, isBusNode, isMultiNodeMoveState, isRoutableLineDeviceKind, isStaticButtonEnabledForNode, isWholeActiveLayerMove, lastCanvasPointerRef, mode, movableCanvasNodeIds, nodeById, nodes, resetConnectPreviewState, resolveConnectPreviewPoint, restoreCanvasSelectionSnapshotWithInspector, routableLinePlacement, routePointsSnapshotForMove, screenToSvgPoint, selectCanvasGraphics, selectedEdgeId, selectedEdgeIds, selectedGroupMemberNodeIdSet, selectedNodeIdSet, selectedNodeIds, setConnectSource, setContextMenu, setLastCanvasClickTarget, setRewiring, setSelectedEdgeId, setSelectedEdgeIds, snapshotRouteBounds, startDraggingState, startModifierSelectionPress, staticDrawing, svgRef, switchInspectorTabForCanvasSelection, updateMouseStatus } = __appScope;
+  const { activateInspectorFromCanvas, activeLayerNodeIdSet, activeSelectedEdgeIds, activeSelectedNodeIds, appendStaticDrawingPoint, applyConnectPreviewState, beginStaticButtonPointerFeedback, buildMultiNodeDragOverlayPreview, buildSingleNodeDragCache, busAnchorFromPoint, canvasSelectionScope, clampPointToCanvas, clearNodeDragMoveSchedule, connectSource, connectTargetSnapPoint, createCanvasSelectionSnapshot, dragUndoCapturedRef, edgeListForNodeIds, expandActiveGroupSelection, findConnectTargetAtPoint, finishConnectToTarget, groupExpandedCanvasSelection, handleRoutableLineNodePointerDown, handleTerminalPointerDown, hasCanvasSelectionModifier, isBusNode, isMultiNodeMoveState, isRoutableLineDeviceKind, isStaticButtonEnabledForNode, isWholeActiveLayerMove, lastCanvasPointerRef, mode, movableCanvasNodeIds, nodeById, nodes, resetConnectPreviewState, resolveConnectPreviewPoint, restoreCanvasSelectionSnapshotWithInspector, routableLinePlacement, routePointsSnapshotForMove, screenToSvgPoint, selectCanvasGraphics, selectedEdgeId, selectedEdgeIds, selectedGroupMemberNodeIdSet, selectedNodeIdSet, selectedNodeIds, setConnectSource, setContextMenu, setLastCanvasClickTarget, setRewiring, setSelectedEdgeId, setSelectedEdgeIds, snapshotRouteBounds, startDraggingState, startModifierSelectionPress, staticDrawing, svgRef, switchInspectorTabForCanvasSelection, updateMouseStatus } = __appScope;
     event.stopPropagation();
     if (event.button !== 0) {
       return;
     }
     setLastCanvasClickTarget("device");
+    __appScope.setSelectedMeasurementGroupId?.(null);
     if (staticDrawing && svgRef.current) {
       const pointer = clampPointToCanvas(screenToSvgPoint(svgRef.current, event.clientX, event.clientY));
       appendStaticDrawingPoint(pointer, event.detail >= 2);
@@ -842,7 +844,11 @@ export function createHandleNodePointerDown(__appScope: ProjectCanvasScope) {
       lastCanvasPointerRef.current = pointer;
       updateMouseStatus(pointer);
       const previewPoint = resolveConnectPreviewPoint(pointer, event);
-      const target = findConnectTargetAtPoint(previewPoint);
+      // 直接点击母线本体时，若空间吸附未命中则兜底以当前母线中心线投影作为直连目标
+      const directBusTarget: ConnectTarget | null = isBusNode(node)
+        ? { node, terminalId: node.terminals[0]?.id ?? "t1", point: busAnchorFromPoint(node, previewPoint) }
+        : null;
+      const target = findConnectTargetAtPoint(previewPoint) ?? directBusTarget;
       applyConnectPreviewState(previewPoint, Boolean(target), target ? connectTargetSnapPoint(target) : null);
       if (target) {
         finishConnectToTarget(target, previewPoint);
@@ -908,10 +914,6 @@ export function createHandleNodePointerDown(__appScope: ProjectCanvasScope) {
       if (isBusNode(node)) {
         handleTerminalPointerDown(event as unknown as ReactPointerEvent<SVGCircleElement>, node, node.terminals[0]?.id ?? "t1");
       }
-      return;
-    }
-    if (connectSource && isBusNode(node)) {
-      handleTerminalPointerDown(event as unknown as ReactPointerEvent<SVGCircleElement>, node, node.terminals[0]?.id ?? "t1");
       return;
     }
     if (!svgRef.current) {
@@ -1403,7 +1405,7 @@ export function createHandlePointerMove(__appScope: ProjectCanvasScope) {
           };
         } else if (localScaleKind === "scale-x") {
           const nextSignedScaleX = signedScaleFromHandleDelta(transformDrag, point, baseNode, "scale-x");
-          nextNode = {
+          const candidateNode: ModelNode = {
             ...node,
             position: baseNode.position,
             rotation: baseNode.rotation,
@@ -1411,9 +1413,23 @@ export function createHandlePointerMove(__appScope: ProjectCanvasScope) {
             scaleX: nextSignedScaleX,
             scaleY: currentSignedScaleY
           };
+          const prevLabelScale = nodeLabelOffsetScale(baseNode);
+          const nextLabelScale = nodeLabelOffsetScale(candidateNode);
+          const rawLabelX = baseNode.params._labelX;
+          const parsedLabelX = rawLabelX !== undefined && rawLabelX !== "" ? Number(rawLabelX) : Number.NaN;
+          nextNode =
+            prevLabelScale.x !== nextLabelScale.x && Number.isFinite(parsedLabelX) && nextLabelScale.x > 0
+              ? {
+                  ...candidateNode,
+                  params: {
+                    ...candidateNode.params,
+                    _labelX: String(Math.round((parsedLabelX * prevLabelScale.x / nextLabelScale.x) * 10) / 10)
+                  }
+                }
+              : candidateNode;
         } else if (localScaleKind === "scale-y") {
           const nextSignedScaleY = signedScaleFromHandleDelta(transformDrag, point, baseNode, "scale-y");
-          nextNode = {
+          const candidateNode: ModelNode = {
             ...node,
             position: baseNode.position,
             rotation: baseNode.rotation,
@@ -1421,6 +1437,20 @@ export function createHandlePointerMove(__appScope: ProjectCanvasScope) {
             scaleX: currentSignedScaleX,
             scaleY: nextSignedScaleY
           };
+          const prevLabelScale = nodeLabelOffsetScale(baseNode);
+          const nextLabelScale = nodeLabelOffsetScale(candidateNode);
+          const rawLabelY = baseNode.params._labelY;
+          const parsedLabelY = rawLabelY !== undefined && rawLabelY !== "" ? Number(rawLabelY) : Number.NaN;
+          nextNode =
+            prevLabelScale.y !== nextLabelScale.y && Number.isFinite(parsedLabelY) && nextLabelScale.y > 0
+              ? {
+                  ...candidateNode,
+                  params: {
+                    ...candidateNode.params,
+                    _labelY: String(Math.round((parsedLabelY * prevLabelScale.y / nextLabelScale.y) * 10) / 10)
+                  }
+                }
+              : candidateNode;
         } else {
           const nextSignedScale = transformDrag.uprightStaticSelection
             ? proportionalSignedScaleFromUprightHandleDelta(transformDrag, point, baseNode)

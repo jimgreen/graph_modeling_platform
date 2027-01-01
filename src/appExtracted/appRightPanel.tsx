@@ -17,6 +17,7 @@ import {
   withNodeUpdates,
 } from "../acContainer";
 import { BUILTIN_VOLTAGE_LEVELS, MODEL_TYPES, formatPowerBaseDisplayValue } from "../model";
+import { nodeLabelOffsetScale } from "../nodeLabelUtils";
 import { firstNonZeroVoltageBase, inferESection, isThreeWindingTransformer } from "../model-eexport";
 import { getTerminalVoltageLevel, voltageBaseSettingModeForNode } from "../model-routing";
 import { VOLTAGE_BASE_PARAM_KEYS, resolveContainerModelPanelParamKeys } from "./appCoreCanvasUtilities";
@@ -1157,18 +1158,54 @@ function AppRightPanelContent({ scope, embedded = false }: { scope: Record<strin
                             />
                           </td>
                         </tr>
-                        <tr>
-                          {batchEditors.renderChineseParamHeader("_labelX")}
-                          <td>
-                            <InlineEditableValue type="number" step="0.1" value={nodeLabelOffset(inspectorSelectedNode).x} displayValue={formatAtMostThreeDecimals(String(nodeLabelOffset(inspectorSelectedNode).x))}  onCommit={(nextValue) => updateParam("_labelX", nextValue)}/>
-                          </td>
-                        </tr>
-                        <tr>
-                          {batchEditors.renderChineseParamHeader("_labelY")}
-                          <td>
-                            <InlineEditableValue type="number" step="0.1" value={nodeLabelOffset(inspectorSelectedNode).y} displayValue={formatAtMostThreeDecimals(String(nodeLabelOffset(inspectorSelectedNode).y))}  onCommit={(nextValue) => updateParam("_labelY", nextValue)}/>
-                          </td>
-                        </tr>
+                        {(() => {
+                          const labelOffset = nodeLabelOffset(inspectorSelectedNode);
+                          const labelScale = nodeLabelOffsetScale(inspectorSelectedNode);
+                          const displayLabelX = Math.round(labelOffset.x * labelScale.x * 10) / 10;
+                          const displayLabelY = Math.round(labelOffset.y * labelScale.y * 10) / 10;
+                          const commitLabelAxis = (key: "_labelX" | "_labelY", scale: number, nextValue: string) => {
+                            const trimmed = nextValue.trim();
+                            if (!trimmed) {
+                              updateParam(key, "");
+                              return;
+                            }
+                            const parsed = Number(trimmed);
+                            if (!Number.isFinite(parsed)) {
+                              updateParam(key, nextValue);
+                              return;
+                            }
+                            const localValue = Math.round((parsed / (scale || 1)) * 10) / 10;
+                            updateParam(key, String(localValue));
+                          };
+                          return (
+                            <>
+                              <tr>
+                                {batchEditors.renderChineseParamHeader("_labelX")}
+                                <td>
+                                  <InlineEditableValue
+                                    type="number"
+                                    step="0.1"
+                                    value={displayLabelX}
+                                    displayValue={formatAtMostThreeDecimals(String(displayLabelX))}
+                                    onCommit={(nextValue) => commitLabelAxis("_labelX", labelScale.x, nextValue)}
+                                  />
+                                </td>
+                              </tr>
+                              <tr>
+                                {batchEditors.renderChineseParamHeader("_labelY")}
+                                <td>
+                                  <InlineEditableValue
+                                    type="number"
+                                    step="0.1"
+                                    value={displayLabelY}
+                                    displayValue={formatAtMostThreeDecimals(String(displayLabelY))}
+                                    onCommit={(nextValue) => commitLabelAxis("_labelY", labelScale.y, nextValue)}
+                                  />
+                                </td>
+                              </tr>
+                            </>
+                          );
+                        })()}
                         <tr>
                           {batchEditors.renderChineseParamHeader("terminalCount")}
                           <td>

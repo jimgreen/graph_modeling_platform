@@ -2809,14 +2809,19 @@ export function createRenderSelectedNodeMeasurementTable(__appScope: GraphMeasur
 
 export function createBeginMeasurementDrag(__appScope: GraphMeasurementScope) {
   return (event: ReactPointerEvent<SVGGElement>, group: MeasurementGroup) => {
-  const { measurementGroupAnchorPoint, measurementGroupCanvasPosition, measurementGroupRenderMetrics, nodeById, nodeHasUprightBoundsContent, nodeSmartAlignmentBounds, projectMeasurements, screenToSvgPoint, selectCanvasGraphics, setInspectorTab, setLastCanvasClickTarget, setMeasurementDrag, setSelectedDeviceInfoView, smartAlignmentEnabled, svgRef, visibleNodeById } = __appScope;
+  const { measurementGroupAnchorPoint, measurementGroupCanvasPosition, measurementGroupRenderMetrics, nodeById, nodeHasUprightBoundsContent, nodeSmartAlignmentBounds, projectMeasurements, screenToSvgPoint, selectCanvasGraphics, setInspectorTab, setLastCanvasClickTarget, setMeasurementDrag, setSelectedDeviceInfoView, setSelectedMeasurementGroupId, smartAlignmentEnabled, svgRef, visibleNodeById } = __appScope;
     if (event.button !== 0 || !svgRef.current) {
       return;
     }
     event.preventDefault();
     event.stopPropagation();
+    selectCanvasGraphics([group.nodeId], [], {
+      scope: "direct",
+      clickTarget: "measurement",
+      measurementGroupId: group.id
+    });
     setLastCanvasClickTarget("measurement");
-    selectCanvasGraphics([group.nodeId], [], { scope: "direct" });
+    setSelectedMeasurementGroupId?.(group.id);
     setInspectorTab("device");
     setSelectedDeviceInfoView("measurement");
     const startPoint = screenToSvgPoint(svgRef.current, event.clientX, event.clientY);

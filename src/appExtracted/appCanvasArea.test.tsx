@@ -1247,4 +1247,44 @@ describe("Phase 3B 画布 SVG 分层渲染解耦", () => {
     expect(html).toContain('class="measurement-layer"');
     expect(html).toContain('data-group-id="mg-1"');
   });
+
+  it("点击量测框（lastCanvasClickTarget === measurement）时，设备本体不显示选中框与变换手柄", () => {
+    const node = {
+      id: "n-electrolyzer",
+      kind: "ac-electrolyzer",
+      name: "交流电制氢-1",
+      position: { x: 400, y: 300 },
+      size: { width: 120, height: 80 },
+      rotation: 0,
+      scale: 1,
+      terminals: [],
+      params: {}
+    };
+    const makeScope = (clickTarget: "device" | "measurement") => ({
+      ...baseScope(HORIZONTAL_ANCHOR, "translate(140, 80)"),
+      isEditMode: true,
+      lastCanvasClickTarget: clickTarget,
+      selectedNodeId: node.id,
+      selectedNodeIdSet: new Set([node.id]),
+      selectedNodeCount: 1,
+      activeLayerNodeIdSet: new Set([node.id]),
+      detailedViewportNodes: [node],
+      visibleNodes: [node],
+      deviceMeasurementsVisible: true,
+      visibleMeasurementGroups: [{ id: "mg-1", nodeId: node.id }],
+      renderMeasurementGroup: (group: { id: string }) => (
+        <g key={group.id} className={`measurement-group ${clickTarget === "measurement" ? "selected focused" : ""}`}>
+          {clickTarget === "measurement" && <rect className="measurement-group-selection-outline" />}
+        </g>
+      )
+    });
+
+    const deviceHtml = renderToStaticMarkup(<MemoizedCanvasArea scope={makeScope("device")} />);
+    expect(deviceHtml).toContain("transform-handles");
+    expect(deviceHtml).not.toContain("measurement-group-selection-outline");
+
+    const measurementHtml = renderToStaticMarkup(<MemoizedCanvasArea scope={makeScope("measurement")} />);
+    expect(measurementHtml).not.toContain("transform-handles");
+    expect(measurementHtml).toContain("measurement-group-selection-outline");
+  });
 });

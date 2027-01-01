@@ -9,6 +9,7 @@ import {
   nodeLabelDisplayMode,
   nodeLabelFontSize,
   nodeLabelOffset,
+  nodeLabelOffsetScale,
   nodeLabelExplicitColor,
   nodeLabelRotationFromPoint,
   nodeLabelShouldRender,
@@ -28,7 +29,7 @@ import { DEFAULT_DEVICE_LABEL_FONT_SIZE, type ModelNode } from "./model";
 
 const node = (over: Record<string, unknown> = {}): ModelNode => ({
   id: "n",
-  kind: "ac-bus",
+  kind: "ac-load",
   name: "母线1",
   nodeNumber: "n",
   acTopologyNode: 0,
@@ -662,5 +663,36 @@ describe("nodeLabelTransform / nodeLabelCanvasCenter：偏移量按轴乘缩放"
     const n = node();
     expect(nodeLabelCanvasCenter(n)).not.toBe(nodeLabelCanvasCenter(n));
     expect(nodeLabelCanvasCenter(n)).toEqual(nodeLabelCanvasCenter(n));
+  });
+});
+
+describe("线状母线图元：标签偏移与字号不随拉长倍率放大", () => {
+  test("拉长直流/交流母线（scaleX=17.8）时，标签偏移与字号保持 1:1 画布像素语义", () => {
+    const dcBus = node({
+      kind: "dc-bus-vertical",
+      position: { x: 1424, y: 640 },
+      size: { width: 150, height: 36 },
+      scale: 17.8,
+      scaleX: 17.8,
+      scaleY: 1,
+      params: { _labelX: "1300", _labelY: "-22", _labelFontSize: "14" }
+    });
+    expect(nodeLabelOffsetScale(dcBus)).toEqual({ x: 1, y: 1 });
+    expect(nodeLabelTransform(dcBus)).toBe("translate(1300 -22)");
+    expect(nodeLabelCanvasCenter(dcBus)).toEqual({ x: 2724, y: 618 });
+    expect(nodeLabelFontSize(dcBus)).toBe(14);
+
+    const acBus = node({
+      kind: "ac-bus-vertical",
+      position: { x: 2040, y: 1190 },
+      size: { width: 150, height: 36 },
+      scale: 11.86667,
+      scaleX: 11.86667,
+      scaleY: 1,
+      params: { _labelX: "-780", _labelY: "-22", _labelFontSize: "14" }
+    });
+    expect(nodeLabelOffsetScale(acBus)).toEqual({ x: 1, y: 1 });
+    expect(nodeLabelCanvasCenter(acBus)).toEqual({ x: 1260, y: 1168 });
+    expect(nodeLabelFontSize(acBus)).toBe(14);
   });
 });

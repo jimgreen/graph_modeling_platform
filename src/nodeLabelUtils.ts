@@ -11,6 +11,7 @@ import {
   type ModelNode,
   type Point
 } from "./model.ts";
+import { isLineSegmentBusNode } from "./routing/routeGeometryPrimitives.ts";
 import { formatSvgNumber } from "./svgUtils.ts";
 
 export type NodeLabelDisplayMode = "always" | "hidden" | "follow";
@@ -102,18 +103,33 @@ export function nodeLabelVerticalTokenY(index: number, count: number, node: Mode
 
 /* 变换与几何 */
 
+/**
+ * 节点标签偏移在画布上的缩放系数：
+ * 线状母线（isLineSegmentBusNode）通过拉大 scaleX/scaleY 改变母排长度，
+ * 其标签偏移应按 1:1 画布像素解释，避免母线拉长十几倍时把标签甩飞出画布。
+ */
+export function nodeLabelOffsetScale(node: ModelNode): Point {
+  if (isLineSegmentBusNode(node)) {
+    return { x: 1, y: 1 };
+  }
+  return {
+    x: getSafeNodeScaleX(node),
+    y: getSafeNodeScaleY(node)
+  };
+}
+
 export const nodeLabelTransform = (node: ModelNode) => {
   const offset = nodeLabelOffset(node);
-  const scaleX = getSafeNodeScaleX(node);
-  const scaleY = getSafeNodeScaleY(node);
-  return `translate(${formatSvgNumber(offset.x * scaleX)} ${formatSvgNumber(offset.y * scaleY)})`;
+  const scale = nodeLabelOffsetScale(node);
+  return `translate(${formatSvgNumber(offset.x * scale.x)} ${formatSvgNumber(offset.y * scale.y)})`;
 };
 
 export function nodeLabelCanvasCenter(node: ModelNode): Point {
   const offset = nodeLabelOffset(node);
+  const scale = nodeLabelOffsetScale(node);
   return {
-    x: node.position.x + offset.x * getSafeNodeScaleX(node),
-    y: node.position.y + offset.y * getSafeNodeScaleY(node)
+    x: node.position.x + offset.x * scale.x,
+    y: node.position.y + offset.y * scale.y
   };
 }
 
@@ -129,6 +145,10 @@ export function nodeLabelTextAnchor(node: ModelNode) {
 
 export function nodeLabelFontSize(node: ModelNode) {
   const baseSize = numericNodeParam(node, "_labelFontSize", DEFAULT_DEVICE_LABEL_FONT_SIZE);
+  // 线状母线拉长母排长度时，不随拉长倍率放大字号
+  if (isLineSegmentBusNode(node)) {
+    return baseSize;
+  }
   const scaleX = getSafeNodeScaleX(node);
   const scaleY = getSafeNodeScaleY(node);
   return baseSize * Math.sqrt(scaleX * scaleY);

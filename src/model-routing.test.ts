@@ -2193,7 +2193,7 @@ test("equalizes automatic bus connection landing points by stable edge order", (
   expect(firstPoint!.y).toBe(bus.position.y);
   expect(secondPoint!.y).toBe(bus.position.y);
   expect(firstPoint!.x).toBeLessThan(secondPoint!.x);
-  expect(secondPoint!.x - firstPoint!.x).toBe(320);
+  expect(secondPoint!.x - firstPoint!.x).toBe(360);
   expect(equalizeBusConnectionEdgeEndpointPoints([bus, first, second], equalized)).toEqual(equalized);
   const shuffled = equalizeBusConnectionEdgeEndpointPoints([bus, first, second], [...edges].reverse());
   expect(shuffled.slice().sort((left, right) => left.id.localeCompare(right.id))).toEqual(
@@ -4206,5 +4206,189 @@ describe("母线端子与线路落点", () => {
       const current = route[index];
       expect(previous.x === current.x || previous.y === current.y).toBe(true);
     }
+  });
+});
+
+describe("母线对侧紧邻设备与端点容器对外直连碰撞边界", () => {
+  test("母线对侧紧邻设备的 8px 空气净距穿透母线中心线时，不阻断母线另一侧直连", () => {
+    const bus = withHiddenDeviceLabel({
+      ...createDefaultNode("dc-bus", { x: 1424, y: 640 }),
+      id: "dc-bus-main",
+      size: { width: 800, height: 36 }
+    });
+    const upperBreaker = withHiddenDeviceLabel({
+      ...createDefaultNode("dc-breaker", { x: 1180, y: 522 }),
+      id: "upper-dc-breaker",
+      size: { width: 150, height: 96 },
+      rotation: 90
+    });
+    // 母线下方紧贴的断路器：本体顶边在 y = 719 - 75 = 644（严格位于母线中心 y=640 下方 4px），
+    // 其 8px 外扩障碍盒顶边在 y = 636，会穿透母线中心线，但不应阻断上方直连到 y = 640。
+    const oppositeBreaker = withHiddenDeviceLabel({
+      ...createDefaultNode("dc-breaker", { x: 1210, y: 719 }),
+      id: "opposite-dc-breaker",
+      size: { width: 150, height: 96 },
+      rotation: 90
+    });
+    const nodes = [bus, upperBreaker, oppositeBreaker];
+    const sourcePoint = getTerminalPoint(upperBreaker, "t2");
+    const targetPoint = projectPointToBusCenterline(bus, { x: sourcePoint.x, y: bus.position.y });
+    const draftEdge: Edge = {
+      id: "edge-upper-to-bus",
+      sourceId: upperBreaker.id,
+      targetId: bus.id,
+      sourceTerminalId: "t2",
+      targetPoint
+    };
+
+    const prepared = prepareConnectionEdgeForCommit(nodes, [draftEdge], draftEdge.id, { width: 2200, height: 1200 });
+    expect(prepared.ok).toBe(true);
+    expect(prepared.issues).toEqual([]);
+    expect(prepared.edge?.routePoints).toEqual([sourcePoint, targetPoint]);
+  });
+
+  test("真正穿越邻近设备零边距本体的直连线仍严格阻断并自动绕避", () => {
+    const bus = withHiddenDeviceLabel({
+      ...createDefaultNode("dc-bus", { x: 1424, y: 640 }),
+      id: "dc-bus-strict",
+      size: { width: 800, height: 36 }
+    });
+    const upperBreaker = withHiddenDeviceLabel({
+      ...createDefaultNode("dc-breaker", { x: 1180, y: 420 }),
+      id: "upper-strict-breaker",
+      size: { width: 150, height: 96 },
+      rotation: 90
+    });
+    // 情形 A：障碍设备真实本体位于 y ∈ [510, 610]，严格横挡在直连路径 y ∈ [495, 640] 上，自动布线不可直线穿越
+    const middleBlockingBreaker = withHiddenDeviceLabel({
+      ...createDefaultNode("dc-breaker", { x: 1180, y: 560 }),
+      id: "middle-blocking-breaker",
+      size: { width: 100, height: 96 },
+      rotation: 90
+    });
+    const sourcePoint = getTerminalPoint(upperBreaker, "t2");
+    const targetPoint = projectPointToBusCenterline(bus, { x: sourcePoint.x, y: bus.position.y });
+    const edge: Edge = {
+      id: "edge-through-body",
+      sourceId: upperBreaker.id,
+      targetId: bus.id,
+      sourceTerminalId: "t2",
+      targetPoint
+    };
+
+    const routed = routeEdgesForRendering([bus, upperBreaker, middleBlockingBreaker], [edge], { width: 2200, height: 1200 })[0];
+    expect(routed?.points.length).toBeGreaterThan(2);
+    expect(routed?.points).not.toEqual([sourcePoint, targetPoint]);
+    expect(routeIntersectsSpecificNodes([sourcePoint, targetPoint], edge, [middleBlockingBreaker])).toBe(true);
+
+    // 情形 B：对侧设备零边距本体直接侵占母线落点 y = 640（顶边在 y = 635 < 640），
+    // 即使落点也在外扩盒内，也必须因零边距本体碰撞被严格阻断（绝不误放行）。
+    const overlappingBreaker = withHiddenDeviceLabel({
+      ...createDefaultNode("dc-breaker", { x: 1210, y: 710 }),
+      id: "overlapping-dc-breaker",
+      size: { width: 150, height: 96 },
+      rotation: 90
+    });
+    const preparedBlocked = prepareConnectionEdgeForCommit(
+      [bus, upperBreaker, overlappingBreaker],
+      [edge],
+      edge.id,
+      { width: 2200, height: 1200 }
+    );
+    expect(preparedBlocked.ok).toBe(false);
+    expect(preparedBlocked.issues.some((issue) => issue.type === "blocked-by-node" && issue.nodeId === overlappingBreaker.id)).toBe(true);
+  });
+
+  test("端点容器紧包内部成员从底边对外端子直连母线时，内部成员与母线对侧设备均不阻断出线", () => {
+    const bus = withHiddenDeviceLabel({
+      ...createDefaultNode("dc-bus", { x: 1424, y: 640 }),
+      id: "dc-bus-container",
+      size: { width: 800, height: 36 }
+    });
+    const containerBase = createDefaultNode("ac-endpoint-container", { x: 1180, y: 482 });
+    const container: ModelNode = withHiddenDeviceLabel({
+      ...containerBase,
+      id: "dc-endpoint-box",
+      size: { width: 150, height: 240 },
+      terminals: [
+        {
+          ...(containerBase.terminals[0] ?? { id: "t1", label: "1", type: "dc" as const, nodeNumber: "1" }),
+          id: "t1",
+          type: "dc",
+          anchor: { x: 0, y: 0.5 }
+        }
+      ]
+    });
+    const innerBreaker = withHiddenDeviceLabel({
+      ...createDefaultNode("dc-breaker", { x: 1180, y: 522 }),
+      id: "inner-dc-breaker",
+      containerId: container.id,
+      size: { width: 150, height: 96 },
+      rotation: 90
+    });
+    const oppositeBreaker = withHiddenDeviceLabel({
+      ...createDefaultNode("dc-breaker", { x: 1210, y: 719 }),
+      id: "opposite-dc-breaker-2",
+      size: { width: 150, height: 96 },
+      rotation: 90
+    });
+    const nodes = [bus, container, innerBreaker, oppositeBreaker];
+    const sourcePoint = getTerminalPoint(container, "t1");
+    const targetPoint = projectPointToBusCenterline(bus, { x: sourcePoint.x, y: bus.position.y });
+    const draftEdge: Edge = {
+      id: "edge-container-to-bus",
+      sourceId: container.id,
+      targetId: bus.id,
+      sourceTerminalId: "t1",
+      targetPoint
+    };
+
+    const prepared = prepareConnectionEdgeForCommit(nodes, [draftEdge], draftEdge.id, { width: 2200, height: 1200 });
+    expect(prepared.ok).toBe(true);
+    expect(prepared.issues).toEqual([]);
+    expect(prepared.edge?.routePoints).toEqual([sourcePoint, targetPoint]);
+  });
+
+  test("长母线（大 scaleX）带端部标签偏移时，视觉边界不暴涨且边界夹取不甩飞母线", () => {
+    const dcBus: ModelNode = {
+      ...createDefaultNode("dc-bus-vertical", { x: 1424, y: 640 }),
+      id: "long-dc-bus-bounds",
+      size: { width: 150, height: 36 },
+      rotation: 0,
+      scale: 17.8,
+      scaleX: 17.8,
+      scaleY: 1,
+      params: {
+        ...createDefaultNode("dc-bus-vertical", { x: 1424, y: 640 }).params,
+        _labelVisible: "1",
+        _labelX: "1300",
+        _labelY: "-22",
+        _labelFontSize: "14"
+      }
+    };
+    const dcBounds = calculateNodeVisualBounds(dcBus);
+    expect(dcBounds.left).toBeGreaterThanOrEqual(80);
+    expect(dcBounds.right).toBeLessThan(2900);
+
+    const acBus: ModelNode = {
+      ...createDefaultNode("ac-bus-vertical", { x: 2040, y: 1190 }),
+      id: "long-ac-bus-bounds",
+      size: { width: 150, height: 36 },
+      rotation: 0,
+      scale: 11.86667,
+      scaleX: 11.86667,
+      scaleY: 1,
+      params: {
+        ...createDefaultNode("ac-bus-vertical", { x: 2040, y: 1190 }).params,
+        _labelVisible: "1",
+        _labelX: "-780",
+        _labelY: "-22",
+        _labelFontSize: "14"
+      }
+    };
+    const acBounds = calculateNodeVisualBounds(acBus);
+    expect(acBounds.left).toBeGreaterThan(1100);
+    expect(acBounds.right).toBeLessThan(3000);
+    expect(clampNodePositionToBounds(acBus, { width: 3020, height: 1670 }, acBus.position)).toEqual({ x: 2040, y: 1190 });
   });
 });

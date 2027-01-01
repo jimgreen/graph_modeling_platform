@@ -230,7 +230,7 @@ export function createPlaceFloatingToolbar(__appScope: ToolbarHookScope) {
 
 export function createRenderMeasurementGroup(__appScope: ToolbarHookScope) {
   return (group: MeasurementGroup) => {
-  const { beginMeasurementDrag, customTheme, finishMeasurementDrag, dragging, draggingNodeIdSet, formatSvgNumber, g, measurementGroupBackgroundColor, measurementGroupBorderColor, measurementGroupBorderDashArray, measurementGroupBorderWidth, measurementGroupCanvasPosition, measurementGroupRenderMetrics, openMeasurementEditorForNode, rect, selectedMeasurementGroup, text, themeMode, themedMeasurementTextColor, title, visibleNodeById } = __appScope;
+  const { beginMeasurementDrag, customTheme, finishMeasurementDrag, dragging, draggingNodeIdSet, formatSvgNumber, g, lastCanvasClickTarget, measurementGroupBackgroundColor, measurementGroupBorderColor, measurementGroupBorderDashArray, measurementGroupBorderWidth, measurementGroupCanvasPosition, measurementGroupRenderMetrics, openMeasurementEditorForNode, rect, selectedMeasurementGroup, text, themeMode, themedMeasurementTextColor, title, visibleNodeById } = __appScope;
 
     const node = visibleNodeById.get(group.nodeId);
     if (!node || !group.visible) {
@@ -245,10 +245,12 @@ export function createRenderMeasurementGroup(__appScope: ToolbarHookScope) {
       return null;
     }
     const position = measurementGroupCanvasPosition(node, group);
+    const isSelectedMeasurement = selectedMeasurementGroup?.id === group.id;
+    const isFocusedMeasurement = isSelectedMeasurement && lastCanvasClickTarget === "measurement";
     return (
       <g
         key={group.id}
-        className={`measurement-group ${selectedMeasurementGroup?.id === group.id ? "selected" : ""} ${draggingOrigin ? "drag-origin" : ""}`}
+        className={`measurement-group ${isSelectedMeasurement ? "selected" : ""} ${isFocusedMeasurement ? "focused" : ""} ${draggingOrigin ? "drag-origin" : ""}`}
         transform={`translate(${formatSvgNumber(position.x)} ${formatSvgNumber(position.y)})`}
         data-export-measurement-group-id={group.id}
         data-export-device-id={node.id}
@@ -277,6 +279,16 @@ export function createRenderMeasurementGroup(__appScope: ToolbarHookScope) {
           strokeWidth={measurementGroupBorderWidth(group)}
           strokeDasharray={measurementGroupBorderDashArray(group)}
         />
+        {isFocusedMeasurement && (
+          <rect
+            className="measurement-group-selection-outline"
+            x={formatSvgNumber(-metrics.width / 2 - 4)}
+            y={formatSvgNumber(-metrics.height / 2 - 4)}
+            width={formatSvgNumber(metrics.width + 8)}
+            height={formatSvgNumber(metrics.height + 8)}
+            rx="5"
+          />
+        )}
         {metrics.rows.map((row: MeasurementGroupRenderRow, index: number) => {
           const col = metrics.columns <= 1 ? 0 : index % metrics.columns;
           const rowIndex = metrics.columns <= 1 ? index : Math.floor(index / metrics.columns);

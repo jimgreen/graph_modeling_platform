@@ -256,15 +256,15 @@ describe("pointOnBusForSnap：母线吸附命中判定", () => {
 
   test("缩放过的母线按缩放后的尺寸判定", () => {
     const scaled = bus({ scale: 2 });
-    // 半宽 100 → 200，容差 18 → 218 内命中
-    expect(pointOnBusForSnap(scaled, { x: 100 + 170, y: 100 })).not.toBeNull();
-    expect(pointOnBusForSnap(scaled, { x: 100 + 190, y: 100 })).toBeNull();
+    // 半宽 100 → 200，端头最大禁绘 20px → 可连半宽 180，加容差 18 → 198 内命中
+    expect(pointOnBusForSnap(scaled, { x: 100 + 190, y: 100 })).not.toBeNull();
+    expect(pointOnBusForSnap(scaled, { x: 100 + 205, y: 100 })).toBeNull();
   });
 
   test("负缩放按绝对值算（方向不该影响能否吸附）", () => {
     const negative = bus({ scale: -2 });
-    expect(pointOnBusForSnap(negative, { x: 100 + 170, y: 100 })).not.toBeNull();
-    expect(pointOnBusForSnap(negative, { x: 100 + 190, y: 100 })).toBeNull();
+    expect(pointOnBusForSnap(negative, { x: 100 + 190, y: 100 })).not.toBeNull();
+    expect(pointOnBusForSnap(negative, { x: 100 + 205, y: 100 })).toBeNull();
   });
 });
 

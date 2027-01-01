@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Modal, Select } from "antd";
 import { expandGlobalBoundaryDeletionNodeIds } from "../global-lines";
 import { CONTAINER_KINDS, modelAssociationDevicesModelTypeFailureMessage } from "../model";
+import { nodeLabelOffsetScale } from "../nodeLabelUtils";
 import {
   applyAddToContainer,
   applyRemoveFromContainer,
@@ -623,9 +624,13 @@ export function createSelectCanvasGraphics(__appScope: SelectionDragScope) {
   return (
     nodeIds: readonly string[] = [],
     edgeIds: readonly string[] = [],
-    options: { scope?: CanvasSelectionScope } = {}
+    options: {
+      scope?: CanvasSelectionScope;
+      clickTarget?: "device" | "measurement" | null;
+      measurementGroupId?: string | null;
+    } = {}
   ) => {
-  const { canvasSelectionShortcutActiveRef, expandActiveGroupSelection, resolveCanvasSelection, setCanvasSelectionScope, setSelectedEdgeId, setSelectedEdgeIds, setSelectedNodeIds } = __appScope;
+  const { canvasSelectionShortcutActiveRef, expandActiveGroupSelection, resolveCanvasSelection, setCanvasSelectionScope, setLastCanvasClickTarget, setSelectedEdgeId, setSelectedEdgeIds, setSelectedMeasurementGroupId, setSelectedNodeIds } = __appScope;
     const scope = options.scope ?? "group";
     const selection = scope === "direct"
       ? resolveCanvasSelection([], nodeIds, edgeIds, "direct")
@@ -635,6 +640,16 @@ export function createSelectCanvasGraphics(__appScope: SelectionDragScope) {
     setSelectedNodeIds(selection.nodeIds);
     setSelectedEdgeIds(selection.edgeIds);
     setSelectedEdgeId(selection.edgeIds[0] ?? "");
+    if (options.clickTarget === "measurement") {
+      setLastCanvasClickTarget?.("measurement");
+      setSelectedMeasurementGroupId?.(options.measurementGroupId ?? null);
+    } else if (options.clickTarget !== undefined) {
+      setLastCanvasClickTarget?.(options.clickTarget);
+      setSelectedMeasurementGroupId?.(null);
+    } else {
+      setLastCanvasClickTarget?.(selection.nodeIds.length > 0 ? "device" : null);
+      setSelectedMeasurementGroupId?.(null);
+    }
     return selection;
   };
 }
@@ -844,13 +859,14 @@ export function createStartNodeLabelDrag(__appScope: SelectionDragScope) {
     selectCanvasGraphics([node.id], [], { scope: "direct" });
     setInspectorTab("graph");
     activateInspectorFromCanvas();
+    const labelScale = nodeLabelOffsetScale(node);
     setNodeLabelDrag({
       nodeId: node.id,
       pointerId: event.pointerId,
       startPoint: point,
       startOffset: nodeLabelOffset(node),
-      scaleX: getSafeNodeScaleX(node),
-      scaleY: getSafeNodeScaleY(node)
+      scaleX: labelScale.x,
+      scaleY: labelScale.y
     });
     event.currentTarget.setPointerCapture(event.pointerId);
   };
@@ -1851,21 +1867,24 @@ export function createFinishMarqueeSelection(__appScope: SelectionDragScope) {
 
 export function createDeleteSelection(__appScope: SelectionDragScope) {
   return async () => {
-  const { activeSelectedEdgeIds, activeSelectedNodeIds, deleteNodesWithConnectedEdges, edgeById, edgeListForNodeIds, edges, groups, lastCanvasClickTarget, markBusTerminalSyncDirtyForEdges, markRouteEdgesDirty, markStoredRouteEdgesDirty, nodes, normalizeModelGroups, normalizeProjectMeasurements, pushUndoSnapshot, removeGraphicsFromGroups, setCanvasSelectionScope, setEdges, setGraphArrays, setGroups, setLastCanvasClickTarget, setProjectMeasurements, setSelectedEdgeId, setSelectedEdgeIds, setSelectedNodeIds, showGlobalMessage, syncGlobalLineProjectNodes, writeOperationLog } = __appScope;
+  const { activeSelectedEdgeIds, activeSelectedNodeIds, deleteNodesWithConnectedEdges, edgeById, edgeListForNodeIds, edges, groups, lastCanvasClickTarget, markBusTerminalSyncDirtyForEdges, markRouteEdgesDirty, markStoredRouteEdgesDirty, nodes, normalizeModelGroups, normalizeProjectMeasurements, pushUndoSnapshot, removeGraphicsFromGroups, selectedMeasurementGroupId, setCanvasSelectionScope, setEdges, setGraphArrays, setGroups, setLastCanvasClickTarget, setProjectMeasurements, setSelectedEdgeId, setSelectedEdgeIds, setSelectedMeasurementGroupId, setSelectedNodeIds, showGlobalMessage, syncGlobalLineProjectNodes, writeOperationLog } = __appScope;
     // 量测框点击 → 仅删量测，保留设备
     if (lastCanvasClickTarget === "measurement" && activeSelectedNodeIds.length > 0) {
       const targetNodeIds = new Set(activeSelectedNodeIds);
       pushUndoSnapshot();
       setProjectMeasurements((current: ProjectMeasurementConfig) => ({
         version: 1,
-        groups: (current?.groups ?? []).filter((g: MeasurementGroup) => !targetNodeIds.has(g.nodeId))
+        groups: (current?.groups ?? []).filter((g: MeasurementGroup) =>
+          selectedMeasurementGroupId ? g.id !== selectedMeasurementGroupId : !targetNodeIds.has(g.nodeId)
+        )
       }));
       setCanvasSelectionScope("group");
       setSelectedNodeIds([]);
       setSelectedEdgeId("");
       setSelectedEdgeIds([]);
       setLastCanvasClickTarget(null);
-      writeOperationLog(`删除 ${targetNodeIds.size} 个图元的量测`);
+      setSelectedMeasurementGroupId?.(null);
+      writeOperationLog(selectedMeasurementGroupId ? "删除 1 个量测框" : `删除 ${targetNodeIds.size} 个图元的量测`);
       return;
     }
     if (activeSelectedNodeIds.length === 0 && activeSelectedEdgeIds.length === 0) {

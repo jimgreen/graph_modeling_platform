@@ -1409,10 +1409,13 @@ const BUS_TERMINAL_TYPE_BY_COMPONENT_LIBRARY: Readonly<Record<string, TerminalTy
 const BOUNDARY_BUS_COMPONENT_LIBRARIES = new Set(["hydrostorage", "heatstorage"]);
 
 /**
- * 母线两端禁绘区比例（占母线长度）。默认 0.1，即母线可连接点范围为长度的 10%~90%，
- * 两端各 10% 不允许作为连接点。绘制连接 / 自动对齐 / 自动散开共用此单一来源。
+ * 母线两端禁绘区比例（占母线长度）。默认 0.1，同时受 BUS_CONNECTABLE_MAX_END_INSET_PX 像素上限约束，
+ * 避免母线拉长后两端按纯比例产生上百像素不可连死区。绘制连接 / 自动对齐 / 自动散开共用此单一来源。
  */
 export let BUS_CONNECTABLE_INSET_RATIO = 0.1;
+
+/** 线型母线单侧端头禁绘区最大像素上限（默认比例下覆盖端帽圆角即可，保持长母线杆身全段可直连建端子）。 */
+export const BUS_CONNECTABLE_MAX_END_INSET_PX = 20;
 
 /** 调整母线禁绘区比例（0~0.45），非法值回落默认 0.1。 */
 export function setBusConnectableInsetRatio(ratio: number): void {
@@ -1420,8 +1423,16 @@ export function setBusConnectableInsetRatio(ratio: number): void {
 }
 
 /** 线型母线可连接半宽：母线半宽扣除两端禁绘区后，连接点相对母线中心的最大偏移量。 */
-export function busConnectableHalfWidth(halfWidth: number): number {
-  return Math.max(0, halfWidth * (1 - 2 * BUS_CONNECTABLE_INSET_RATIO));
+export function busConnectableHalfWidth(halfWidth: number, insetRatio = BUS_CONNECTABLE_INSET_RATIO): number {
+  const safeHalfWidth = Math.max(0, halfWidth);
+  const safeRatio = Number.isFinite(insetRatio) ? clampNumber(insetRatio, 0, 0.45) : BUS_CONNECTABLE_INSET_RATIO;
+  if (safeRatio <= 0) {
+    return safeHalfWidth;
+  }
+  const proportionalInset = safeHalfWidth * 2 * safeRatio;
+  // 默认比例（<=0.1）受端头像素上限约束，防止超长母线产生上百像素死区；显式设更大比例时尊重定制比例
+  const endInset = safeRatio <= 0.1 ? Math.min(proportionalInset, BUS_CONNECTABLE_MAX_END_INSET_PX) : proportionalInset;
+  return Math.max(0, safeHalfWidth - endInset);
 }
 
 type BusNodeIdentity = Pick<ModelNode, "kind"> & Partial<Pick<ModelNode, "params">>;
@@ -2825,7 +2836,7 @@ export function projectPointToBusCenterlineWithInset(node: ModelNode, point: Poi
     y: dx * Math.sin(radians) + dy * Math.cos(radians)
   };
   const halfWidth = (node.size.width * Math.abs(getNodeScaleX(node))) / 2;
-  const limit = Math.max(0, halfWidth * (1 - 2 * insetRatio));
+  const limit = busConnectableHalfWidth(halfWidth, insetRatio);
   const clampedX = clampNumber(local.x, -limit, limit);
   const forwardRadians = degreesToRadians(node.rotation);
   return {
@@ -3242,6 +3253,10 @@ function routeNodeLabelVerticalSegments(text: string) {
 
 function routeNodeLabelFontSize(node: ModelNode) {
   const baseSize = numericNodeParamForRoute(node, "_labelFontSize", DEFAULT_DEVICE_LABEL_FONT_SIZE);
+  // 与 nodeLabelUtils.ts 保持同一口径：线状母线仅拉长母排，不放大标签字号与偏移
+  if (isLineSegmentBusNode(node)) {
+    return baseSize;
+  }
   const scaleX = getSafeNodeScaleX(node);
   const scaleY = getSafeNodeScaleY(node);
   return baseSize * Math.sqrt(scaleX * scaleY);
@@ -3249,6 +3264,12 @@ function routeNodeLabelFontSize(node: ModelNode) {
 
 function routeNodeLabelCanvasCenter(node: ModelNode, position = node.position): Point {
   const offset = routeNodeLabelOffset(node);
+  if (isLineSegmentBusNode(node)) {
+    return {
+      x: position.x + offset.x,
+      y: position.y + offset.y
+    };
+  }
   const scaleX = getSafeNodeScaleX(node);
   const scaleY = getSafeNodeScaleY(node);
   return {
@@ -5843,7 +5864,7 @@ export function routeEdgesForStoredRendering(
     if (!hasManualRoute && (sourceIsFloating || targetIsFloating) && isOrthogonalDirectSegment(start, end)) {
       const directRoute = [start, end];
       const nonEndpointBlockers = avoidanceNodes.filter((node) => node.id !== source.id && node.id !== target.id);
-      if (!routeIntersectsBlockers(directRoute, nonEndpointBlockers, ROUTE_BLOCKER_PADDING, 0)) {
+      if (!firstEndpointAwareBlockerIntersection(directRoute, nonEndpointBlockers, source.id, target.id)) {
         return [{
           edgeId: edge.id,
           points: directRoute,
@@ -5856,7 +5877,7 @@ export function routeEdgesForStoredRendering(
     const alignedDirectRoute = buildAlignedOpposedDirectRoute(start, end, sourceNormal, targetNormal, bounds);
     if (!hasManualRoute && alignedDirectRoute) {
       const nonEndpointBlockers = avoidanceNodes.filter((node) => node.id !== source.id && node.id !== target.id);
-      if (!routeIntersectsBlockers(alignedDirectRoute, nonEndpointBlockers, ROUTE_BLOCKER_PADDING, 0)) {
+      if (!firstEndpointAwareBlockerIntersection(alignedDirectRoute, nonEndpointBlockers, source.id, target.id)) {
         return [{
           edgeId: edge.id,
           points: alignedDirectRoute,
@@ -6029,7 +6050,21 @@ function routeSegmentBlockerIntersectionBoxWithEndpointAwareness(
   if (routePoints && routeSegmentIsContinuousEndpointBusOverlap(routePoints, segmentIndex, node, sourceId, targetId)) {
     return null;
   }
-  return routeSegmentBlockerIntersectionBox(a, b, node);
+  const paddedBox = routeSegmentBlockerIntersectionBox(a, b, node);
+  if (!paddedBox) {
+    return null;
+  }
+  // 首末段的起点或终点本身落在邻近非端点图元外扩的 8px 空气净距内（例如母线对侧紧邻设备外扩后穿透母线中心线）时，
+  // 只要该段未触碰该图元的零边距真实本体/标签盒，就不因外扩空气边距阻断正常直连。
+  const endpointInsidePaddedBox =
+    node.id !== sourceId &&
+    node.id !== targetId &&
+    ((segmentIndex === 0 && pointInsideBox(a, paddedBox)) ||
+      (segmentIndex === lastSegmentIndex && pointInsideBox(b, paddedBox)));
+  if (endpointInsidePaddedBox && !routeSegmentBlockerIntersectionBox(a, b, node, 0)) {
+    return null;
+  }
+  return paddedBox;
 }
 
 function routeSegmentTouchesOnlyEndpointClearance(a: Point, b: Point, node: ModelNode) {
