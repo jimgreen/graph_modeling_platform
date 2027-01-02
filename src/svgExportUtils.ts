@@ -15,6 +15,7 @@ import {
   MEASUREMENT_LABEL_VISUAL_WIDTH,
   MEASUREMENT_VALUE_TOTAL_WIDTH,
   MEASUREMENT_CHAR_WIDTH_RATIO,
+  MEASUREMENT_VALUE_UNIT_GAP_FACTOR,
   MEASUREMENT_INTER_COLUMN_GAP,
   measurementVisualWidth,
   measurementPadTextToVisualWidth,
@@ -409,7 +410,7 @@ export function exportMeasurementGroupMetrics(node: ModelNode, group: Measuremen
   }
   const measurementFontScale = measurementFontScaleForNode(node);
   const formatValueText = measurementFormatValueText;
-  const rows = group.items.flatMap((item) => {
+  const rawRows = group.items.flatMap((item) => {
     const display = resolveMeasurementItemDisplay({ config: measurementConfig, node, group, item });
     if (!display.visible) {
       return [];
@@ -422,14 +423,28 @@ export function exportMeasurementGroupMetrics(node: ModelNode, group: Measuremen
       "",
       display.format
     );
-    // 与画布渲染保持一致：自定义格式保留其内容，但值列仍按定宽规则补齐。
-    const valueText = formatValueText(rawValueText, display.format);
     const unitText = group.unitVisible === false ? "" : display.unit;
-    return [{ item, display, labelText, valueText, unitText, fontSize: display.fontSize * measurementFontScale }];
+    return [{ item, display, rawFormat: display.format, labelText, rawValueText, unitText, fontSize: display.fontSize * measurementFontScale }];
   });
-  if (rows.length === 0) {
+  if (rawRows.length === 0) {
     return null;
   }
+  // 与画布渲染保持一致：按组内实际最大小数位数对齐小数列，消除多余尾随空格
+  let hasConcreteValue = false;
+  let maxConcreteDecimals = 0;
+  for (const row of rawRows) {
+    if (row.rawValueText === "--") continue;
+    hasConcreteValue = true;
+    const dotIndex = row.rawValueText.indexOf(".");
+    if (dotIndex >= 0) {
+      maxConcreteDecimals = Math.max(maxConcreteDecimals, row.rawValueText.length - dotIndex - 1);
+    }
+  }
+  const groupDecimalWidth = hasConcreteValue ? maxConcreteDecimals : undefined;
+  const rows = rawRows.map(({ rawFormat, rawValueText, ...rest }) => ({
+    ...rest,
+    valueText: formatValueText(rawValueText, rawFormat, groupDecimalWidth)
+  }));
   let maxFontSize = 0;
   for (const row of rows) if (row.fontSize > maxFontSize) maxFontSize = row.fontSize;
   const lineHeight = measurementRowLineHeight(maxFontSize);
@@ -507,7 +522,7 @@ export function buildExportMeasurementGroupMarkup(
       ? `<tspan class="measurement-label ml" x="${formatSvgNumber(labelEndX)}" text-anchor="end">${escapeXml(row.labelText)}</tspan>`
       : "";
     const valueMarkup = `<tspan class="measurement-value mv"${valueIdAttribute} x="${formatSvgNumber(labelEndX + metrics.interColumnGap)}" text-anchor="start" xml:space="preserve" ${itemMetadata}>${escapeXml(row.valueText)}</tspan>`;
-    const unitMarkup = `<tspan class="measurement-unit mu" dx="${formatSvgNumber(charWidthFor(row.fontSize) * 2)}" text-anchor="start">${escapeXml(row.unitText)}</tspan>`;
+    const unitMarkup = `<tspan class="measurement-unit mu" dx="${formatSvgNumber(charWidthFor(row.fontSize) * MEASUREMENT_VALUE_UNIT_GAP_FACTOR)}" text-anchor="start">${escapeXml(row.unitText)}</tspan>`;
     return `<text class="measurement-item mi" ${commonAttributes} y="${formatSvgNumber(textY)}" dominant-baseline="middle">${labelMarkup}${valueMarkup}${unitMarkup}</text>`;
   }).join("");
   const layerAttribute = options.layerId ? ` layer-id="${escapeXml(options.layerId)}"` : "";

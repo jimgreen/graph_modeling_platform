@@ -576,15 +576,22 @@ button:not(.ant-btn):disabled {
 
 .library-search {
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) 26px;
+  grid-template-columns: 14px minmax(0, 1fr) 18px;
   align-items: center;
-  gap: 6px;
-  margin: 0 14px 8px;
-  padding: 5px 7px;
+  gap: 5px;
+  height: 26px;
+  margin: 0 14px 6px;
+  padding: 0 7px;
   border: 1px solid #cbd5e1;
-  border-radius: 8px;
+  border-radius: 6px;
   color: #64748b;
   background: #ffffff;
+  box-sizing: border-box;
+}
+
+.library-search > svg {
+  width: 13px;
+  height: 13px;
 }
 
 .library-search:focus-within {
@@ -592,14 +599,18 @@ button:not(.ant-btn):disabled {
   box-shadow: 0 0 0 2px rgba(100, 116, 139, 0.12);
 }
 
-.library-search input {
+.library-search input,
+.library-search .ant-input {
   width: 100%;
   min-width: 0;
   height: 24px;
-  border: 0;
+  padding: 0 !important;
+  border: 0 !important;
   color: #0f172a;
-  background: transparent;
-  font-size: 13px;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-size: 11.5px;
+  line-height: 24px;
   outline: none;
 }
 
@@ -611,11 +622,11 @@ button:not(.ant-btn):disabled {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 18px;
+  height: 18px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: 4px;
   color: #64748b;
   background: transparent;
 }
@@ -13710,24 +13721,36 @@ body.canvas-drawing-mode .image-picker-backdrop * {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  height: 26px;
   margin-bottom: 6px;
-  padding: 6px 8px;
+  padding: 0 7px;
   border: 1px solid #d7e0ec;
-  border-radius: 7px;
+  border-radius: 6px;
   background: #ffffff;
   color: #64748b;
+  box-sizing: border-box;
 }
 
-.element-tree-search input {
+.element-tree-search > svg {
+  width: 13px;
+  height: 13px;
+}
+
+.element-tree-search input,
+.element-tree-search .ant-input {
   width: 100%;
   min-width: 0;
-  border: 0;
+  height: 24px;
+  padding: 0 !important;
+  border: 0 !important;
   outline: none;
   color: #0f172a;
-  background: transparent;
-  font-size: 12px;
-  font-weight: 700;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-size: 11.5px;
+  line-height: 24px;
+  font-weight: 600;
 }
 
 .element-tree-search input::placeholder {
@@ -13737,10 +13760,11 @@ body.canvas-drawing-mode .image-picker-backdrop * {
 .element-tree-search button {
   display: inline-grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
   border: 0;
-  border-radius: 5px;
+  border-radius: 4px;
   color: #64748b;
   background: transparent;
 }
@@ -20979,7 +21003,7 @@ body.canvas-drawing-mode .image-picker-backdrop * {
   animation: ai-spin-kf 1s linear infinite;
 }
 
-.plugin-floating-toolbar { position: fixed; right: calc(var(--right-panel-width, 224px) + 11px); top: 50%; transform: translateY(-50%); z-index: 1200; width: 35px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.plugin-floating-toolbar { position: fixed; right: calc(var(--right-panel-width, 224px) + 11px); top: max(calc(var(--topbar-height, 112px) + 92px), 50%); transform: translateY(-50%); z-index: 65; width: 35px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .plugin-floating-toolbar-handle { width: 35px; height: 12px; display: flex; align-items: center; justify-content: center; font-size: 9px; line-height: 1; letter-spacing: -1px; color: inherit; opacity: 0.55; cursor: move; user-select: none; touch-action: none; }
 .plugin-floating-toolbar button { width: 35px; height: 35px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 16px; line-height: 1; border: 1px solid var(--border-color, #d9d9d9); border-radius: 6px; cursor: pointer; }
 .plugin-floating-toolbar button.active { outline: 2px solid var(--primary-color, #1677ff); }
@@ -22169,6 +22193,7 @@ html[data-color-scheme="dark"] .ribbon-shell .ribbon-qat-btn,
 html[data-color-scheme="dark"] .ribbon-strip .ribbon-btn-lg.topbar-primary-button,
 html[data-color-scheme="dark"] .ribbon-strip .ribbon-btn-sm.topbar-primary-button,
 html[data-color-scheme="dark"] .ribbon-strip #topbar-export.topbar-primary-button,
+html[data-color-scheme="dark"] .ribbon-strip .action-cluster .ribbon-dropdown-btn.topbar-dropdown-trigger,
 html[data-color-scheme="dark"] .ribbon-strip .topbar-space-actions .topbar-primary-button,
 html[data-color-scheme="dark"] .ribbon-strip .topbar-space-actions-compact > .topbar-dropdown-trigger {
   background: transparent !important;
@@ -22180,6 +22205,7 @@ html[data-color-scheme="dark"] .ribbon-shell .ribbon-qat-btn:not(:disabled):hove
 html[data-color-scheme="dark"] .ribbon-strip .ribbon-btn-lg.topbar-primary-button:not(:disabled):hover,
 html[data-color-scheme="dark"] .ribbon-strip .ribbon-btn-sm.topbar-primary-button:not(:disabled):hover,
 html[data-color-scheme="dark"] .ribbon-strip #topbar-export.topbar-primary-button:not(:disabled):hover,
+html[data-color-scheme="dark"] .ribbon-strip .action-cluster .ribbon-dropdown-btn.topbar-dropdown-trigger:not(:disabled):hover,
 html[data-color-scheme="dark"] .ribbon-strip .topbar-space-actions .topbar-primary-button:not(:disabled):hover,
 html[data-color-scheme="dark"] .ribbon-strip .topbar-space-actions-compact > .topbar-dropdown-trigger:not(:disabled):hover {
   background: color-mix(in srgb, var(--ql-txt, #ffffff) 10%, transparent) !important;

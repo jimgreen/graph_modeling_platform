@@ -72,11 +72,10 @@ export function clearTourSeen(): void {
 const TOUR_STEPS: Step[] = [
   {
     target: ".library-panel",
-    title: "左侧：模型库 / 图元库 / 模板库",
+    title: "左侧：方案与模型库",
     content:
-      "· 模型库：管方案与模型\n" +
-      "· 图元库：各种设备与图元，放到画布上就能用\n" +
-      "· 模板库：现成的图模板，放一个能快速出图",
+      "· 管理当前空间下的方案目录与全部模型\n" +
+      "· 支持按厂站 / 馈线 / 台区 / 微网筛选与快速搜索",
     placement: "right"
   },
   {
@@ -92,12 +91,12 @@ const TOUR_STEPS: Step[] = [
     placement: "bottom"
   },
   {
-    target: ".viewport-controls",
-    title: "画布下方的工具",
+    target: ".ribbon-tabs",
+    title: "顶栏标签：图元库 / 模板库 / 视图",
     content:
-      "底部这排是画布工具：适配视图、缩放、小地图、收紧画布。\n" +
-      "选中设备后，这里还会多出组合 / 层级 / 对齐等操作。",
-    placement: "top"
+      "· 切到「图元库 / 模板库」悬停类卡片即可点放或拖拽设备\n" +
+      "· 切到「视图」可执行适配画布、缩放、小地图与收紧画布",
+    placement: "bottom"
   },
   {
     target: ".inspector-panel",
@@ -111,18 +110,16 @@ const TOUR_STEPS: Step[] = [
     title: "保存与导出",
     content:
       "画完记得保存：点这里，或者按 Ctrl+S。\n" +
-      "导出成 E 文件 / CIM-XML / SVG 用右边的「导出文件」。",
+      "导出 E 文件 / CIM-XML / SVG 与发送模型均在「文件」标签页。",
     placement: "bottom"
   },
   {
     target: ".topbar-button-groups",
-    title: "常用功能都在这条顶栏",
+    title: "常用功能都在功能区",
     content:
-      "· 图层管理 / 显示与配色 / 量测\n" +
-      "· 全网拓扑 / 全局线路（跨模型）\n" +
-      "· 导出：E 文件 / CIM-XML / SVG\n" +
-      "左侧「模型库」管方案与模型，右侧面板改属性；\n" +
-      "想快速出一张图，右键用「图模板」。",
+      "· 开始：剪贴板、组合/层级/对齐/旋转、图层与单显名\n" +
+      "· 拓扑 / 视图：全网拓扑、全局线路、配色、量测与视口缩放\n" +
+      "· 文件 / 工具：导入导出、空间管理、图标库与界面定制",
     placement: "bottom"
   }
 ];
