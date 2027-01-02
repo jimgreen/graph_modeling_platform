@@ -165,7 +165,7 @@ export function areCanvasPropsEqual(prevProps: any, nextProps: any) {
     'dragPreviewEdgeRoutes', 'dragGhostEdgeRoutes',
     'useSimplifiedCanvasNodes', 'useSimplifiedCanvasRoutes', 'useSimplifiedSelectedCanvasNodes',
     'lodCanvasNodeChunks', 'lodCanvasRouteChunks', 'lodSelectedNodeMarkup',
-    'busContactTerminalKeys',
+    'busContactTerminalKeys', 'busContactTerminalPoints', 'connectedTerminalKeys', 'overlappedTerminalKeys',
     'draggingDelta', 'smartAlignmentGuides', 'connectSource', 'libraryPlacement',
     'canvasBackgroundColor', 'canvasBackgroundImageUrl', 'canvasBackgroundImageFit', 'backgroundPageRender',
     'colorDisplayMode', 'colorPalette', 'deviceLabelsVisible', 'deviceMeasurementsVisible',
@@ -291,6 +291,8 @@ export const CanvasGraphContentLayer = memo(function CanvasGraphContentLayerInne
     terminalPressPreviewEdgeIdSet,
     overlappedTerminalKeys,
     busContactTerminalKeys,
+    busContactTerminalPoints,
+    connectedTerminalKeys,
     staticButtonVisual,
     TRANSFORM_ROTATE_STEM_START,
     TRANSFORM_ROTATE_STEM_END,
@@ -1298,7 +1300,22 @@ export const CanvasGraphContentLayer = memo(function CanvasGraphContentLayerInne
                 const isConnectCandidate = connectSource && !disabled && node.id !== connectSource.nodeId;
                 const terminalKey = `${node.id}:${terminal.id}`;
                 const busContacted = Boolean(busContactTerminalKeys?.has(terminalKey));
-                const overlapped = isEditMode && !busContacted && overlappedTerminalKeys.has(terminalKey);
+                const overlapped = !busContacted && overlappedTerminalKeys.has(terminalKey);
+                const connected = busContacted || overlapped || Boolean(connectedTerminalKeys?.has(terminalKey));
+                const terminalStatusClass = busContacted
+                  ? "bus-contacted connected"
+                  : overlapped
+                    ? "overlapped connected"
+                    : connected
+                      ? "connected"
+                      : "unconnected";
+                const terminalStatusLabel = busContacted
+                  ? "已直连母线"
+                  : overlapped
+                    ? "已咬合直连"
+                    : connected
+                      ? "已连接"
+                      : "未连接";
                 const displayTerminal = terminal;
                 const renderPoint = terminalRenderLocalPoint(
                   displayTerminal,
@@ -1345,11 +1362,11 @@ export const CanvasGraphContentLayer = memo(function CanvasGraphContentLayerInne
                       y2={stub.to.y}
                     />
                     <circle
-                      className={`terminal-dot ${terminal.type} ${busContacted ? "bus-contacted" : ""} ${overlapped ? "overlapped" : ""} ${disabled ? "disabled" : ""} ${isConnectCandidate ? "connect-candidate" : ""} ${isSingleMovableTerminal ? "single-movable" : ""}`}
+                      className={`terminal-dot ${terminal.type} ${terminalStatusClass} ${disabled ? "disabled" : ""} ${isConnectCandidate ? "connect-candidate" : ""} ${isSingleMovableTerminal ? "single-movable" : ""}`}
                       style={{ "--terminal-color": terminalDisplayColor } as CSSProperties}
                       cx="0"
                       cy="0"
-                      r={busContacted ? 7 : overlapped ? 7.2 : 6}
+                      r={busContacted ? 7 : overlapped ? 6.2 : connected ? 5 : 6}
                       onPointerDown={
                         isEditMode
                           ? (event) => readLatestScope(scope).handleTerminalPointerDown(event, node, terminal.id)
@@ -1358,8 +1375,8 @@ export const CanvasGraphContentLayer = memo(function CanvasGraphContentLayerInne
                     >
                       <title>
                         {isSingleMovableTerminal
-                          ? `${terminal.label} / ${terminal.type.toUpperCase()}（单击连线，按住可沿图元四周拖动）`
-                          : `${terminal.label} / ${terminal.type.toUpperCase()}`}
+                          ? `${terminal.label} / ${terminal.type.toUpperCase()} · ${terminalStatusLabel}（单击连线，按住可沿图元四周拖动）`
+                          : `${terminal.label} / ${terminal.type.toUpperCase()} · ${terminalStatusLabel}`}
                       </title>
                     </circle>
                   </g>
@@ -1443,6 +1460,20 @@ export const CanvasGraphContentLayer = memo(function CanvasGraphContentLayerInne
               nodeElement
             );
       })}
+      {/* 母线及母线类容器连接实心端子覆盖层：位于全部节点层之上，确保所有设备/联络线/自适应线路与母线连接状态一目了然且永不被母线本体遮挡 */}
+      {Array.isArray(busContactTerminalPoints) && busContactTerminalPoints.length > 0 && (
+        <g className="bus-connected-terminal-overlay-layer" pointerEvents="none">
+          {busContactTerminalPoints.map((dot: { key: string; x: number; y: number }) => (
+            <circle
+              key={`bus-dot-${dot.key}`}
+              className="bus-connected-terminal-dot"
+              cx={dot.x}
+              cy={dot.y}
+              r={5.8}
+            />
+          ))}
+        </g>
+      )}
       {/* 线路节点箭头覆盖层：本体（节点层）之上、交互覆盖物之下 —— 箭头在线路上方可见，
           又不会糊住设备符号与选框。开关关闭 / 无线路条目时输出 null，DOM 与之前逐字节一致。 */}
       {electricFlowLineLayerMarkup && (

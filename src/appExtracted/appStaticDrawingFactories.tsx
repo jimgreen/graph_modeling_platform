@@ -924,44 +924,79 @@ export function createComputeNodeDragDelta(__appScope: CanvasInteractionScope) {
 
 export function createApplyNodeDragMove(__appScope: CanvasInteractionScope) {
   return (point: Point, ctrlKey: boolean, shiftKey: boolean, renderPreview = true) => {
-  const { applyNodeTerminalSnap, boundedDeltaForMultiNodeInteractiveMove, boundedDeltaForNodes, canvasBoundsForMovedNodeDelta, computeNodeDragDelta, computeNodeDragPreviewDelta, draggingRef, findMultiNodeDragSnapTargetAtDelta, findSingleNodeDragSnapTargetAtDelta, isMultiNodeMoveState, nodeTerminalSnapTargetRef, updateImperativeNodeDragDropHint, updateMultiNodeDragOverlayTransform, updateSingleNodeDragImperativePreview } = __appScope;
+  const { applyNodeTerminalSnap, axisLockedDelta, boundedDeltaForMoveGeometry, boundedDeltaForMultiNodeInteractiveMove, boundedDeltaForNodes, canvasBoundsForMoveDelta, canvasBoundsForMovedNodeDelta, computeNodeDragDelta, computeNodeDragPreviewDelta, draggingRef, findMultiNodeDragSnapTargetAtDelta, findSingleNodeDragSnapTargetAtDelta, isMultiNodeMoveState, nodeTerminalSnapTargetRef, updateImperativeNodeDragDropHint, updateMultiNodeDragOverlayTransform, updateSingleNodeDragImperativePreview, updateSmartAlignmentGuides } = __appScope;
     const currentDrag = draggingRef.current;
     if (!currentDrag) {
       return;
     }
-    const previewDelta = computeNodeDragPreviewDelta(currentDrag, point, ctrlKey, shiftKey);
-    const boundedDelta =
-      renderPreview && !isMultiNodeMoveState(currentDrag)
+    const multiNodeMove = isMultiNodeMoveState(currentDrag);
+    // 先基于原始未对齐位移检测母线/同类设备端子磁吸，确保磁吸连接优先于普通智能对齐参考线（避免被对齐线拉偏 1~2px 吸不上）
+    const rawDx = point.x - currentDrag.startPoint.x;
+    const rawDy = point.y - currentDrag.startPoint.y;
+    const rawMovementDelta = ctrlKey || shiftKey ? axisLockedDelta(rawDx, rawDy) : { x: rawDx, y: rawDy };
+    const rawBoundedDelta = multiNodeMove
+      ? boundedDeltaForMultiNodeInteractiveMove(currentDrag, rawMovementDelta)
+      : renderPreview
         ? boundedDeltaForNodes(
             currentDrag.nodeIds,
             currentDrag.originalPositions,
-            previewDelta.x,
-            previewDelta.y,
-            canvasBoundsForMovedNodeDelta(currentDrag.nodeIds, currentDrag.originalPositions, previewDelta.x, previewDelta.y)
+            rawMovementDelta.x,
+            rawMovementDelta.y,
+            canvasBoundsForMovedNodeDelta(currentDrag.nodeIds, currentDrag.originalPositions, rawMovementDelta.x, rawMovementDelta.y)
           )
-        : computeNodeDragDelta(currentDrag, point, ctrlKey, shiftKey);
-    const multiNodeMove = isMultiNodeMoveState(currentDrag);
-    const multiNodeSnapTarget = multiNodeMove ? findMultiNodeDragSnapTargetAtDelta(currentDrag, boundedDelta) : null;
+        : boundedDeltaForMoveGeometry(
+            currentDrag.nodeIds,
+            currentDrag.edgeIds,
+            currentDrag.affectedEdges,
+            currentDrag.originalPositions,
+            currentDrag.originalEdgePoints,
+            currentDrag.originalRoutePoints,
+            rawMovementDelta.x,
+            rawMovementDelta.y,
+            currentDrag.currentDelta ?? { x: 0, y: 0 },
+            canvasBoundsForMoveDelta(currentDrag.nodeIds, currentDrag.originalPositions, rawMovementDelta.x, rawMovementDelta.y)
+          );
+    const multiNodeSnapTarget = multiNodeMove ? findMultiNodeDragSnapTargetAtDelta(currentDrag, rawBoundedDelta) : null;
     const singleNodeSnapTarget = !multiNodeMove
-      ? findSingleNodeDragSnapTargetAtDelta(currentDrag, boundedDelta)
+      ? findSingleNodeDragSnapTargetAtDelta(currentDrag, rawBoundedDelta)
       : null;
     const snapTarget = multiNodeSnapTarget ?? singleNodeSnapTarget;
-    const snappedBoundedDelta = snapTarget ? applyNodeTerminalSnap(boundedDelta, snapTarget) : boundedDelta;
+    let previewDelta: Point;
+    let boundedDelta: Point;
+    if (snapTarget) {
+      // 命中端子/母线吸附时隐藏普通对齐参考线，并以整数位移精准锁紧目标点
+      updateSmartAlignmentGuides([]);
+      const rawSnapped = applyNodeTerminalSnap(rawBoundedDelta, snapTarget);
+      const roundedSnapped = { x: Math.round(rawSnapped.x), y: Math.round(rawSnapped.y) };
+      previewDelta = roundedSnapped;
+      boundedDelta = roundedSnapped;
+    } else {
+      previewDelta = computeNodeDragPreviewDelta(currentDrag, point, ctrlKey, shiftKey);
+      boundedDelta =
+        renderPreview && !multiNodeMove
+          ? boundedDeltaForNodes(
+              currentDrag.nodeIds,
+              currentDrag.originalPositions,
+              previewDelta.x,
+              previewDelta.y,
+              canvasBoundsForMovedNodeDelta(currentDrag.nodeIds, currentDrag.originalPositions, previewDelta.x, previewDelta.y)
+            )
+          : computeNodeDragDelta(currentDrag, point, ctrlKey, shiftKey);
+    }
     const effectiveBoundedDelta = multiNodeSnapTarget
-      ? boundedDeltaForMultiNodeInteractiveMove(currentDrag, snappedBoundedDelta)
+      ? boundedDeltaForMultiNodeInteractiveMove(currentDrag, boundedDelta)
       : singleNodeSnapTarget
         ? boundedDeltaForNodes(
             currentDrag.nodeIds,
             currentDrag.originalPositions,
-            snappedBoundedDelta.x,
-            snappedBoundedDelta.y,
-            canvasBoundsForMovedNodeDelta(currentDrag.nodeIds, currentDrag.originalPositions, snappedBoundedDelta.x, snappedBoundedDelta.y)
+            boundedDelta.x,
+            boundedDelta.y,
+            canvasBoundsForMovedNodeDelta(currentDrag.nodeIds, currentDrag.originalPositions, boundedDelta.x, boundedDelta.y)
           )
         : boundedDelta;
-    const snappedPreviewDelta = snapTarget ? applyNodeTerminalSnap(previewDelta, snapTarget) : previewDelta;
     const effectivePreviewDelta = multiNodeSnapTarget
-      ? boundedDeltaForMultiNodeInteractiveMove(currentDrag, snappedPreviewDelta)
-      : snappedPreviewDelta;
+      ? boundedDeltaForMultiNodeInteractiveMove(currentDrag, previewDelta)
+      : previewDelta;
     if (
       currentDrag.historyCaptured &&
       currentDrag.currentDelta?.x === effectiveBoundedDelta.x &&
@@ -1142,7 +1177,10 @@ export function createFinishDraggingMove(__appScope: CanvasInteractionScope) {
         : findSingleNodeDragSnapTargetAtDelta(activeDragging, delta)
     );
     const effectiveSnapTarget = releaseSnapTarget;
-    const snappedDelta = applyNodeTerminalSnap(delta, effectiveSnapTarget);
+    const rawSnappedDelta = applyNodeTerminalSnap(delta, effectiveSnapTarget);
+    const snappedDelta = effectiveSnapTarget
+      ? { x: Math.round(rawSnappedDelta.x), y: Math.round(rawSnappedDelta.y) }
+      : rawSnappedDelta;
     const finalDelta =
       snappedDelta.x !== delta.x || snappedDelta.y !== delta.y
         ? boundedDeltaForMoveGeometry(
@@ -1287,7 +1325,10 @@ export function createFinishNodeDrag(__appScope: CanvasInteractionScope) {
       ? findMultiNodeDragSnapTargetAtDelta(activeDragging, delta)
       : findSingleNodeDragSnapTargetAtDelta(activeDragging, delta);
     const effectiveSnapTarget = releaseSnapTarget;
-    const snappedDelta = applyNodeTerminalSnap(delta, effectiveSnapTarget);
+    const rawSnappedDelta = applyNodeTerminalSnap(delta, effectiveSnapTarget);
+    const snappedDelta = effectiveSnapTarget
+      ? { x: Math.round(rawSnappedDelta.x), y: Math.round(rawSnappedDelta.y) }
+      : rawSnappedDelta;
     const finalDelta =
       snappedDelta.x !== delta.x || snappedDelta.y !== delta.y
         ? boundedDeltaForMoveGeometry(

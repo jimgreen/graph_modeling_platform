@@ -2836,13 +2836,8 @@ export function createUpdateImperativeNodeDragDropHint(__appScope: SelectionDrag
       dropHint.style.display = "none";
       return;
     }
-    const targetNode = nodeById.get(snapTarget.targetNodeId);
-    const terminalType = targetNode && isBusNode(targetNode)
-      ? getBusTerminalType(targetNode)
-      : targetNode?.terminals.find((terminal: Terminal) => terminal.id === snapTarget.targetTerminalId)?.type;
-    if (terminalType) {
-      dropHint.style.setProperty("--connection-color", terminalColor(terminalType, colorPalette));
-    }
+    // 拖动靠近母线或同类设备端子命中吸附时，统一以翠绿接通色（#10b981）脉冲环提示「松手即连」
+    dropHint.style.setProperty("--connection-color", "#10b981");
     dropHint.setAttribute("transform", `translate(${Math.round(snapTarget.point.x)} ${Math.round(snapTarget.point.y)})`);
     dropHint.style.display = "";
   };

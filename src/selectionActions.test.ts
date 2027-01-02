@@ -2878,4 +2878,74 @@ describe("复制/粘贴保留动态量测样式与设备标识", () => {
     expect(pasted.measurementGroups![0].nodeId).toBe(copiedChild.id);
     expect(pasted.measurementGroups![0].items[0].sourcePoint).toBe(`${copiedChild.id}.activePower`);
   });
+
+  test("只选中两个相连设备时自动携带内部自适应线路并在粘贴时重映射两端绑定", () => {
+    const lineTemplate = DEVICE_LIBRARY.find((item) => item.kind === "ac-routable-line")!;
+    const breaker: ModelNode = { ...createDefaultNode("ac-box-breaker", { x: 200, y: 100 }), id: "brk-src" };
+    const load: ModelNode = { ...createDefaultNode("ac-load", { x: 200, y: 200 }), id: "load-dst" };
+    const innerLine: ModelNode = {
+      ...createRoutableLineDeviceFromEndpoints(
+        lineTemplate,
+        getTerminalPoint(breaker, "t2"),
+        getTerminalPoint(load, "t1"),
+        "layer-a",
+        {
+          source: routableLineDeviceEndpointRefForNode(breaker, "t2"),
+          target: routableLineDeviceEndpointRefForNode(load, "t1")
+        }
+      ),
+      id: "inner-routable-line"
+    };
+    // 故意只选中 breaker 和 load，未显式选中中间线路
+    const clipboard = buildCanvasClipboard(
+      [breaker, load, innerLine],
+      [],
+      [],
+      [breaker.id, load.id],
+      []
+    );
+    expect(clipboard.nodes.map((n) => n.id)).toEqual(["brk-src", "load-dst", "inner-routable-line"]);
+
+    const ids = ["brk-copy", "load-copy", "line-copy"];
+    const pasted = cloneCanvasClipboard(
+      clipboard,
+      { x: 500, y: 100 },
+      () => ids.shift()!,
+      () => "unused-edge"
+    );
+    const copiedLine = pasted.nodes.find((n) => n.id === "line-copy")!;
+    expect(copiedLine.params._routableLineSourceNodeId).toBe("brk-copy");
+    expect(copiedLine.params._routableLineTargetNodeId).toBe("load-copy");
+  });
+
+  test("仅复制自适应线路与单侧设备时，粘贴自动剥离未复制一侧的旧设备绑定", () => {
+    const lineTemplate = DEVICE_LIBRARY.find((item) => item.kind === "ac-routable-line")!;
+    const breaker: ModelNode = { ...createDefaultNode("ac-box-breaker", { x: 200, y: 100 }), id: "brk-src" };
+    const load: ModelNode = { ...createDefaultNode("ac-load", { x: 200, y: 200 }), id: "load-dst" };
+    const line: ModelNode = {
+      ...createRoutableLineDeviceFromEndpoints(
+        lineTemplate,
+        getTerminalPoint(breaker, "t2"),
+        getTerminalPoint(load, "t1"),
+        "layer-a",
+        {
+          source: routableLineDeviceEndpointRefForNode(breaker, "t2"),
+          target: routableLineDeviceEndpointRefForNode(load, "t1")
+        }
+      ),
+      id: "only-half-line"
+    };
+    const clipboard = buildCanvasClipboard([breaker, load, line], [], [], [breaker.id, line.id], []);
+    const ids = ["brk-copy", "line-copy"];
+    const pasted = cloneCanvasClipboard(
+      clipboard,
+      { x: 500, y: 100 },
+      () => ids.shift()!,
+      () => "unused-edge"
+    );
+    const copiedLine = pasted.nodes.find((n) => n.id === "line-copy")!;
+    expect(copiedLine.params._routableLineSourceNodeId).toBe("brk-copy");
+    expect(copiedLine.params._routableLineTargetNodeId).toBeUndefined();
+    expect(copiedLine.params._routableLineTargetTerminalId).toBeUndefined();
+  });
 });

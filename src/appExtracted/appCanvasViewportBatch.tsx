@@ -1425,20 +1425,109 @@ export function useCanvasViewportBatch(__appScope: Record<string, any>) {
       [suppressDragTerminalInteraction, terminalOverlapAffectedNodeIds, terminalOverlapCalculationReady, terminalOverlapNodes]
     );
   Object.assign(__appScope, { overlappedTerminalKeys });
-  const busContactTerminalKeys = useMemo(
+  const terminalBusContactGroups = useMemo(
       () => {
         if (suppressDragTerminalInteraction || !terminalOverlapCalculationReady) {
-          return new Set<string>();
+          return [];
         }
-        return new Set(
-          getTerminalBusContactGroups(terminalOverlapNodes, 0, terminalOverlapAffectedNodeIds).flatMap(
-            (group) => group.contacts.map((contact) => `${contact.nodeId}:${contact.terminalId}`)
-          )
-        );
+        return getTerminalBusContactGroups(terminalOverlapNodes, 0);
       },
-      [suppressDragTerminalInteraction, terminalOverlapAffectedNodeIds, terminalOverlapCalculationReady, terminalOverlapNodes]
+      [suppressDragTerminalInteraction, terminalOverlapCalculationReady, terminalOverlapNodes]
+    );
+  const busContactTerminalKeys = useMemo(
+      () =>
+        new Set(
+          terminalBusContactGroups.flatMap((group) =>
+            group.contacts.map((contact) => `${contact.nodeId}:${contact.terminalId}`)
+          )
+        ),
+      [terminalBusContactGroups]
     );
   Object.assign(__appScope, { busContactTerminalKeys });
+  // 汇总全部 3 类母线及母线类容器（普通母线/竖向母线/边界母线容器）的真实连接点，供顶层覆盖层绘制统一翠绿实心端子（不受节点 Z-order 遮挡）
+  const busContactTerminalPoints = useMemo(() => {
+      const pointsByCoord = new Map<string, { key: string; x: number; y: number }>();
+      const addPoint = (point: Point | undefined | null) => {
+        if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+          return;
+        }
+        const rx = Math.round(point.x);
+        const ry = Math.round(point.y);
+        const key = `${rx}:${ry}`;
+        if (!pointsByCoord.has(key)) {
+          pointsByCoord.set(key, { key, x: point.x, y: point.y });
+        }
+      };
+      // 1. 设备端子直连母线 / 母线类容器
+      for (const group of terminalBusContactGroups) {
+        addPoint(group.point);
+      }
+      // 2. 普通联络线接入母线 / 母线类容器
+      for (const edge of visibleEdges) {
+        const sourceNode = visibleNodeById.get(edge.sourceId);
+        if (sourceNode && isBusNode(sourceNode)) {
+          addPoint(getModelEdgeEndpointPoint(sourceNode, edge.sourcePoint, edge.sourceTerminalId));
+        }
+        const targetNode = visibleNodeById.get(edge.targetId);
+        if (targetNode && isBusNode(targetNode)) {
+          addPoint(getModelEdgeEndpointPoint(targetNode, edge.targetPoint, edge.targetTerminalId));
+        }
+      }
+      // 3. 自适应线路接入母线 / 母线类容器
+      for (const node of visibleNodes) {
+        if (!isRoutableLineDeviceKind(node.kind)) {
+          continue;
+        }
+        const refs = routableLineDeviceEndpointRefs(node);
+        const sourceNode = refs.source?.nodeId ? visibleNodeById.get(refs.source.nodeId) : undefined;
+        const targetNode = refs.target?.nodeId ? visibleNodeById.get(refs.target.nodeId) : undefined;
+        if (!(sourceNode && isBusNode(sourceNode)) && !(targetNode && isBusNode(targetNode))) {
+          continue;
+        }
+        const linePoints = routableLineDeviceCanvasPoints(node);
+        if (linePoints.length >= 2) {
+          if (sourceNode && isBusNode(sourceNode)) {
+            addPoint(linePoints[0]);
+          }
+          if (targetNode && isBusNode(targetNode)) {
+            addPoint(linePoints[linePoints.length - 1]);
+          }
+        }
+      }
+      return Array.from(pointsByCoord.values());
+    }, [terminalBusContactGroups, visibleEdges, visibleNodeById, visibleNodes]);
+  Object.assign(__appScope, { busContactTerminalPoints });
+  const connectedTerminalKeys = useMemo(() => {
+      const connected = new Set<string>();
+      for (const edge of visibleEdges) {
+        if (edge.sourceId && edge.sourceTerminalId) {
+          connected.add(`${edge.sourceId}:${edge.sourceTerminalId}`);
+        }
+        if (edge.targetId && edge.targetTerminalId) {
+          connected.add(`${edge.targetId}:${edge.targetTerminalId}`);
+        }
+      }
+      for (const node of visibleNodes) {
+        if (!isRoutableLineDeviceKind(node.kind)) {
+          continue;
+        }
+        const refs = routableLineDeviceEndpointRefs(node);
+        if (refs.source?.nodeId && refs.source.terminalId) {
+          connected.add(`${refs.source.nodeId}:${refs.source.terminalId}`);
+        }
+        if (refs.target?.nodeId && refs.target.terminalId) {
+          connected.add(`${refs.target.nodeId}:${refs.target.terminalId}`);
+        }
+      }
+      for (const key of overlappedTerminalKeys) {
+        connected.add(key);
+      }
+      for (const key of busContactTerminalKeys) {
+        connected.add(key);
+      }
+      return connected;
+    }, [busContactTerminalKeys, overlappedTerminalKeys, visibleEdges, visibleNodes]);
+  Object.assign(__appScope, { connectedTerminalKeys });
   const nodeTerminalSnapTarget = useMemo(
       () => (
         dragging && draggingDelta && !isMultiNodeMoveState(dragging)

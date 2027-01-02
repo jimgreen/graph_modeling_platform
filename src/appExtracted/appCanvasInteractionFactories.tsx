@@ -1565,14 +1565,8 @@ export function createRenderLibraryPlacementPreview(__appScope: CanvasInteractio
     if (libraryPlacement.kind === "device") {
       const previewNode = { ...createNodeFromTemplate(libraryPlacement.template, previewPoint), layerId: activeLayerId };
       const previewSnapTarget = findLibraryDeviceSnapTarget(previewNode, visibleNodes);
-      const snapTargetNode = previewSnapTarget
-        ? visibleNodes?.find((candidate: ModelNode) => candidate.id === previewSnapTarget.targetNodeId)
-        : undefined;
-      const snapTerminalType = snapTargetNode && isBusNode(snapTargetNode)
-        ? getBusTerminalType(snapTargetNode)
-        : snapTargetNode?.terminals.find((terminal: Terminal) => terminal.id === previewSnapTarget?.targetTerminalId)?.type;
-      const snapHintStyle = snapTerminalType && typeof terminalColor === "function"
-        ? ({ "--connection-color": terminalColor(snapTerminalType, colorPalette) } as CSSProperties)
+      const snapHintStyle = previewSnapTarget
+        ? ({ "--connection-color": "#10b981" } as CSSProperties)
         : undefined;
       return (
         <g className="library-placement-preview library-placement-preview-device">

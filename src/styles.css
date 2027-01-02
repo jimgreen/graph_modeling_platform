@@ -3459,6 +3459,14 @@ body.canvas-drawing-mode .image-picker-backdrop * {
   cursor: crosshair;
 }
 
+/* 母线及母线类容器连接点实心端子：统一绘制于节点层之上，与设备直连咬合点保持一致的翠绿实心样式 */
+.bus-connected-terminal-dot {
+  fill: #10b981;
+  stroke: var(--canvas-terminal-dot-stroke, #ffffff);
+  stroke-width: 2;
+  pointer-events: none;
+}
+
 .edge-endpoint-handle {
   fill: #ffffff;
   stroke: #dc2626;
@@ -4252,14 +4260,30 @@ body.canvas-drawing-mode .image-picker-backdrop * {
   cursor: not-allowed;
 }
 
-.terminal-dot.overlapped {
-  stroke: #ffffff;
-  stroke-width: 2;
+/* 未连接（悬空）端子：空心琥珀橙警示环，一眼识别待接端子 */
+.terminal-dot.unconnected:not(.disabled) {
+  fill: var(--canvas-background, #ffffff);
+  stroke: #f59e0b;
+  stroke-width: 2.4;
+}
+
+/* 已通过连线接入的端子：实心紧凑节点（沿用能源/电压配色） */
+.terminal-dot.connected:not(.overlapped):not(.bus-contacted):not(.disabled) {
+  fill: var(--terminal-color, #2563eb);
+  stroke: var(--canvas-terminal-dot-stroke, #ffffff);
+  stroke-width: 1.8;
+}
+
+/* 设备间直接咬合重合的端子：实心翠绿确认节点，与未连接橙环形成鲜明区分 */
+.terminal-dot.overlapped:not(.disabled) {
+  fill: #10b981;
+  stroke: var(--canvas-terminal-dot-stroke, #ffffff);
+  stroke-width: 2.2;
   filter: none;
 }
 
 /* 已直连母线的设备端子与联络线母线接点（.bus-connection-dot）保持统一：
-   常态下透明无白圈，引线干净汇入母线；保留透明热区，悬停/选中/连线态恢复高亮反馈。 */
+   常态下透明无白圈，引线干净汇入母线；保留透明热区，悬停/选中/连线态显示翠绿已接反馈。 */
 .terminal-dot.bus-contacted {
   fill: var(--canvas-bus-endpoint-dot, transparent);
   stroke: var(--canvas-bus-endpoint-dot-stroke, transparent);
@@ -4270,7 +4294,7 @@ body.canvas-drawing-mode .image-picker-backdrop * {
 .diagram-node.selected .terminal-dot.bus-contacted:not(.disabled),
 .diagram-node.connect-source .terminal-dot.bus-contacted:not(.disabled),
 .terminal-dot.bus-contacted.connect-candidate {
-  fill: var(--terminal-color, #2563eb);
+  fill: #10b981;
   stroke: var(--canvas-terminal-dot-stroke, #ffffff);
 }
 
@@ -4283,7 +4307,7 @@ body.canvas-drawing-mode .image-picker-backdrop * {
 }
 
 .diagram-node.selected .terminal-dot.bus-contacted:not(.disabled) {
-  fill: var(--terminal-color, #2563eb);
+  fill: #10b981;
   stroke: var(--canvas-terminal-dot-stroke, #ffffff);
 }
 

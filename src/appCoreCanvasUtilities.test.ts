@@ -664,5 +664,15 @@ describe("母线磁吸半径、最近目标择优与母线接触端子统一样�
     // t1 已直连母线：隐藏其白边圆点，仅保留 t2 的圆点，两条端子引线均保留
     expect((hiddenBusTerminalMarkup.match(/export-terminal-dot/g) ?? []).length).toBe(1);
     expect((hiddenBusTerminalMarkup.match(/export-terminal-stub/g) ?? []).length).toBe(2);
+
+    // 4 态端子视觉：t1 咬合直连显翠绿实心 (#10b981)，t2 未连接显空心琥珀橙环 (#f59e0b)
+    const statusMarkup = buildSvgTerminalMarkup(breaker, "energy", undefined, "light", {
+      overlapped: new Set(["brk-1:t1"]),
+      connected: new Set(["brk-1:t1"])
+    });
+    expect(statusMarkup).toContain('class="export-terminal-dot ac overlapped"');
+    expect(statusMarkup).toContain('fill="#10b981"');
+    expect(statusMarkup).toContain('class="export-terminal-dot ac unconnected"');
+    expect(statusMarkup).toContain('stroke="#f59e0b"');
   });
 });

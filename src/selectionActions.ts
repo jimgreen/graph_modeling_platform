@@ -5,8 +5,13 @@ import { cloneEdgeEditablePoints, type AlignDirection,
   getEdgeEndpointPoint,
   isBusNode,
   isCanvasNodeMovable,
+  isRoutableLineDeviceKind,
+  ROUTABLE_LINE_SOURCE_LOCAL_POINT_PARAM,
   ROUTABLE_LINE_SOURCE_NODE_PARAM,
+  ROUTABLE_LINE_SOURCE_TERMINAL_PARAM,
+  ROUTABLE_LINE_TARGET_LOCAL_POINT_PARAM,
   ROUTABLE_LINE_TARGET_NODE_PARAM,
+  ROUTABLE_LINE_TARGET_TERMINAL_PARAM,
   resetDeviceIndexesForPaste,
   type CanvasBounds,
   type Edge,
@@ -613,6 +618,20 @@ export function buildCanvasClipboard(
       nodeSelection.add(descendantId);
     }
   }
+  // 两端设备均在选中集合内的自适应线路（如零阻抗支路/架空电缆）随两端一并收入剪贴板，
+  // 防止被端子圆点遮挡的极短线路在复制/剪切/模板保存时遗漏导致粘贴后成对悬空
+  if (nodeSelection.size >= 2) {
+    for (const candidate of nodes) {
+      if (nodeSelection.has(candidate.id) || !isRoutableLineDeviceKind(candidate.kind)) {
+        continue;
+      }
+      const sourceNodeId = String(candidate.params?.[ROUTABLE_LINE_SOURCE_NODE_PARAM] ?? "").trim();
+      const targetNodeId = String(candidate.params?.[ROUTABLE_LINE_TARGET_NODE_PARAM] ?? "").trim();
+      if (sourceNodeId && targetNodeId && nodeSelection.has(sourceNodeId) && nodeSelection.has(targetNodeId)) {
+        nodeSelection.add(candidate.id);
+      }
+    }
+  }
   if (shouldExpandGroups || selectedContainerIds.length > 0) {
     for (const edge of edges) {
       if (nodeSelection.has(edge.sourceId) && nodeSelection.has(edge.targetId)) {
@@ -731,14 +750,35 @@ function remapRoutableLineEndpointNodeRefs(
   idMap: ReadonlyMap<string, string>
 ): Record<string, string> {
   const nextParams = { ...params };
-  const remapEndpointNodeParam = (paramName: string) => {
-    const nextNodeId = idMap.get(nextParams[paramName]);
+  const remapEndpointNodeParam = (
+    nodeParamName: string,
+    terminalParamName: string,
+    localPointParamName: string
+  ) => {
+    const rawNodeId = nextParams[nodeParamName];
+    if (!rawNodeId) {
+      return;
+    }
+    const nextNodeId = idMap.get(rawNodeId);
     if (nextNodeId) {
-      nextParams[paramName] = nextNodeId;
+      nextParams[nodeParamName] = nextNodeId;
+    } else {
+      // 该端原设备未在本次复制范围内：剥离旧设备绑定，避免副本线路跨图幽灵指向原设备
+      delete nextParams[nodeParamName];
+      delete nextParams[terminalParamName];
+      delete nextParams[localPointParamName];
     }
   };
-  remapEndpointNodeParam(ROUTABLE_LINE_SOURCE_NODE_PARAM);
-  remapEndpointNodeParam(ROUTABLE_LINE_TARGET_NODE_PARAM);
+  remapEndpointNodeParam(
+    ROUTABLE_LINE_SOURCE_NODE_PARAM,
+    ROUTABLE_LINE_SOURCE_TERMINAL_PARAM,
+    ROUTABLE_LINE_SOURCE_LOCAL_POINT_PARAM
+  );
+  remapEndpointNodeParam(
+    ROUTABLE_LINE_TARGET_NODE_PARAM,
+    ROUTABLE_LINE_TARGET_TERMINAL_PARAM,
+    ROUTABLE_LINE_TARGET_LOCAL_POINT_PARAM
+  );
   return nextParams;
 }
 

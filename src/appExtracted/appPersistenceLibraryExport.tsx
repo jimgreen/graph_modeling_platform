@@ -3593,22 +3593,33 @@ export function nodeVisualInteractionBounds(
   });
 }
 
+export type TerminalDotVisualSets = {
+  busContacted?: ReadonlySet<string>;
+  overlapped?: ReadonlySet<string>;
+  connected?: ReadonlySet<string>;
+};
+
 export function buildSvgTerminalMarkup(
   node: ModelNode,
   colorDisplayMode: ColorDisplayMode = "energy",
   colorPalette: ColorPalette = DEFAULT_COLOR_PALETTE,
   themeMode: CanvasThemeMode = "light",
-  hiddenDotTerminalKeys?: ReadonlySet<string>
+  hiddenOrVisual?: ReadonlySet<string> | TerminalDotVisualSets
 ) {
   if (isBusNode(node) || isStaticNode(node) || isRoutableLineDeviceKind(node.kind)) {
     return "";
   }
+  const visualSets: TerminalDotVisualSets | undefined =
+    hiddenOrVisual instanceof Set
+      ? { busContacted: hiddenOrVisual }
+      : (hiddenOrVisual as TerminalDotVisualSets | undefined);
   const nodeScaleX = getNodeScaleX(node);
   const nodeScaleY = getNodeScaleY(node);
   const inverseScaleX = nodeScaleX === 0 ? 1 : 1 / nodeScaleX;
   const inverseScaleY = nodeScaleY === 0 ? 1 : 1 / nodeScaleY;
   const dashArray = isEndpointContainerKind(node.kind) ? "" : svgStrokeDashArray(node.params.strokeStyle);
   const dashAttribute = dashArray ? ` stroke-dasharray="${escapeXml(dashArray)}"` : "";
+  const dotBgStroke = themeMode === "dark" ? "#0f172a" : "#ffffff";
   return node.terminals
     .map((terminal) => {
       const renderPoint = terminalRenderLocalPoint(terminal, node.size, nodeScaleX, nodeScaleY, node.kind);
@@ -3616,10 +3627,22 @@ export function buildSvgTerminalMarkup(
       const strokeWidth = terminalStubStrokeWidth(node, terminal);
       const terminalColor = getTerminalDisplayColor(node, terminal, colorDisplayMode, colorPalette, themeMode);
       const label = `${terminal.label} / ${terminal.type.toUpperCase()}`;
-      const hideDot = Boolean(hiddenDotTerminalKeys?.has(`${node.id}:${terminal.id}`));
-      const dotMarkup = hideDot
-        ? ""
-        : `\n  <circle class="export-terminal-dot ${terminal.type}" cx="0" cy="0" r="6" fill="${terminalColor}" stroke="#ffffff" stroke-width="2" vector-effect="non-scaling-stroke"><title>${escapeXml(label)}</title></circle>`;
+      const key = `${node.id}:${terminal.id}`;
+      const isBusContacted = Boolean(visualSets?.busContacted?.has(key));
+      const isOverlapped = !isBusContacted && Boolean(visualSets?.overlapped?.has(key));
+      const hasConnectedInfo = Boolean(visualSets?.connected);
+      const isConnected = isBusContacted || isOverlapped || Boolean(visualSets?.connected?.has(key));
+      let dotMarkup = "";
+      if (!isBusContacted) {
+        if (isOverlapped) {
+          dotMarkup = `\n  <circle class="export-terminal-dot ${terminal.type} overlapped" cx="0" cy="0" r="6.2" fill="#10b981" stroke="${dotBgStroke}" stroke-width="2.2" vector-effect="non-scaling-stroke"><title>${escapeXml(label)}</title></circle>`;
+        } else if (hasConnectedInfo && !isConnected) {
+          dotMarkup = `\n  <circle class="export-terminal-dot ${terminal.type} unconnected" cx="0" cy="0" r="6" fill="${dotBgStroke}" stroke="#f59e0b" stroke-width="2.4" vector-effect="non-scaling-stroke"><title>${escapeXml(label)}</title></circle>`;
+        } else {
+          const r = hasConnectedInfo ? "5" : "6";
+          dotMarkup = `\n  <circle class="export-terminal-dot ${terminal.type}" cx="0" cy="0" r="${r}" fill="${terminalColor}" stroke="#ffffff" stroke-width="2" vector-effect="non-scaling-stroke"><title>${escapeXml(label)}</title></circle>`;
+        }
+      }
       return `<g class="export-terminal ${terminal.type}" data-terminal-id="${escapeXml(terminal.id)}" node-id="${escapeXml(node.id)}" transform="translate(${formatSvgNumber(renderPoint.x)} ${formatSvgNumber(renderPoint.y)}) scale(${inverseScaleX} ${inverseScaleY})">
   <line class="export-terminal-stub ${terminal.type}" x1="${stub.from.x}" y1="${stub.from.y}" x2="${stub.to.x}" y2="${stub.to.y}" stroke="${terminalColor}" stroke-width="${formatSvgNumber(strokeWidth)}" stroke-linecap="round"${dashAttribute}/>${dotMarkup}
 </g>`;
