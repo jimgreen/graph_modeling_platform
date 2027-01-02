@@ -21247,3 +21247,9 @@ html[data-theme] .ql-prefs-mount { display: inline-flex; align-items: center; po
 .ql-prefs-sw i:last-child { margin-left: -3px; }
 .ql-prefs-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
 .ql-prefs-foot { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--ql-bd, #CBD5E1); display: flex; gap: 6px; }
+
+/* 嵌入门户 iframe 运行时自动隐藏重复的偏好胶囊与 AI 助手入口，独立新窗打开仍完整显示 */
+html[data-ql-embedded="1"] .ql-prefs-mount,
+html[data-ql-embedded="1"] #topbar-ai-assistant {
+  display: none !important;
+}

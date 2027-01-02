@@ -186,6 +186,10 @@ export function QinlingPrefsButton({ themeMode, setThemeMode, toggleThemeMode }:
   }, []);
 
   useEffect(() => {
+    let embedded = false;
+    try { embedded = window.self !== window.top; } catch { embedded = true; }
+    if (embedded) document.documentElement.dataset.qlEmbedded = "1";
+    else delete document.documentElement.dataset.qlEmbedded;
     applyTheme(themeId, false);
     applyChromeTranslations(lang);
     // 监听动态重渲染后的外壳标签保持翻译一致
