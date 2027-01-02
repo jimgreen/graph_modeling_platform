@@ -20,7 +20,8 @@ import {
 import { currentQiankunUser, filterSpacesForCurrentUser } from "../qiankunUserSpace";
 import { startAppTour } from "../appTour";
 import { getExportProgressState, saveLazyBlobFile, subscribeExportProgress, type SavedExportFile } from "../fileIO";
-import { BookOpen, ChevronDown, Download, ExternalLink, FileCode2, FileText, Loader2, Menu, Moon, Palette, Pencil, Puzzle, Redo2, Send, Sparkles, Sun, Trash2, Undo2, Upload } from "lucide-react";
+import { BookOpen, ChevronDown, Download, ExternalLink, FileCode2, FileText, Loader2, Menu, Palette, Pencil, Puzzle, Redo2, Send, Sparkles, Trash2, Undo2, Upload } from "lucide-react";
+import { QinlingPrefsButton } from "../components/QinlingPrefsButton";
 import { frontendPath } from "../config";
 import { isInterfaceCustomizationVisible } from "../interfaceCustomization";
 import { useRuntimeWsIndicatorSnapshot } from "../runtimeWsIndicatorStore";
@@ -1008,19 +1009,14 @@ function AppTopbarContent({ scope }: { scope: Record<string, any> }) {
           <line x1="12" y1="17" x2="12" y2="17.01"/>
         </svg>
       </button>)}
-      {/* 画布主题切换：紧贴新手引导右侧，按浅色 → 深色 → 自定义循环 */}
-      {visible("topbar.theme") && <button
-        type="button"
-        id="topbar-theme-toggle"
-        className={`topbar-primary-button topbar-theme-toggle${themeMode !== "light" ? " active" : ""}`}
-        onClick={() => toggleThemeMode()}
-        aria-label={themeMode === "light" ? "切换到深色模式" : themeMode === "dark" ? "切换到自定义模式" : "切换到浅色模式"}
-        aria-pressed={themeMode !== "light"}
-        title={themeMode === "light" ? "切换到深色模式" : themeMode === "dark" ? "切换到自定义模式" : "切换到浅色模式"}
-        data-theme-mode={themeMode}
-      >
-        {themeMode === "custom" ? <Palette size={16}/> : themeMode === "dark" ? <Moon size={16}/> : <Sun size={16}/>}
-      </button>}
+      {/* 全平台统一语言与 14 套界面风格切换胶囊（含自定义画布配色入口） */}
+      {visible("topbar.theme") && (
+        <QinlingPrefsButton
+          themeMode={themeMode}
+          setThemeMode={typeof scope.setThemeMode === "function" ? scope.setThemeMode : undefined}
+          toggleThemeMode={toggleThemeMode}
+        />
+      )}
       {visible("topbar.interfaceCustomization") && <button
         type="button"
         id="topbar-interface-customization"
