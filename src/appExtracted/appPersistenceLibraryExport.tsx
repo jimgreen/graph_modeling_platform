@@ -3593,7 +3593,13 @@ export function nodeVisualInteractionBounds(
   });
 }
 
-export function buildSvgTerminalMarkup(node: ModelNode, colorDisplayMode: ColorDisplayMode = "energy", colorPalette: ColorPalette = DEFAULT_COLOR_PALETTE, themeMode: CanvasThemeMode = "light") {
+export function buildSvgTerminalMarkup(
+  node: ModelNode,
+  colorDisplayMode: ColorDisplayMode = "energy",
+  colorPalette: ColorPalette = DEFAULT_COLOR_PALETTE,
+  themeMode: CanvasThemeMode = "light",
+  hiddenDotTerminalKeys?: ReadonlySet<string>
+) {
   if (isBusNode(node) || isStaticNode(node) || isRoutableLineDeviceKind(node.kind)) {
     return "";
   }
@@ -3610,9 +3616,12 @@ export function buildSvgTerminalMarkup(node: ModelNode, colorDisplayMode: ColorD
       const strokeWidth = terminalStubStrokeWidth(node, terminal);
       const terminalColor = getTerminalDisplayColor(node, terminal, colorDisplayMode, colorPalette, themeMode);
       const label = `${terminal.label} / ${terminal.type.toUpperCase()}`;
+      const hideDot = Boolean(hiddenDotTerminalKeys?.has(`${node.id}:${terminal.id}`));
+      const dotMarkup = hideDot
+        ? ""
+        : `\n  <circle class="export-terminal-dot ${terminal.type}" cx="0" cy="0" r="6" fill="${terminalColor}" stroke="#ffffff" stroke-width="2" vector-effect="non-scaling-stroke"><title>${escapeXml(label)}</title></circle>`;
       return `<g class="export-terminal ${terminal.type}" data-terminal-id="${escapeXml(terminal.id)}" node-id="${escapeXml(node.id)}" transform="translate(${formatSvgNumber(renderPoint.x)} ${formatSvgNumber(renderPoint.y)}) scale(${inverseScaleX} ${inverseScaleY})">
-  <line class="export-terminal-stub ${terminal.type}" x1="${stub.from.x}" y1="${stub.from.y}" x2="${stub.to.x}" y2="${stub.to.y}" stroke="${terminalColor}" stroke-width="${formatSvgNumber(strokeWidth)}" stroke-linecap="round"${dashAttribute}/>
-  <circle class="export-terminal-dot ${terminal.type}" cx="0" cy="0" r="6" fill="${terminalColor}" stroke="#ffffff" stroke-width="2" vector-effect="non-scaling-stroke"><title>${escapeXml(label)}</title></circle>
+  <line class="export-terminal-stub ${terminal.type}" x1="${stub.from.x}" y1="${stub.from.y}" x2="${stub.to.x}" y2="${stub.to.y}" stroke="${terminalColor}" stroke-width="${formatSvgNumber(strokeWidth)}" stroke-linecap="round"${dashAttribute}/>${dotMarkup}
 </g>`;
     })
     .join("\n");

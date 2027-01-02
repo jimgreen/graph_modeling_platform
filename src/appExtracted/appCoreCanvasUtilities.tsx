@@ -125,7 +125,7 @@ import {
   projectedProportionalScaleFromHandleDelta,
   resizeLineSegmentBusGeometryFromHandleDrag
 } from "../transformUtils";
-import { busConnectableHalfWidth } from "../model-routing";
+import { busConnectableHalfWidth, isBoundaryBusNode, projectPointToNodeBoundary } from "../model-routing";
 import { type StateVisualShapeKind, type StateIconDrawingElement, type DeviceDefinitionStateDraftRow } from "../stateIconDrawing";
 export const ENABLE_REACT_FLOW_PREVIEW = import.meta.env.DEV;
 
@@ -2075,6 +2075,10 @@ export const pointOnBusForSnap = (bus: ModelNode, point: Point, tolerance = CONN
   if (!isBusNode(bus)) {
     return null;
   }
+  if (isBoundaryBusNode(bus)) {
+    const projected = projectPointToNodeBoundary(bus, point);
+    return Math.hypot(projected.x - point.x, projected.y - point.y) <= tolerance ? projected : null;
+  }
   const radians = degreesToRadians(-bus.rotation);
   const dx = point.x - bus.position.x;
   const dy = point.y - bus.position.y;
@@ -2140,6 +2144,24 @@ export const findNodeBusSnapTarget = (
     inspect(device, movedBuses, false);
   }
   return best;
+};
+
+/** 拖动/放置时统一评估同类普通设备端子与母线目标（母线享有与普通端子对等的磁吸半径），按实际距离择近吸附 */
+export const findBestNodeDragSnapTarget = (
+  candidateNodes: ModelNode[],
+  movedNodeIds: ReadonlySet<string>,
+  terminalTolerance = CONNECT_TERMINAL_SNAP_TOLERANCE,
+  busTolerance = Math.max(CONNECT_BUS_SNAP_TOLERANCE, CONNECT_TERMINAL_SNAP_TOLERANCE)
+): NodeTerminalSnapTarget | null => {
+  const terminalTarget = findNodeTerminalSnapTarget(candidateNodes, movedNodeIds, terminalTolerance);
+  const busTarget = findNodeBusSnapTarget(candidateNodes, movedNodeIds, busTolerance);
+  if (!terminalTarget) {
+    return busTarget;
+  }
+  if (!busTarget) {
+    return terminalTarget;
+  }
+  return busTarget.distance < terminalTarget.distance ? busTarget : terminalTarget;
 };
 
 export const SAMPLE_NODES: ModelNode[] = [

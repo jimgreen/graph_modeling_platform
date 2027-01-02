@@ -165,6 +165,7 @@ export function areCanvasPropsEqual(prevProps: any, nextProps: any) {
     'dragPreviewEdgeRoutes', 'dragGhostEdgeRoutes',
     'useSimplifiedCanvasNodes', 'useSimplifiedCanvasRoutes', 'useSimplifiedSelectedCanvasNodes',
     'lodCanvasNodeChunks', 'lodCanvasRouteChunks', 'lodSelectedNodeMarkup',
+    'busContactTerminalKeys',
     'draggingDelta', 'smartAlignmentGuides', 'connectSource', 'libraryPlacement',
     'canvasBackgroundColor', 'canvasBackgroundImageUrl', 'canvasBackgroundImageFit', 'backgroundPageRender',
     'colorDisplayMode', 'colorPalette', 'deviceLabelsVisible', 'deviceMeasurementsVisible',
@@ -289,6 +290,7 @@ export const CanvasGraphContentLayer = memo(function CanvasGraphContentLayerInne
     terminalPress,
     terminalPressPreviewEdgeIdSet,
     overlappedTerminalKeys,
+    busContactTerminalKeys,
     staticButtonVisual,
     TRANSFORM_ROTATE_STEM_START,
     TRANSFORM_ROTATE_STEM_END,
@@ -1294,7 +1296,9 @@ export const CanvasGraphContentLayer = memo(function CanvasGraphContentLayerInne
                       Boolean(routableLineActiveTerminalType) &&
                       terminal.type !== routableLineActiveTerminalType));
                 const isConnectCandidate = connectSource && !disabled && node.id !== connectSource.nodeId;
-                const overlapped = isEditMode && overlappedTerminalKeys.has(`${node.id}:${terminal.id}`);
+                const terminalKey = `${node.id}:${terminal.id}`;
+                const busContacted = Boolean(busContactTerminalKeys?.has(terminalKey));
+                const overlapped = isEditMode && !busContacted && overlappedTerminalKeys.has(terminalKey);
                 const displayTerminal = terminal;
                 const renderPoint = terminalRenderLocalPoint(
                   displayTerminal,
@@ -1341,11 +1345,11 @@ export const CanvasGraphContentLayer = memo(function CanvasGraphContentLayerInne
                       y2={stub.to.y}
                     />
                     <circle
-                      className={`terminal-dot ${terminal.type} ${overlapped ? "overlapped" : ""} ${disabled ? "disabled" : ""} ${isConnectCandidate ? "connect-candidate" : ""} ${isSingleMovableTerminal ? "single-movable" : ""}`}
+                      className={`terminal-dot ${terminal.type} ${busContacted ? "bus-contacted" : ""} ${overlapped ? "overlapped" : ""} ${disabled ? "disabled" : ""} ${isConnectCandidate ? "connect-candidate" : ""} ${isSingleMovableTerminal ? "single-movable" : ""}`}
                       style={{ "--terminal-color": terminalDisplayColor } as CSSProperties}
                       cx="0"
                       cy="0"
-                      r={overlapped ? 7.2 : 6}
+                      r={busContacted ? 7 : overlapped ? 7.2 : 6}
                       onPointerDown={
                         isEditMode
                           ? (event) => readLatestScope(scope).handleTerminalPointerDown(event, node, terminal.id)

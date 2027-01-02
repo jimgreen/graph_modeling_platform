@@ -581,6 +581,7 @@ export function useRenderBatch(__appScope: Record<string, any>) {
     userCustomizationSnapshotView,
     viewBox,
     viewportNodes,
+    busContactTerminalKeys,
     viewportRoutedEdges,
     visibleNodeById,
     visibleNodes,
@@ -3755,6 +3756,7 @@ export function useRenderBatch(__appScope: Record<string, any>) {
   Object.assign(__appScope, { lodCanvasRouteChunks });
   const lodCanvasNodeChunks = useMemo(createAppHookCallback134(__appScope), [
       activeLayerNodeIdSet,
+      busContactTerminalKeys,
       colorDisplayMode,
       colorPalette,
       dragGhostRoutableLineNodeIdSet,

@@ -23,7 +23,7 @@ import {
   syncedSwitchStatusPatch,
 } from "../model";
 import { setVoltageBaseTerminalValueForTopologySide, voltageBaseParamTerminalIndexForNode } from "../model-routing";
-import { CONTAINER_BINDING_PARAM_KEYS } from "./appCoreCanvasUtilities";
+import { CONTAINER_BINDING_PARAM_KEYS, findBestNodeDragSnapTarget } from "./appCoreCanvasUtilities";
 import { Button, Input } from "antd";
 import type {
   CanvasBounds,
@@ -43,6 +43,7 @@ import type {
   GroupTransformDrag,
   LibraryPlacementState,
   NodeDoubleClickDialogState,
+  NodeTerminalSnapTarget,
   ProjectMenuState,
   RenderViewportBounds,
   RewiringState,
@@ -1332,15 +1333,48 @@ export function createStartLibraryGraphTemplatePlacement(__appScope: CanvasInter
   };
 }
 
+/** 元件库放置（预览/点击/拖放）时检测母线或同类设备端子自动吸附目标 */
+function findLibraryDeviceSnapTarget(
+  previewNode: ModelNode,
+  candidateNodes: readonly ModelNode[] | undefined
+): NodeTerminalSnapTarget | null {
+  if (!candidateNodes || candidateNodes.length === 0) {
+    return null;
+  }
+  const layerId = previewNode.layerId;
+  const sameLayerCandidates = candidateNodes.filter(
+    (node) => node.id !== previewNode.id && (!layerId || !node.layerId || node.layerId === layerId)
+  );
+  if (sameLayerCandidates.length === 0) {
+    return null;
+  }
+  return findBestNodeDragSnapTarget([previewNode, ...sameLayerCandidates], new Set([previewNode.id]));
+}
+
 export function createResolveLibraryPlacementSmartAlignmentPoint(__appScope: CanvasInteractionScope) {
   const computeSmartAlignmentGeometrySnap = createComputeSmartAlignmentGeometrySnap(__appScope);
   return (placement: LibraryPlacementState, point: Point) => {
-  const { clampPointToCanvas, createNodeFromTemplate, emptySmartAlignmentAnchorMap, isInteractiveStaticDrawingKind, isStaticBoxLikeTemplate, nodeHasUprightBoundsContent, nodeSmartAlignmentBounds, nodeTerminalOutflowSmartAlignmentAnchors, updateSmartAlignmentGuides } = __appScope;
+  const { activeLayerId, clampPointToCanvas, createNodeFromTemplate, emptySmartAlignmentAnchorMap, isInteractiveStaticDrawingKind, isRoutableLineDeviceKind, isStaticBoxLikeTemplate, nodeHasUprightBoundsContent, nodeSmartAlignmentBounds, nodeTerminalOutflowSmartAlignmentAnchors, updateSmartAlignmentGuides, visibleNodes } = __appScope;
     const clampedPoint = clampPointToCanvas(point);
     const alignPlacementAsPoint =
       placement.kind !== "device" ||
       isInteractiveStaticDrawingKind(placement.template.kind) ||
       isStaticBoxLikeTemplate(placement.template);
+    if (
+      placement.kind === "device" &&
+      !alignPlacementAsPoint &&
+      !(typeof isRoutableLineDeviceKind === "function" && isRoutableLineDeviceKind(placement.template.kind))
+    ) {
+      const previewNode = { ...createNodeFromTemplate(placement.template, clampedPoint), layerId: activeLayerId };
+      const terminalOrBusSnap = findLibraryDeviceSnapTarget(previewNode, visibleNodes);
+      if (terminalOrBusSnap) {
+        updateSmartAlignmentGuides([]);
+        return clampPointToCanvas({
+          x: Math.round(clampedPoint.x + terminalOrBusSnap.delta.x),
+          y: Math.round(clampedPoint.y + terminalOrBusSnap.delta.y)
+        });
+      }
+    }
     let draggedBounds: RenderViewportBounds;
     let draggedAnchors: SmartAlignmentAnchorMap;
     if (alignPlacementAsPoint) {
@@ -1423,8 +1457,18 @@ export function createPlaceLibraryDeviceAtPoint(__appScope: CanvasInteractionSco
       startInteractiveStaticDrawing(template, pointerPosition);
       return;
     }
-    const position = { x: pointerPosition.x, y: pointerPosition.y };
-    const createdNode = { ...createNodeFromTemplate(template, position), layerId: activeLayerId };
+    const draftPosition = { x: pointerPosition.x, y: pointerPosition.y };
+    const draftCreatedNode = { ...createNodeFromTemplate(template, draftPosition), layerId: activeLayerId };
+    const dropSnapTarget = findLibraryDeviceSnapTarget(draftCreatedNode, nodes);
+    const effectivePointerPosition = dropSnapTarget
+      ? {
+          x: Math.round(draftPosition.x + dropSnapTarget.delta.x),
+          y: Math.round(draftPosition.y + dropSnapTarget.delta.y)
+        }
+      : draftPosition;
+    const createdNode = dropSnapTarget
+      ? { ...draftCreatedNode, position: effectivePointerPosition }
+      : draftCreatedNode;
     const rawNode = isRoutableLineDeviceKind(createdNode.kind)
       ? routeRoutableLineDevice(createdNode, [...nodes, createdNode], canvasBounds)
       : createdNode;
@@ -1441,7 +1485,7 @@ export function createPlaceLibraryDeviceAtPoint(__appScope: CanvasInteractionSco
       ? edges.map((edge: Edge) => translateEdgeBy(edge, dropOriginShift))
       : edges;
     const node = translateNodeBy(rawNode, dropOriginShift);
-    const shiftedPointerPosition = translatePointBy(pointerPosition, dropOriginShift);
+    const shiftedPointerPosition = translatePointBy(effectivePointerPosition, dropOriginShift);
     const dropCanvasBounds = canvasBoundsForAutoExpandedGraphContent(
       canvasBoundsWithOriginShift(canvasBounds, dropOriginShift),
       [...dropSourceNodes, node],
@@ -1513,13 +1557,23 @@ export function createCommitLibraryPlacementAtPoint(__appScope: CanvasInteractio
 
 export function createRenderLibraryPlacementPreview(__appScope: CanvasInteractionScope) {
   return () => {
-  const { MemoDeviceGlyph, activeLayerId, canvasClipboardBounds, colorDisplayMode, colorPalette, themeMode, createNodeFromTemplate, formatSvgNumber, g, libraryPlacement, nodeGeometryTransform, path, pointsToPreviewPath, renderNodePreviewImageContent, resolveNodeStateVisual } = __appScope;
+  const { MemoDeviceGlyph, activeLayerId, canvasClipboardBounds, colorDisplayMode, colorPalette, themeMode, createNodeFromTemplate, formatSvgNumber, g, getBusTerminalType, isBusNode, libraryPlacement, nodeGeometryTransform, path, pointsToPreviewPath, renderNodePreviewImageContent, resolveNodeStateVisual, terminalColor, visibleNodes } = __appScope;
     if (!libraryPlacement?.previewPoint) {
       return null;
     }
     const previewPoint = libraryPlacement.previewPoint;
     if (libraryPlacement.kind === "device") {
       const previewNode = { ...createNodeFromTemplate(libraryPlacement.template, previewPoint), layerId: activeLayerId };
+      const previewSnapTarget = findLibraryDeviceSnapTarget(previewNode, visibleNodes);
+      const snapTargetNode = previewSnapTarget
+        ? visibleNodes?.find((candidate: ModelNode) => candidate.id === previewSnapTarget.targetNodeId)
+        : undefined;
+      const snapTerminalType = snapTargetNode && isBusNode(snapTargetNode)
+        ? getBusTerminalType(snapTargetNode)
+        : snapTargetNode?.terminals.find((terminal: Terminal) => terminal.id === previewSnapTarget?.targetTerminalId)?.type;
+      const snapHintStyle = snapTerminalType && typeof terminalColor === "function"
+        ? ({ "--connection-color": terminalColor(snapTerminalType, colorPalette) } as CSSProperties)
+        : undefined;
       return (
         <g className="library-placement-preview library-placement-preview-device">
           <g transform={`translate(${formatSvgNumber(previewNode.position.x)} ${formatSvgNumber(previewNode.position.y)})`}>
@@ -1529,6 +1583,17 @@ export function createRenderLibraryPlacementPreview(__appScope: CanvasInteractio
             </g>
             {renderNodePreviewImageContent(previewNode, `library-placement-preview-clip-${libraryPlacement.template.kind.replace(/[^A-Za-z0-9_-]/g, "-")}`)}
           </g>
+          {previewSnapTarget && (
+            <g
+              className="connect-drop-hint"
+              style={snapHintStyle}
+              transform={`translate(${Math.round(previewSnapTarget.point.x)} ${Math.round(previewSnapTarget.point.y)})`}
+            >
+              <circle className="connect-drop-hint-halo" cx="0" cy="0" r="15" />
+              <circle className="connect-drop-hint-ring" cx="0" cy="0" r="10" />
+              <circle className="connect-drop-hint-core" cx="0" cy="0" r="4.2" />
+            </g>
+          )}
         </g>
       );
     }

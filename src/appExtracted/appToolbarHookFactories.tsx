@@ -4561,7 +4561,7 @@ export function createAppHookCallback133(__appScope: ToolbarHookScope) {
 
 export function createAppHookCallback134(__appScope: ToolbarHookScope) {
   return () => {
-  const { CANVAS_LOD_MARKUP_CHUNK_SIZE, DeviceGlyph, activeLayerNodeIdSet, buildSvgTerminalMarkup, colorDisplayMode, colorPalette, themeMode, customSingleTerminalAnchorToken, deviceStateVisualToken, dragGhostRoutableLineNodeIdSet, escapeXml, exportDeviceMetadataAttributes, formatSvgNumber, getDeviceStrokeColor, getDeviceStrokeWidth, groupTransformPreviewNodeIdSet, imageAssets, initialCanvasDetailedNodeIdSet, isBusNode, isEditMode, isRoutableLineDeviceKind, isStaticNode, libraryTemplateByKind, lodCanvasNodeChunkCacheRef, nodeGeometryTransform, nodeLabelDrag, nodeLabelRotateDrag, pointsToOrthogonalPath, renderSvgElementMarkup, resolveNodeStateVisual, resolveStateVisualImageHref, routableLineDeviceRenderLocalPoints, routableLineEndpointDrag, stableSvgMarkupChunks, stateVisualText, transformDrag, useSimplifiedCanvasNodes, viewportNodes } = __appScope;
+  const { CANVAS_LOD_MARKUP_CHUNK_SIZE, DeviceGlyph, activeLayerNodeIdSet, buildSvgTerminalMarkup, busContactTerminalKeys, colorDisplayMode, colorPalette, themeMode, customSingleTerminalAnchorToken, deviceStateVisualToken, dragGhostRoutableLineNodeIdSet, escapeXml, exportDeviceMetadataAttributes, formatSvgNumber, getDeviceStrokeColor, getDeviceStrokeWidth, groupTransformPreviewNodeIdSet, imageAssets, initialCanvasDetailedNodeIdSet, isBusNode, isEditMode, isRoutableLineDeviceKind, isStaticNode, libraryTemplateByKind, lodCanvasNodeChunkCacheRef, nodeGeometryTransform, nodeLabelDrag, nodeLabelRotateDrag, pointsToOrthogonalPath, renderSvgElementMarkup, resolveNodeStateVisual, resolveStateVisualImageHref, routableLineDeviceRenderLocalPoints, routableLineEndpointDrag, stableSvgMarkupChunks, stateVisualText, transformDrag, useSimplifiedCanvasNodes, viewportNodes } = __appScope;
     if (!useSimplifiedCanvasNodes || transformDrag || nodeLabelDrag || nodeLabelRotateDrag) {
       lodCanvasNodeChunkCacheRef.current.chunks = [];
       return [];
@@ -4585,7 +4585,10 @@ export function createAppHookCallback134(__appScope: ToolbarHookScope) {
         isEditMode && !activeLayerNodeIdSet.has(node.id),
         customSingleTerminalAnchorToken(node, libraryTemplateByKind.get(node.kind)),
         deviceStateVisualToken(resolveNodeStateVisual(node)),
-        resolveStateVisualImageHref(resolveNodeStateVisual(node), imageAssets)
+        resolveStateVisualImageHref(resolveNodeStateVisual(node), imageAssets),
+        busContactTerminalKeys?.size
+          ? node.terminals.filter((terminal) => busContactTerminalKeys.has(`${node.id}:${terminal.id}`)).map((terminal) => terminal.id).join(",")
+          : ""
       ],
       itemMarkup: (node: ModelNode) => {
       const nodeIsBus = isBusNode(node);
@@ -4617,7 +4620,7 @@ export function createAppHookCallback134(__appScope: ToolbarHookScope) {
       const customTerminalAnchorToken = customSingleTerminalAnchorToken(node, libraryTemplateByKind.get(node.kind));
       if (customTerminalAnchorToken) {
         const geometryTransform = nodeGeometryTransform(node);
-        const terminalMarkup = buildSvgTerminalMarkup(node, colorDisplayMode, colorPalette);
+        const terminalMarkup = buildSvgTerminalMarkup(node, colorDisplayMode, colorPalette, themeMode, busContactTerminalKeys);
         return `<g class="${className} custom-terminal-lod-node" ${dataNodeAttributes} transform="translate(${formatSvgNumber(node.position.x)} ${formatSvgNumber(node.position.y)})">
   <rect class="lod-node-body" transform="${escapeXml(geometryTransform)}" x="${formatSvgNumber(-node.size.width / 2)}" y="${formatSvgNumber(-node.size.height / 2)}" width="${formatSvgNumber(node.size.width)}" height="${formatSvgNumber(node.size.height)}" rx="${nodeIsBus ? 0 : 6}" fill="${escapeXml(fill)}" stroke="${escapeXml(stroke)}" stroke-width="${formatSvgNumber(strokeWidth)}"><title>${escapeXml(node.name)}</title></rect>
   <g class="lod-node-state-layer" transform="${escapeXml(geometryTransform)}">${stateImageMarkup}${stateTextMarkup}</g>
@@ -4628,7 +4631,7 @@ export function createAppHookCallback134(__appScope: ToolbarHookScope) {
       }
       const glyphMarkup = renderSvgElementMarkup(DeviceGlyph({ node, mode: "geometry", colorDisplayMode, colorPalette, themeMode, stateVisual }));
       const glyphTextMarkup = renderSvgElementMarkup(DeviceGlyph({ node, mode: "text", colorDisplayMode, colorPalette, themeMode, stateVisual }));
-      const glyphTerminalMarkup = buildSvgTerminalMarkup(node, colorDisplayMode, colorPalette);
+      const glyphTerminalMarkup = buildSvgTerminalMarkup(node, colorDisplayMode, colorPalette, themeMode, busContactTerminalKeys);
       return `<g class="${className}" ${dataNodeAttributes} transform="${escapeXml(transform)}"><title>${escapeXml(node.name)}</title>${glyphMarkup}${stateImageMarkup}${glyphTextMarkup}${glyphTerminalMarkup ? `<g class="node-terminal-layer lod-terminal-layer">${glyphTerminalMarkup}</g>` : ""}</g>`;
       }
     });

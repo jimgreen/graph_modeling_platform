@@ -7,9 +7,11 @@ import {
   pointOnBusForSnap,
   findNodeBusSnapTarget,
   findNodeTerminalSnapTarget,
+  findBestNodeDragSnapTarget,
   connectTargetSearchBounds,
   applyNodeTerminalSnap
 } from "./appExtracted/appCoreCanvasUtilities";
+import { buildSvgTerminalMarkup } from "./appExtracted/appPersistenceLibraryExport";
 import { DEVICE_VISUAL_PARAM_KEYS } from "./deviceVisualParams";
 import { BUILTIN_VOLTAGE_LEVELS, type ModelNode, type Point } from "./model";
 import { getTerminalPoint } from "./model-routing";
@@ -563,5 +565,104 @@ describe("applyNodeTerminalSnap：施加吸附位移", () => {
     const result = applyNodeTerminalSnap(delta, { delta: { x: 0, y: 0 } } as never);
     expect(result).toEqual(delta);
     expect(result).not.toBe(delta);
+  });
+});
+
+describe("母线磁吸半径、最近目标择优与母线接触端子统一样式", () => {
+  test("findBestNodeDragSnapTarget 对母线使用与普通端子对等的 28px 磁吸半径（靠近母线中心 24px 即可精准吸合）", () => {
+    const thickBus = {
+      ...busNode("thick-bus", 300, 1000, "ac"),
+      size: { width: 400, height: 36 }
+    };
+    const dev = {
+      ...deviceNode("dev-near-bus", "ac-load", 300, 1068, "ac", "t1"),
+      terminals: [terminal("t1", "ac", 0, -0.5)]
+    };
+    const tp = getTerminalPoint(dev, "t1");
+    // 端子 y = 1024（距母线中心 24px，超出旧 18px 容差但在 28px 磁吸半径内）
+    const positionedDev: ModelNode = {
+      ...dev,
+      position: { x: 300, y: dev.position.y + (1024 - tp.y) }
+    };
+    const snap = findBestNodeDragSnapTarget([thickBus, positionedDev], new Set([positionedDev.id]));
+    expect(snap).not.toBeNull();
+    expect(snap!.kind).toBe("bus");
+    expect(snap!.targetNodeId).toBe(thickBus.id);
+    expect(snap!.point.y).toBe(1000);
+    expect(snap!.distance).toBeCloseTo(24, 5);
+    expect(snap!.delta.y).toBeCloseTo(-24, 5);
+  });
+
+  test("设备端子超出 28px 磁吸半径时不触发误吸", () => {
+    const thickBus = {
+      ...busNode("thick-bus", 300, 1000, "ac"),
+      size: { width: 400, height: 36 }
+    };
+    const dev = {
+      ...deviceNode("dev-far-bus", "ac-load", 300, 1068, "ac", "t1"),
+      terminals: [terminal("t1", "ac", 0, -0.5)]
+    };
+    const tp = getTerminalPoint(dev, "t1");
+    const positionedDev: ModelNode = {
+      ...dev,
+      position: { x: 300, y: dev.position.y + (1035 - tp.y) }
+    };
+    expect(findBestNodeDragSnapTarget([thickBus, positionedDev], new Set([positionedDev.id]))).toBeNull();
+  });
+
+  test("findBestNodeDragSnapTarget 在母线比普通设备端子更近时优先吸附母线", () => {
+    const bus = {
+      ...busNode("bus-near", 300, 200, "ac"),
+      size: { width: 300, height: 36 }
+    };
+    const movingDev = {
+      ...deviceNode("moving", "ac-load", 300, 260, "ac", "t1"),
+      terminals: [terminal("t1", "ac", 0, -0.5)]
+    };
+    const movingTp = getTerminalPoint(movingDev, "t1");
+    // 令 moving 端子落在 y = 210（距母线中心 10px）
+    const positionedMoving: ModelNode = {
+      ...movingDev,
+      position: { x: 300, y: movingDev.position.y + (210 - movingTp.y) }
+    };
+    // 另放一个静止设备，其端子距离 moving 端子 20px（在端子容差 28 内，但远于母线 10px）
+    const fixedDev = {
+      ...deviceNode("fixed", "ac-load", 320, 210, "ac", "t1"),
+      terminals: [terminal("t1", "ac", 0, -0.5)]
+    };
+    const fixedTp = getTerminalPoint(fixedDev, "t1");
+    const positionedFixed: ModelNode = {
+      ...fixedDev,
+      position: { x: 320, y: fixedDev.position.y + (210 - fixedTp.y) }
+    };
+
+    const best = findBestNodeDragSnapTarget(
+      [bus, positionedMoving, positionedFixed],
+      new Set([positionedMoving.id])
+    );
+    expect(best).not.toBeNull();
+    expect(best!.kind).toBe("bus");
+    expect(best!.targetNodeId).toBe(bus.id);
+  });
+
+  test("buildSvgTerminalMarkup 对已接入母线的端子隐藏圆点但保留引线", () => {
+    const breaker: ModelNode = {
+      ...deviceNode("brk-1", "ac-box-breaker", 200, 200, "ac", "t1"),
+      terminals: [terminal("t1", "ac", -0.5, 0), terminal("t2", "ac", 0.5, 0)]
+    };
+    const fullMarkup = buildSvgTerminalMarkup(breaker);
+    expect((fullMarkup.match(/export-terminal-dot/g) ?? []).length).toBe(2);
+    expect((fullMarkup.match(/export-terminal-stub/g) ?? []).length).toBe(2);
+
+    const hiddenBusTerminalMarkup = buildSvgTerminalMarkup(
+      breaker,
+      "energy",
+      undefined,
+      "light",
+      new Set(["brk-1:t1"])
+    );
+    // t1 已直连母线：隐藏其白边圆点，仅保留 t2 的圆点，两条端子引线均保留
+    expect((hiddenBusTerminalMarkup.match(/export-terminal-dot/g) ?? []).length).toBe(1);
+    expect((hiddenBusTerminalMarkup.match(/export-terminal-stub/g) ?? []).length).toBe(2);
   });
 });

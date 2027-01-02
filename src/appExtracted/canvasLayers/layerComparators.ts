@@ -176,6 +176,7 @@ const GRAPH_CONTENT_KEYS = [
   "terminalPress",
   "terminalPressPreviewEdgeIdSet",
   "overlappedTerminalKeys",
+  "busContactTerminalKeys",
   "staticButtonVisual"
 ] as const;
 

@@ -2848,21 +2848,38 @@ export function createUpdateImperativeNodeDragDropHint(__appScope: SelectionDrag
   };
 }
 
+function pickCloserDragSnapTarget(
+  terminalTarget: NodeTerminalSnapTarget | null,
+  busTarget: NodeTerminalSnapTarget | null
+): NodeTerminalSnapTarget | null {
+  if (!terminalTarget) {
+    return busTarget;
+  }
+  if (!busTarget) {
+    return terminalTarget;
+  }
+  return busTarget.distance < terminalTarget.distance ? busTarget : terminalTarget;
+}
+
 export function createFindSingleNodeDragSnapTargetAtDelta(__appScope: SelectionDragScope) {
   return (dragState: DraggingState, delta: Point, scopedSnapEdges?: Edge[]) => {
-  const { findNodeBusSnapTarget, findNodeTerminalSnapTarget, isMultiNodeMoveState, singleNodeDragInteractionNodes } = __appScope;
+  const { CONNECT_BUS_SNAP_TOLERANCE, CONNECT_TERMINAL_SNAP_TOLERANCE, findNodeBusSnapTarget, findNodeTerminalSnapTarget, isMultiNodeMoveState, singleNodeDragInteractionNodes } = __appScope;
     if (isMultiNodeMoveState(dragState)) {
       return null;
     }
     const candidates = singleNodeDragInteractionNodes(dragState, delta, scopedSnapEdges ?? []);
     const movedNodeIds = dragState.singleNodeDragCache?.movedNodeIds ?? new Set(dragState.nodeIds);
-    return findNodeTerminalSnapTarget(candidates, movedNodeIds) ?? findNodeBusSnapTarget(candidates, movedNodeIds);
+    const busSnapTolerance = Math.max(CONNECT_BUS_SNAP_TOLERANCE ?? 18, CONNECT_TERMINAL_SNAP_TOLERANCE ?? 28);
+    return pickCloserDragSnapTarget(
+      findNodeTerminalSnapTarget(candidates, movedNodeIds),
+      findNodeBusSnapTarget(candidates, movedNodeIds, busSnapTolerance)
+    );
   };
 }
 
 export function createFindMultiNodeDragSnapTargetAtDelta(__appScope: SelectionDragScope) {
   return (dragState: DraggingState, delta: Point) => {
-  const { dragMovedNodeIdSet, findNodeBusSnapTarget, findNodeTerminalSnapTarget, isMultiNodeMoveState, multiNodeDragInteractionNodes } = __appScope;
+  const { CONNECT_BUS_SNAP_TOLERANCE, CONNECT_TERMINAL_SNAP_TOLERANCE, dragMovedNodeIdSet, findNodeBusSnapTarget, findNodeTerminalSnapTarget, isMultiNodeMoveState, multiNodeDragInteractionNodes } = __appScope;
     if (!isMultiNodeMoveState(dragState)) {
       return null;
     }
@@ -2871,6 +2888,10 @@ export function createFindMultiNodeDragSnapTargetAtDelta(__appScope: SelectionDr
     }
     const movedNodeIds = dragMovedNodeIdSet(dragState);
     const candidates = multiNodeDragInteractionNodes(dragState, delta);
-    return findNodeTerminalSnapTarget(candidates, movedNodeIds) ?? findNodeBusSnapTarget(candidates, movedNodeIds);
+    const busSnapTolerance = Math.max(CONNECT_BUS_SNAP_TOLERANCE ?? 18, CONNECT_TERMINAL_SNAP_TOLERANCE ?? 28);
+    return pickCloserDragSnapTarget(
+      findNodeTerminalSnapTarget(candidates, movedNodeIds),
+      findNodeBusSnapTarget(candidates, movedNodeIds, busSnapTolerance)
+    );
   };
 }

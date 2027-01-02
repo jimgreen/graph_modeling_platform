@@ -62,7 +62,7 @@ export function isRatedCapacityInReasonableRange(value: string | undefined): boo
 }
 
 export function createUpdateSingleNodeDragImperativePreview(__appScope: CanvasInteractionScope) {
-  return (dragState: DraggingState, previewDelta: Point) => {
+  return (dragState: DraggingState, previewDelta: Point, precomputedSnapTarget?: NodeTerminalSnapTarget | null) => {
   const { applyNodeTerminalSnap, findSingleNodeDragSnapTargetAtDelta, imperativeSingleNodeDragActiveRef, imperativeSingleNodeDragNodeOverlayRef, isMultiNodeMoveState, nodeTerminalSnapTargetRef, setImperativeSingleNodeDragOrigin, setImperativeSingleNodeDragOriginLines, showImperativeSingleNodeDragPreview, singleNodeDragScopedEdges, updateImperativeNodeDragDropHint, updateNodeDragLightweightEdgePreview } = __appScope;
     if (isMultiNodeMoveState(dragState)) {
       return;
@@ -75,8 +75,12 @@ export function createUpdateSingleNodeDragImperativePreview(__appScope: CanvasIn
       setImperativeSingleNodeDragOriginLines(dragState);
     }
     const scopedEdges = singleNodeDragScopedEdges(dragState, previewDelta);
-    const snapTarget = findSingleNodeDragSnapTargetAtDelta(dragState, previewDelta, scopedEdges.snapEdges);
-    const visualDelta = applyNodeTerminalSnap(previewDelta, snapTarget);
+    // 调用方已基于未吸附坐标完成一次 snap 计算时直接复用，避免对已吸附坐标二次 snap 造成跳动或覆写
+    const snapTarget =
+      precomputedSnapTarget !== undefined
+        ? precomputedSnapTarget
+        : findSingleNodeDragSnapTargetAtDelta(dragState, previewDelta, scopedEdges.snapEdges);
+    const visualDelta = precomputedSnapTarget !== undefined ? previewDelta : applyNodeTerminalSnap(previewDelta, snapTarget);
     const visualTransform = `translate(${Math.round(visualDelta.x)} ${Math.round(visualDelta.y)})`;
     imperativeSingleNodeDragNodeOverlayRef.current?.setAttribute("transform", visualTransform);
     updateNodeDragLightweightEdgePreview(dragState, visualDelta, scopedEdges.previewEdges);
@@ -937,8 +941,8 @@ export function createApplyNodeDragMove(__appScope: CanvasInteractionScope) {
           )
         : computeNodeDragDelta(currentDrag, point, ctrlKey, shiftKey);
     const multiNodeMove = isMultiNodeMoveState(currentDrag);
-    const multiNodeSnapTarget = multiNodeMove && renderPreview ? findMultiNodeDragSnapTargetAtDelta(currentDrag, boundedDelta) : null;
-    const singleNodeSnapTarget = !multiNodeMove && renderPreview
+    const multiNodeSnapTarget = multiNodeMove ? findMultiNodeDragSnapTargetAtDelta(currentDrag, boundedDelta) : null;
+    const singleNodeSnapTarget = !multiNodeMove
       ? findSingleNodeDragSnapTargetAtDelta(currentDrag, boundedDelta)
       : null;
     const snapTarget = multiNodeSnapTarget ?? singleNodeSnapTarget;
@@ -980,7 +984,7 @@ export function createApplyNodeDragMove(__appScope: CanvasInteractionScope) {
         updateImperativeNodeDragDropHint(multiNodeSnapTarget);
         updateMultiNodeDragOverlayTransform(effectivePreviewDelta);
       } else {
-        nodeTerminalSnapTargetRef.current = null;
+        nodeTerminalSnapTargetRef.current = multiNodeSnapTarget;
         updateImperativeNodeDragDropHint(null);
       }
       return;
@@ -993,10 +997,10 @@ export function createApplyNodeDragMove(__appScope: CanvasInteractionScope) {
     };
     draggingRef.current = nextDragState;
     if (!renderPreview) {
-      nodeTerminalSnapTargetRef.current = null;
+      nodeTerminalSnapTargetRef.current = singleNodeSnapTarget;
       return;
     }
-    updateSingleNodeDragImperativePreview(nextDragState, effectivePreviewDelta);
+    updateSingleNodeDragImperativePreview(nextDragState, effectivePreviewDelta, singleNodeSnapTarget);
   };
 }
 
@@ -1278,11 +1282,10 @@ export function createFinishNodeDrag(__appScope: CanvasInteractionScope) {
     const dragBusNodeIds = dragMovedBusNodeIdSet(activeDragging);
     const multiNodeMove = isMultiNodeMoveState(activeDragging);
     const wholeLayerMove = activeDragging.wholeLayerMove === true;
-    const releaseSnapTarget = nodeTerminalSnapTargetRef.current ?? (
-      multiNodeMove
-        ? findMultiNodeDragSnapTargetAtDelta(activeDragging, delta)
-        : findSingleNodeDragSnapTargetAtDelta(activeDragging, delta)
-    );
+    // 直接基于当前最终 delta 重算一次吸附残差：若拖动过程中已精确吸附则 delta 为 {0,0}（杜绝二次叠加推过头），若尚未贴齐则精准补齐
+    const releaseSnapTarget = multiNodeMove
+      ? findMultiNodeDragSnapTargetAtDelta(activeDragging, delta)
+      : findSingleNodeDragSnapTargetAtDelta(activeDragging, delta);
     const effectiveSnapTarget = releaseSnapTarget;
     const snappedDelta = applyNodeTerminalSnap(delta, effectiveSnapTarget);
     const finalDelta =

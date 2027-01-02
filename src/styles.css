@@ -4258,6 +4258,35 @@ body.canvas-drawing-mode .image-picker-backdrop * {
   filter: none;
 }
 
+/* 已直连母线的设备端子与联络线母线接点（.bus-connection-dot）保持统一：
+   常态下透明无白圈，引线干净汇入母线；保留透明热区，悬停/选中/连线态恢复高亮反馈。 */
+.terminal-dot.bus-contacted {
+  fill: var(--canvas-bus-endpoint-dot, transparent);
+  stroke: var(--canvas-bus-endpoint-dot-stroke, transparent);
+  filter: none;
+}
+
+.terminal-dot.bus-contacted:not(.disabled):hover,
+.diagram-node.selected .terminal-dot.bus-contacted:not(.disabled),
+.diagram-node.connect-source .terminal-dot.bus-contacted:not(.disabled),
+.terminal-dot.bus-contacted.connect-candidate {
+  fill: var(--terminal-color, #2563eb);
+  stroke: var(--canvas-terminal-dot-stroke, #ffffff);
+}
+
+.diagram-node:hover .terminal-dot.bus-contacted:not(:hover):not(.connect-candidate):not(.disabled) {
+  fill: var(--canvas-bus-endpoint-dot, transparent);
+  stroke: var(--canvas-bus-endpoint-dot-stroke, transparent);
+  stroke-width: 2;
+  filter: none;
+  transform: none;
+}
+
+.diagram-node.selected .terminal-dot.bus-contacted:not(.disabled) {
+  fill: var(--terminal-color, #2563eb);
+  stroke: var(--canvas-terminal-dot-stroke, #ffffff);
+}
+
 .terminal-dot.connect-candidate {
   stroke: var(--terminal-color, #2563eb);
   stroke-width: 8;
