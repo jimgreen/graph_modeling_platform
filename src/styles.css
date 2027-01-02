@@ -4267,18 +4267,12 @@ body.canvas-drawing-mode .image-picker-backdrop * {
   stroke-width: 2.4;
 }
 
-/* 已通过连线接入的端子：实心紧凑节点（沿用能源/电压配色） */
-.terminal-dot.connected:not(.overlapped):not(.bus-contacted):not(.disabled) {
-  fill: var(--terminal-color, #2563eb);
-  stroke: var(--canvas-terminal-dot-stroke, #ffffff);
-  stroke-width: 1.8;
-}
-
-/* 设备间直接咬合重合的端子：实心翠绿确认节点，与未连接橙环形成鲜明区分 */
+/* 全部已连接端子（联络线、自适应线路、设备间直连咬合）与母线实心接点统一为翠绿实心样式 */
+.terminal-dot.connected:not(.bus-contacted):not(.disabled),
 .terminal-dot.overlapped:not(.disabled) {
   fill: #10b981;
   stroke: var(--canvas-terminal-dot-stroke, #ffffff);
-  stroke-width: 2.2;
+  stroke-width: 2;
   filter: none;
 }
 

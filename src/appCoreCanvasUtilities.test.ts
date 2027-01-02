@@ -665,14 +665,19 @@ describe("母线磁吸半径、最近目标择优与母线接触端子统一样�
     expect((hiddenBusTerminalMarkup.match(/export-terminal-dot/g) ?? []).length).toBe(1);
     expect((hiddenBusTerminalMarkup.match(/export-terminal-stub/g) ?? []).length).toBe(2);
 
-    // 4 态端子视觉：t1 咬合直连显翠绿实心 (#10b981)，t2 未连接显空心琥珀橙环 (#f59e0b)
+    // 二态统一视觉：无论直连咬合还是联络线接入，已连接均显翠绿实心 (#10b981, r=5.8)，未连接显空心琥珀橙环 (#f59e0b)
     const statusMarkup = buildSvgTerminalMarkup(breaker, "energy", undefined, "light", {
       overlapped: new Set(["brk-1:t1"]),
       connected: new Set(["brk-1:t1"])
     });
-    expect(statusMarkup).toContain('class="export-terminal-dot ac overlapped"');
-    expect(statusMarkup).toContain('fill="#10b981"');
+    expect(statusMarkup).toContain('class="export-terminal-dot ac overlapped connected"');
+    expect(statusMarkup).toContain('r="5.8" fill="#10b981"');
     expect(statusMarkup).toContain('class="export-terminal-dot ac unconnected"');
     expect(statusMarkup).toContain('stroke="#f59e0b"');
+
+    const edgeConnectedMarkup = buildSvgTerminalMarkup(breaker, "energy", undefined, "light", {
+      connected: new Set(["brk-1:t1", "brk-1:t2"])
+    });
+    expect((edgeConnectedMarkup.match(/r="5\.8" fill="#10b981"/g) ?? []).length).toBe(2);
   });
 });

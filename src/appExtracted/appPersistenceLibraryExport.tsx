@@ -3634,13 +3634,13 @@ export function buildSvgTerminalMarkup(
       const isConnected = isBusContacted || isOverlapped || Boolean(visualSets?.connected?.has(key));
       let dotMarkup = "";
       if (!isBusContacted) {
-        if (isOverlapped) {
-          dotMarkup = `\n  <circle class="export-terminal-dot ${terminal.type} overlapped" cx="0" cy="0" r="6.2" fill="#10b981" stroke="${dotBgStroke}" stroke-width="2.2" vector-effect="non-scaling-stroke"><title>${escapeXml(label)}</title></circle>`;
+        if (hasConnectedInfo && isConnected) {
+          const stateClass = isOverlapped ? "overlapped connected" : "connected";
+          dotMarkup = `\n  <circle class="export-terminal-dot ${terminal.type} ${stateClass}" cx="0" cy="0" r="5.8" fill="#10b981" stroke="${dotBgStroke}" stroke-width="2" vector-effect="non-scaling-stroke"><title>${escapeXml(label)}</title></circle>`;
         } else if (hasConnectedInfo && !isConnected) {
           dotMarkup = `\n  <circle class="export-terminal-dot ${terminal.type} unconnected" cx="0" cy="0" r="6" fill="${dotBgStroke}" stroke="#f59e0b" stroke-width="2.4" vector-effect="non-scaling-stroke"><title>${escapeXml(label)}</title></circle>`;
         } else {
-          const r = hasConnectedInfo ? "5" : "6";
-          dotMarkup = `\n  <circle class="export-terminal-dot ${terminal.type}" cx="0" cy="0" r="${r}" fill="${terminalColor}" stroke="#ffffff" stroke-width="2" vector-effect="non-scaling-stroke"><title>${escapeXml(label)}</title></circle>`;
+          dotMarkup = `\n  <circle class="export-terminal-dot ${terminal.type}" cx="0" cy="0" r="6" fill="${terminalColor}" stroke="#ffffff" stroke-width="2" vector-effect="non-scaling-stroke"><title>${escapeXml(label)}</title></circle>`;
         }
       }
       return `<g class="export-terminal ${terminal.type}" data-terminal-id="${escapeXml(terminal.id)}" node-id="${escapeXml(node.id)}" transform="translate(${formatSvgNumber(renderPoint.x)} ${formatSvgNumber(renderPoint.y)}) scale(${inverseScaleX} ${inverseScaleY})">

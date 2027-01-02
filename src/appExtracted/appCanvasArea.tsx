@@ -1366,7 +1366,7 @@ export const CanvasGraphContentLayer = memo(function CanvasGraphContentLayerInne
                       style={{ "--terminal-color": terminalDisplayColor } as CSSProperties}
                       cx="0"
                       cy="0"
-                      r={busContacted ? 7 : overlapped ? 6.2 : connected ? 5 : 6}
+                      r={busContacted ? 7 : connected ? 5.8 : 6}
                       onPointerDown={
                         isEditMode
                           ? (event) => readLatestScope(scope).handleTerminalPointerDown(event, node, terminal.id)
