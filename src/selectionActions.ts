@@ -17,6 +17,7 @@ import { cloneEdgeEditablePoints, type AlignDirection,
 import { clampNumber } from "./canvasViewport";
 import { containerDescendantIds } from "./model";
 import { containerMemberNodes, isContainerNode } from "./acContainer";
+import type { MeasurementGroup } from "./measurements";
 
 export const CANVAS_EMPTY_SELECTION_MESSAGE = "当前没有被选中图元。";
 const GROUP_LAYOUT_BOUNDS_PADDING = 4;
@@ -53,6 +54,7 @@ export type CanvasClipboard = {
   nodes: ModelNode[];
   edges: CanvasClipboardEdge[];
   groups: ModelGroup[];
+  measurementGroups?: MeasurementGroup[];
 };
 
 export const EMPTY_CANVAS_CLIPBOARD: CanvasClipboard = {
@@ -60,6 +62,67 @@ export const EMPTY_CANVAS_CLIPBOARD: CanvasClipboard = {
   edges: [],
   groups: []
 };
+
+/** 深拷贝单个动态量测组（隔离 offset、groupStyleOverride、items 与 item.styleOverride 引用） */
+export function cloneMeasurementGroupSnapshot(group: MeasurementGroup): MeasurementGroup {
+  return {
+    ...group,
+    offset: {
+      x: Number(group.offset?.x) || 0,
+      y: Number(group.offset?.y) || 0
+    },
+    ...(group.groupStyleOverride ? { groupStyleOverride: { ...group.groupStyleOverride } } : {}),
+    items: Array.isArray(group.items)
+      ? group.items.map((item) => ({
+          ...item,
+          ...(item.styleOverride ? { styleOverride: { ...item.styleOverride } } : {})
+        }))
+      : []
+  };
+}
+
+function remapMeasurementSourcePoint(sourcePoint: string, oldNodeId: string, nextNodeId: string): string {
+  if (!sourcePoint) return sourcePoint;
+  if (sourcePoint === oldNodeId) return nextNodeId;
+  if (sourcePoint.startsWith(`${oldNodeId}.`)) {
+    return `${nextNodeId}${sourcePoint.slice(oldNodeId.length)}`;
+  }
+  return sourcePoint;
+}
+
+function remapMeasurementGroupForPaste(
+  group: MeasurementGroup,
+  nextNodeId: string,
+  usedGroupIds: Set<string>
+): MeasurementGroup {
+  const oldNodeId = group.nodeId;
+  const baseGroupId = group.terminalId
+    ? `measurement-${nextNodeId}-${group.terminalId}`
+    : `measurement-${nextNodeId}`;
+  let nextGroupId = baseGroupId;
+  let suffix = 2;
+  while (usedGroupIds.has(nextGroupId)) {
+    nextGroupId = `${baseGroupId}-${suffix}`;
+    suffix += 1;
+  }
+  usedGroupIds.add(nextGroupId);
+  const cloned = cloneMeasurementGroupSnapshot(group);
+  return {
+    ...cloned,
+    id: nextGroupId,
+    nodeId: nextNodeId,
+    items: cloned.items.map((item, index) => {
+      const nextItemId = item.id && item.id.includes(oldNodeId)
+        ? item.id.replace(oldNodeId, nextNodeId)
+        : `${nextGroupId}-${item.measurementTypeId}-${index}`;
+      return {
+        ...item,
+        id: nextItemId,
+        sourcePoint: remapMeasurementSourcePoint(item.sourcePoint, oldNodeId, nextNodeId)
+      };
+    })
+  };
+}
 
 export type CanvasSelectionScope = "group" | "direct";
 
@@ -527,7 +590,7 @@ export function buildCanvasClipboard(
   selectedNodeIds: string[],
   selectedEdgeIds: string[],
   groups: ModelGroup[] = [],
-  options: { expandGroups?: boolean } = {}
+  options: { expandGroups?: boolean; measurementGroups?: readonly MeasurementGroup[] } = {}
 ): CanvasClipboard {
   const shouldExpandGroups = options.expandGroups !== false;
   const expandedSelection = resolveCanvasSelection(
@@ -596,6 +659,9 @@ export function buildCanvasClipboard(
       edgeIds: groupEdgeIds
     }, childGroupIds));
   }
+  const copiedMeasurementGroups = (options.measurementGroups ?? [])
+    .filter((group) => nodeSelection.has(group.nodeId))
+    .map(cloneMeasurementGroupSnapshot);
   return {
     nodes: nodes
       .filter((node) => nodeSelection.has(node.id))
@@ -629,7 +695,8 @@ export function buildCanvasClipboard(
           edge.targetPoint
         ].filter((point): point is Point => Boolean(point))).map((point) => ({ ...point }))
       })),
-    groups: copiedGroups
+    groups: copiedGroups,
+    ...(copiedMeasurementGroups.length > 0 ? { measurementGroups: copiedMeasurementGroups } : {})
   };
 }
 
@@ -698,7 +765,12 @@ export function cloneCanvasClipboard(
   createEdgeId: () => string,
   createGroupId: () => string = defaultCanvasGroupId,
   nameSuffix: string = " 副本"
-) {
+): {
+  nodes: ModelNode[];
+  edges: Edge[];
+  groups: ModelGroup[];
+  measurementGroups?: MeasurementGroup[];
+} {
   const bounds = canvasClipboardBounds(clipboard);
   if (!bounds) {
     return { nodes: [], edges: [], groups: [] };
@@ -730,6 +802,10 @@ export function cloneCanvasClipboard(
     if (isContainerNode(node)) {
       delete copy.params.bound_device_id;
       copy.params.is_gateway = "0";
+    }
+    // 保留全部 _label* 标识样式与相对偏移；仅当 _labelText 与原设备名重复时移除，避免副本标识死绑旧名称
+    if (copy.params._labelText && copy.params._labelText === node.name) {
+      delete copy.params._labelText;
     }
     return copy;
   });
@@ -773,7 +849,20 @@ export function cloneCanvasClipboard(
       edgeIds
     }, childGroupIds)];
   });
-  return { nodes, edges, groups };
+  const usedMeasurementGroupIds = new Set<string>();
+  const measurementGroups: MeasurementGroup[] = (clipboard.measurementGroups ?? []).flatMap((group) => {
+    const nextNodeId = idMap.get(group.nodeId);
+    if (!nextNodeId) {
+      return [];
+    }
+    return [remapMeasurementGroupForPaste(group, nextNodeId, usedMeasurementGroupIds)];
+  });
+  return {
+    nodes,
+    edges,
+    groups,
+    ...(measurementGroups.length > 0 ? { measurementGroups } : {})
+  };
 }
 
 function edgeStoredPoints(edge: Edge): Point[] {

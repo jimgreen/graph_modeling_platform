@@ -984,7 +984,7 @@ export function createToggleSelectedNodeLabelDisplay(__appScope: SelectionDragSc
 
 export function createCopySelection(__appScope: SelectionDragScope) {
   return () => {
-  const { activeLayerGroups, activeSelectedEdgeIds, activeSelectedNodeIds, buildCanvasClipboard, canvasSelectionScope, routedEdges, setCanvasClipboard, visibleEdges, visibleNodes, writeOperationLog } = __appScope;
+  const { activeLayerGroups, activeSelectedEdgeIds, activeSelectedNodeIds, buildCanvasClipboard, canvasSelectionScope, projectMeasurements, routedEdges, setCanvasClipboard, visibleEdges, visibleNodes, writeOperationLog } = __appScope;
     const clipboard = buildCanvasClipboard(
       visibleNodes,
       visibleEdges,
@@ -992,7 +992,7 @@ export function createCopySelection(__appScope: SelectionDragScope) {
       activeSelectedNodeIds,
       activeSelectedEdgeIds,
       activeLayerGroups,
-      { expandGroups: canvasSelectionScope === "group" }
+      { expandGroups: canvasSelectionScope === "group", measurementGroups: projectMeasurements?.groups ?? [] }
     );
     setCanvasClipboard(clipboard);
     writeOperationLog(`复制 ${clipboard.nodes.length} 个图元、${clipboard.edges.length} 条联络线`);
@@ -1001,7 +1001,7 @@ export function createCopySelection(__appScope: SelectionDragScope) {
 
 export function createCutSelection(__appScope: SelectionDragScope) {
   return () => {
-  const { activeLayerGroups, activeSelectedEdgeIds, activeSelectedNodeIds, buildCanvasClipboard, canvasSelectionScope, deleteNodesWithConnectedEdges, edges, groups, nodes, normalizeModelGroups, normalizeProjectMeasurements, pushUndoSnapshot, removeGraphicsFromGroups, resetConnectPreviewState, resetRoutableLinePreviewState, resolveCanvasDeleteAction, routedEdges, setCanvasClipboard, setCanvasSelectionScope, setConnectSource, setContextMenu, setGraphArrays, setGroups, setProjectMeasurements, setRewiring, setRoutableLinePlacement, setSelectedEdgeId, setSelectedEdgeIds, setSelectedNodeIds, showGlobalMessage, visibleEdges, visibleNodes, writeOperationLog } = __appScope;
+  const { activeLayerGroups, activeSelectedEdgeIds, activeSelectedNodeIds, buildCanvasClipboard, canvasSelectionScope, deleteNodesWithConnectedEdges, edges, groups, nodes, normalizeModelGroups, normalizeProjectMeasurements, projectMeasurements, pushUndoSnapshot, removeGraphicsFromGroups, resetConnectPreviewState, resetRoutableLinePreviewState, resolveCanvasDeleteAction, routedEdges, setCanvasClipboard, setCanvasSelectionScope, setConnectSource, setContextMenu, setGraphArrays, setGroups, setProjectMeasurements, setRewiring, setRoutableLinePlacement, setSelectedEdgeId, setSelectedEdgeIds, setSelectedNodeIds, showGlobalMessage, visibleEdges, visibleNodes, writeOperationLog } = __appScope;
     const action = resolveCanvasDeleteAction({
       selectedNodeCount: activeSelectedNodeIds.length,
       hasSelectedEdge: activeSelectedEdgeIds.length > 0
@@ -1017,7 +1017,7 @@ export function createCutSelection(__appScope: SelectionDragScope) {
       activeSelectedNodeIds,
       activeSelectedEdgeIds,
       activeLayerGroups,
-      { expandGroups: canvasSelectionScope === "group" }
+      { expandGroups: canvasSelectionScope === "group", measurementGroups: projectMeasurements?.groups ?? [] }
     );
     setCanvasClipboard(clipboard);
     pushUndoSnapshot();
@@ -1059,7 +1059,7 @@ export function createCutSelection(__appScope: SelectionDragScope) {
 
 export function createPasteSelection(__appScope: SelectionDragScope) {
   return () => {
-  const { CANVAS_AUTO_EXPAND_PADDING, activeLayerId, applyCanvasBounds, assignPermanentDeviceIndex, canvasBounds, canvasBoundsForAutoExpandedGraphContent, canvasBoundsWithOriginShift, canvasClipboard, canvasClipboardBounds, canvasHeight, canvasWidth, clampNodePositionToBounds, clampPointToBounds, cloneCanvasClipboard, deviceIndexCounters, edges, hasCanvasOriginShift, lastCanvasPointerRef, lastRawCanvasPointerRef, leftTopCanvasOriginShiftForContent, markBusTerminalSyncDirtyForEdges, markStoredRouteEdgesDirty, modelType, nodes, normalizeDeviceIndexCounters, normalizeModelGroups, pushUndoSnapshot, rejectAutoCanvasExpansionForContent, resetConnectPreviewState, setCanvasSelectionScope, setConnectSource, setContextMenu, setDeviceIndexCounters, setGraphArrays, setGroups, setRewiring, setSelectedEdgeId, setSelectedEdgeIds, setSelectedNodeIds, shiftCachedRoutesForCanvasOrigin, translateEdgeBy, translateNodeBy, translatePointBy, writeOperationLog } = __appScope;
+  const { CANVAS_AUTO_EXPAND_PADDING, activeLayerId, applyCanvasBounds, assignPermanentDeviceIndex, canvasBounds, canvasBoundsForAutoExpandedGraphContent, canvasBoundsWithOriginShift, canvasClipboard, canvasClipboardBounds, canvasHeight, canvasWidth, clampNodePositionToBounds, clampPointToBounds, cloneCanvasClipboard, deviceIndexCounters, edges, hasCanvasOriginShift, lastCanvasPointerRef, lastRawCanvasPointerRef, leftTopCanvasOriginShiftForContent, markBusTerminalSyncDirtyForEdges, markStoredRouteEdgesDirty, modelType, nodes, normalizeDeviceIndexCounters, normalizeModelGroups, normalizeProjectMeasurements, pushUndoSnapshot, rejectAutoCanvasExpansionForContent, resetConnectPreviewState, setCanvasSelectionScope, setConnectSource, setContextMenu, setDeviceIndexCounters, setGraphArrays, setGroups, setProjectMeasurements, setRewiring, setSelectedEdgeId, setSelectedEdgeIds, setSelectedNodeIds, shiftCachedRoutesForCanvasOrigin, translateEdgeBy, translateNodeBy, translatePointBy, writeOperationLog } = __appScope;
     if (canvasClipboard.nodes.length === 0 && canvasClipboard.edges.length === 0) {
       return;
     }
@@ -1154,6 +1154,18 @@ export function createPasteSelection(__appScope: SelectionDragScope) {
     lastRawCanvasPointerRef.current = shiftedPasteTargetPoint;
     lastCanvasPointerRef.current = clampPointToBounds(shiftedPasteTargetPoint, pastedCanvasBounds);
     setGroups((current: ModelGroup[]) => normalizeModelGroups([...current, ...cloned.groups], nextNodes, nextEdges));
+    const clonedMeasurementGroups = cloned.measurementGroups ?? [];
+    if (clonedMeasurementGroups.length > 0 && typeof setProjectMeasurements === "function") {
+      setProjectMeasurements((current: ProjectMeasurementConfig) => {
+        const merged: ProjectMeasurementConfig = {
+          version: 1,
+          groups: [...(current?.groups ?? []), ...clonedMeasurementGroups]
+        };
+        return typeof normalizeProjectMeasurements === "function"
+          ? normalizeProjectMeasurements(merged, nextNodes)
+          : merged;
+      });
+    }
     setCanvasSelectionScope("group");
     setSelectedNodeIds(pasted.map((node: ModelNode) => node.id));
     setSelectedEdgeIds(pastedEdges.map((edge: Edge) => edge.id));
@@ -1530,7 +1542,7 @@ export function createConfirmReplaceDeviceIconFromGroup(__appScope: SelectionDra
 
 export function createOpenAddTemplateDialog(__appScope: SelectionDragScope) {
   return () => {
-  const { DEFAULT_GRAPH_TEMPLATE_TYPES, activeGroupById, activeLayerGroups, activeSelectedGroupIds, buildCanvasClipboard, canAddTemplateFromSelection, canvasClipboardBounds, cloneGraphTemplateClipboard, customGraphTemplates, graphTemplateTypes, groupExpandedCanvasSelection, routedEdges, setTemplateDialog, setTemplateDraftName, setTemplateDraftType, templateDraftType, uniqueGraphTemplateName, visibleEdges, visibleNodes } = __appScope;
+  const { DEFAULT_GRAPH_TEMPLATE_TYPES, activeGroupById, activeLayerGroups, activeSelectedGroupIds, buildCanvasClipboard, canAddTemplateFromSelection, canvasClipboardBounds, cloneGraphTemplateClipboard, customGraphTemplates, graphTemplateTypes, groupExpandedCanvasSelection, projectMeasurements, routedEdges, setTemplateDialog, setTemplateDraftName, setTemplateDraftType, templateDraftType, uniqueGraphTemplateName, visibleEdges, visibleNodes } = __appScope;
     if (!canAddTemplateFromSelection) {
       showGlobalMessage("请先选中一个图元组合，再添加模板。");
       return;
@@ -1542,7 +1554,7 @@ export function createOpenAddTemplateDialog(__appScope: SelectionDragScope) {
       groupExpandedCanvasSelection.nodeIds,
       groupExpandedCanvasSelection.edgeIds,
       activeLayerGroups,
-      { expandGroups: true }
+      { expandGroups: true, measurementGroups: projectMeasurements?.groups ?? [] }
     );
     const bounds = canvasClipboardBounds(clipboard);
     if (!bounds || (clipboard.nodes.length === 0 && clipboard.edges.length === 0)) {
@@ -1661,7 +1673,7 @@ export function createDeleteGraphTemplateType(__appScope: SelectionDragScope) {
 
 export function createDropGraphTemplate(__appScope: SelectionDragScope) {
   return (template: GraphTemplate, pointerPosition: Point, options?: { keepNames?: boolean }) => {
-  const { CANVAS_AUTO_EXPAND_PADDING, activateInspectorFromCanvas, activeLayerId, applyCanvasBounds, assignPermanentDeviceIndex, canvasBounds, canvasBoundsForAutoExpandedGraphContent, canvasBoundsWithOriginShift, clampNodePositionToBounds, clampPointToBounds, cloneCanvasClipboard, deviceIndexCounters, edges, hasCanvasOriginShift, lastCanvasPointerRef, lastRawCanvasPointerRef, leftTopCanvasOriginShiftForContent, markBusTerminalSyncDirtyForEdges, markStoredRouteEdgesDirty, modelType, nodes, normalizeDeviceIndexCounters, normalizeModelGroups, pushUndoSnapshot, rejectAutoCanvasExpansionForContent, resetConnectPreviewState, setCanvasSelectionScope, setConnectSource, setDeviceIndexCounters, setGraphArrays, setGroups, setRewiring, setSelectedEdgeId, setSelectedEdgeIds, setSelectedNodeIds, shiftCachedRoutesForCanvasOrigin, translateEdgeBy, translateNodeBy, translatePointBy, writeOperationLog } = __appScope;
+  const { CANVAS_AUTO_EXPAND_PADDING, activateInspectorFromCanvas, activeLayerId, applyCanvasBounds, assignPermanentDeviceIndex, canvasBounds, canvasBoundsForAutoExpandedGraphContent, canvasBoundsWithOriginShift, clampNodePositionToBounds, clampPointToBounds, cloneCanvasClipboard, deviceIndexCounters, edges, hasCanvasOriginShift, lastCanvasPointerRef, lastRawCanvasPointerRef, leftTopCanvasOriginShiftForContent, markBusTerminalSyncDirtyForEdges, markStoredRouteEdgesDirty, modelType, nodes, normalizeDeviceIndexCounters, normalizeModelGroups, normalizeProjectMeasurements, pushUndoSnapshot, rejectAutoCanvasExpansionForContent, resetConnectPreviewState, setCanvasSelectionScope, setConnectSource, setDeviceIndexCounters, setGraphArrays, setGroups, setProjectMeasurements, setRewiring, setSelectedEdgeId, setSelectedEdgeIds, setSelectedNodeIds, shiftCachedRoutesForCanvasOrigin, translateEdgeBy, translateNodeBy, translatePointBy, writeOperationLog } = __appScope;
     const modelTypeFailureMessage = modelAssociationDevicesModelTypeFailureMessage(modelType, template.clipboard.nodes);
     if (modelTypeFailureMessage) {
       showGlobalMessage(`无法放置模板：${modelTypeFailureMessage}`);
@@ -1741,6 +1753,18 @@ export function createDropGraphTemplate(__appScope: SelectionDragScope) {
     setDeviceIndexCounters(nextDeviceIndexCounters);
     setGraphArrays(nextNodes, nextEdges);
     setGroups((current: ModelGroup[]) => normalizeModelGroups([...current, ...cloned.groups], nextNodes, nextEdges));
+    const clonedMeasurementGroups = cloned.measurementGroups ?? [];
+    if (clonedMeasurementGroups.length > 0 && typeof setProjectMeasurements === "function") {
+      setProjectMeasurements((current: ProjectMeasurementConfig) => {
+        const merged: ProjectMeasurementConfig = {
+          version: 1,
+          groups: [...(current?.groups ?? []), ...clonedMeasurementGroups]
+        };
+        return typeof normalizeProjectMeasurements === "function"
+          ? normalizeProjectMeasurements(merged, nextNodes)
+          : merged;
+      });
+    }
     lastRawCanvasPointerRef.current = shiftedPointerPosition;
     lastCanvasPointerRef.current = clampPointToBounds(shiftedPointerPosition, dropCanvasBounds);
     setCanvasSelectionScope("group");

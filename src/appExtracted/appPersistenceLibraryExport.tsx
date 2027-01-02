@@ -2388,7 +2388,22 @@ export function cloneGraphTemplateClipboard(clipboard: CanvasClipboard): CanvasC
       nodeIds: [...group.nodeIds],
       edgeIds: [...group.edgeIds],
       childGroupIds: group.childGroupIds ? [...group.childGroupIds] : undefined
-    }))
+    })),
+    ...(Array.isArray(clipboard.measurementGroups) && clipboard.measurementGroups.length > 0
+      ? {
+          measurementGroups: clipboard.measurementGroups.map((group) => ({
+            ...group,
+            offset: { x: Number(group.offset?.x) || 0, y: Number(group.offset?.y) || 0 },
+            ...(group.groupStyleOverride ? { groupStyleOverride: { ...group.groupStyleOverride } } : {}),
+            items: Array.isArray(group.items)
+              ? group.items.map((item) => ({
+                  ...item,
+                  ...(item.styleOverride ? { styleOverride: { ...item.styleOverride } } : {})
+                }))
+              : []
+          }))
+        }
+      : {})
   };
 }
 
@@ -2412,7 +2427,10 @@ export function normalizeGraphTemplateClipboard(value: unknown): CanvasClipboard
   const groups = Array.isArray(source.groups)
     ? source.groups.filter((group): group is ModelGroup => Boolean(group && typeof group === "object"))
     : [];
-  return cloneGraphTemplateClipboard({ nodes, edges, groups });
+  const measurementGroups = Array.isArray(source.measurementGroups)
+    ? source.measurementGroups.filter((group): group is NonNullable<CanvasClipboard["measurementGroups"]>[number] => Boolean(group && typeof group === "object" && typeof (group as { nodeId?: unknown }).nodeId === "string"))
+    : [];
+  return cloneGraphTemplateClipboard({ nodes, edges, groups, ...(measurementGroups.length > 0 ? { measurementGroups } : {}) });
 }
 
 export function normalizeGraphTemplates(value: unknown): GraphTemplate[] {

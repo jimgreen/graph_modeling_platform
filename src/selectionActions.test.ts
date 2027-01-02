@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
+import type { MeasurementGroup } from "./measurements";
 import {
   assignPermanentDeviceIndex,
   calculateNodeVisualBounds,
@@ -2607,3 +2608,274 @@ describe("createCanvasGroupFromSelection 成员不足时的空操作", () => {
 // 结论：真正承重的是「越界项存在且量级 1e6」，这一点由
 // 「去掉 overflow * 1_000_000」那条用例钉住（见上面那条英文用例）。
 // 「放宽 4px」是同一行代码的严格弱化子集，绿是**正确结果**，不补断言。
+
+// ─── 复制/粘贴保留动态量测样式与设备标识 ────────────────────────────────────
+describe("复制/粘贴保留动态量测样式与设备标识", () => {
+  test("深拷贝量测组样式并重映射 nodeId、组 id、测点 id 与 sourcePoint", () => {
+    const loadBase = createDefaultNode("ac-load", { x: 200, y: 200 });
+    const loadNode: ModelNode = {
+      ...loadBase,
+      id: "node-load-1",
+      name: "荷1",
+      params: {
+        ...loadBase.params,
+        _labelVisible: "1",
+        _labelDisplayMode: "name",
+        _labelText: "荷1",
+        _labelX: "0",
+        _labelY: "36",
+        _labelColor: "#1e293b",
+        _labelFontSize: "16",
+        _labelFontFamily: "Microsoft YaHei",
+        _labelFontWeight: "bold",
+        _labelFontStyle: "italic",
+        _labelTextDecoration: "underline",
+        _labelTextAnchor: "middle",
+        _labelRotation: "15"
+      }
+    };
+    const otherNode: ModelNode = {
+      ...createDefaultNode("ac-load", { x: 500, y: 200 }),
+      id: "node-load-other",
+      name: "荷其他"
+    };
+    const measurementGroups: MeasurementGroup[] = [
+      {
+        id: "mg-node-load-1",
+        nodeId: "node-load-1",
+        visible: true,
+        labelVisible: false,
+        unitVisible: true,
+        backgroundColor: "transparent",
+        borderColor: "#334155",
+        borderStyle: "dashed",
+        borderWidth: 1,
+        anchor: "bottom",
+        offset: { x: 4, y: 68 },
+        layout: "vertical",
+        groupStyleOverride: { fontSize: 24, color: "#0f172a", fontWeight: "700" },
+        items: [
+          {
+            id: "mi-p-1",
+            measurementTypeId: "activePower",
+            sourcePoint: "node-load-1.activePower",
+            visible: true,
+            labelOverride: "",
+            unitOverride: "kW",
+            formatOverride: "%.1f",
+            decimalsOverride: 1,
+            styleOverride: { fontSize: 24, color: "#0f172a" }
+          },
+          {
+            id: "mi-ext-1",
+            measurementTypeId: "voltage",
+            sourcePoint: "station.bus1.voltage",
+            visible: true,
+            unitOverride: "V",
+            formatOverride: "%.1f"
+          }
+        ]
+      },
+      {
+        id: "mg-node-load-1-t1",
+        nodeId: "node-load-1",
+        terminalId: "t1",
+        visible: true,
+        labelVisible: true,
+        unitVisible: true,
+        anchor: "top",
+        offset: { x: 10, y: -24 },
+        layout: "horizontal",
+        items: [
+          {
+            id: "mi-i-1",
+            measurementTypeId: "current",
+            sourcePoint: "node-load-1.t1.current",
+            visible: true,
+            unitOverride: "A",
+            formatOverride: "%.1f"
+          }
+        ]
+      },
+      {
+        id: "mg-node-load-other",
+        nodeId: "node-load-other",
+        visible: true,
+        anchor: "bottom",
+        offset: { x: 0, y: 20 },
+        layout: "vertical",
+        items: []
+      }
+    ];
+
+    const clipboard = buildCanvasClipboard(
+      [loadNode, otherNode],
+      [],
+      [],
+      [loadNode.id],
+      [],
+      [],
+      { measurementGroups }
+    );
+
+    // 剪贴板仅包含选中设备的量测组，且与原对象引用隔离
+    expect(clipboard.measurementGroups).toHaveLength(2);
+    expect(clipboard.measurementGroups!.map((group) => group.nodeId)).toEqual(["node-load-1", "node-load-1"]);
+    clipboard.measurementGroups![0].offset.y = 999;
+    clipboard.measurementGroups![0].groupStyleOverride!.fontSize = 99;
+    clipboard.measurementGroups![0].items[0].styleOverride!.color = "#ff0000";
+    expect(measurementGroups[0].offset.y).toBe(68);
+    expect(measurementGroups[0].groupStyleOverride!.fontSize).toBe(24);
+    expect(measurementGroups[0].items[0].styleOverride!.color).toBe("#0f172a");
+
+    // 重新基于原始量测组复制后粘贴
+    const freshClipboard = buildCanvasClipboard(
+      [loadNode, otherNode],
+      [],
+      [],
+      [loadNode.id],
+      [],
+      [],
+      { measurementGroups }
+    );
+    const pasted = cloneCanvasClipboard(
+      freshClipboard,
+      { x: 320, y: 200 },
+      () => "node-load-copy-1",
+      () => "edge-unused",
+      () => "group-unused"
+    );
+
+    expect(pasted.nodes).toHaveLength(1);
+    const copiedNode = pasted.nodes[0];
+    expect(copiedNode.id).toBe("node-load-copy-1");
+    // resetDeviceIndexesForPaste 会重置名称基名以便后续分配新编号
+    expect(copiedNode.name).toBe("交流负荷");
+    // 完整保留全部 12 项 _label* 样式与相对偏移，且与原名称相同的 _labelText 已剥离防止副本显示旧名
+    expect(copiedNode.params._labelText).toBeUndefined();
+    expect(copiedNode.params._labelVisible).toBe("1");
+    expect(copiedNode.params._labelDisplayMode).toBe("name");
+    expect(copiedNode.params._labelX).toBe("0");
+    expect(copiedNode.params._labelY).toBe("36");
+    expect(copiedNode.params._labelColor).toBe("#1e293b");
+    expect(copiedNode.params._labelFontSize).toBe("16");
+    expect(copiedNode.params._labelFontFamily).toBe("Microsoft YaHei");
+    expect(copiedNode.params._labelFontWeight).toBe("bold");
+    expect(copiedNode.params._labelFontStyle).toBe("italic");
+    expect(copiedNode.params._labelTextDecoration).toBe("underline");
+    expect(copiedNode.params._labelTextAnchor).toBe("middle");
+    expect(copiedNode.params._labelRotation).toBe("15");
+
+    // 验证粘贴后的设备级与端子级量测组
+    expect(pasted.measurementGroups).toHaveLength(2);
+    const [pastedDeviceGroup, pastedTerminalGroup] = pasted.measurementGroups!;
+    expect(pastedDeviceGroup.nodeId).toBe("node-load-copy-1");
+    expect(pastedDeviceGroup.id).not.toBe(measurementGroups[0].id);
+    expect(pastedDeviceGroup.visible).toBe(true);
+    expect(pastedDeviceGroup.labelVisible).toBe(false);
+    expect(pastedDeviceGroup.unitVisible).toBe(true);
+    expect(pastedDeviceGroup.backgroundColor).toBe("transparent");
+    expect(pastedDeviceGroup.borderColor).toBe("#334155");
+    expect(pastedDeviceGroup.borderStyle).toBe("dashed");
+    expect(pastedDeviceGroup.borderWidth).toBe(1);
+    expect(pastedDeviceGroup.anchor).toBe("bottom");
+    expect(pastedDeviceGroup.offset).toEqual({ x: 4, y: 68 });
+    expect(pastedDeviceGroup.layout).toBe("vertical");
+    expect(pastedDeviceGroup.groupStyleOverride).toEqual({ fontSize: 24, color: "#0f172a", fontWeight: "700" });
+    expect(pastedDeviceGroup.items[0].id).not.toBe("mi-p-1");
+    expect(pastedDeviceGroup.items[0].sourcePoint).toBe("node-load-copy-1.activePower");
+    expect(pastedDeviceGroup.items[0].unitOverride).toBe("kW");
+    expect(pastedDeviceGroup.items[0].formatOverride).toBe("%.1f");
+    expect(pastedDeviceGroup.items[0].styleOverride).toEqual({ fontSize: 24, color: "#0f172a" });
+    // 非原设备前缀的外部测点原样保留
+    expect(pastedDeviceGroup.items[1].sourcePoint).toBe("station.bus1.voltage");
+
+    // 端子级量测组保留 terminalId，且组 id 不与设备级碰撞
+    expect(pastedTerminalGroup.nodeId).toBe("node-load-copy-1");
+    expect(pastedTerminalGroup.terminalId).toBe("t1");
+    expect(pastedTerminalGroup.id).not.toBe(pastedDeviceGroup.id);
+    expect(pastedTerminalGroup.items[0].sourcePoint).toBe("node-load-copy-1.t1.current");
+  });
+
+  test("保留与设备名不同的手工覆写 _labelText，且无量测组时不附加多余空字段", () => {
+    const base = createDefaultNode("ac-load", { x: 100, y: 100 });
+    const node: ModelNode = {
+      ...base,
+      id: "node-custom-label",
+      name: "荷1",
+      params: {
+        ...base.params,
+        _labelText: "重要一级负荷",
+        _labelFontSize: "18"
+      }
+    };
+    const clipboard = buildCanvasClipboard([node], [], [], [node.id], [], [], { measurementGroups: [] });
+    expect("measurementGroups" in clipboard).toBe(false);
+
+    const pasted = cloneCanvasClipboard(
+      clipboard,
+      { x: 260, y: 100 },
+      () => "node-custom-label-copy",
+      () => "edge-unused",
+      () => "group-unused"
+    );
+    expect("measurementGroups" in pasted).toBe(false);
+    expect(pasted.nodes[0].params._labelText).toBe("重要一级负荷");
+    expect(pasted.nodes[0].params._labelFontSize).toBe("18");
+  });
+
+  test("复制容器整棵子树时连同子设备的量测组一并复制并重映射", () => {
+    const container: ModelNode = {
+      ...createDefaultNode("ac-vpp-box", { x: 200, y: 200 }),
+      id: "container-1",
+      name: "微网区"
+    };
+    const child: ModelNode = {
+      ...createDefaultNode("ac-load", { x: 200, y: 200 }),
+      id: "child-load-1",
+      name: "子负荷",
+      containerId: "container-1"
+    };
+    const measurementGroups: MeasurementGroup[] = [
+      {
+        id: "mg-child-load-1",
+        nodeId: "child-load-1",
+        visible: true,
+        anchor: "bottom",
+        offset: { x: 0, y: 50 },
+        layout: "vertical",
+        items: [
+          {
+            id: "mi-child-p",
+            measurementTypeId: "activePower",
+            sourcePoint: "child-load-1.activePower",
+            visible: true
+          }
+        ]
+      }
+    ];
+    const clipboard = buildCanvasClipboard(
+      [container, child],
+      [],
+      [],
+      [container.id],
+      [],
+      [],
+      { measurementGroups }
+    );
+    expect(clipboard.measurementGroups).toHaveLength(1);
+
+    let seq = 0;
+    const pasted = cloneCanvasClipboard(
+      clipboard,
+      { x: 500, y: 200 },
+      () => `pasted-node-${++seq}`,
+      () => "edge-unused",
+      () => "group-unused"
+    );
+    const copiedChild = pasted.nodes.find((n) => n.kind === "ac-load")!;
+    expect(pasted.measurementGroups).toHaveLength(1);
+    expect(pasted.measurementGroups![0].nodeId).toBe(copiedChild.id);
+    expect(pasted.measurementGroups![0].items[0].sourcePoint).toBe(`${copiedChild.id}.activePower`);
+  });
+});
