@@ -2,7 +2,7 @@
 // 贴边标签若仍居中，半边会被尺子的 overflow 裁掉 —— 左上角的 0 就是这么被截断的。
 import { describe, expect, test } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { CanvasRulers } from "./appCanvasRulers";
+import { CanvasRulers, computeRulerVisualMetrics } from "./appCanvasRulers";
 
 const scope = {
   canvasDisplayOffsetX: 100,
@@ -22,18 +22,18 @@ describe("CanvasRulers", () => {
     expect((html.match(/canvas-ruler-corner/g) ?? [])).toHaveLength(4);
   });
 
-  test("只标大刻度；相邻标注太挤时抽稀，缩放够大时恢复每个大刻度都标", () => {
+  test("按整洁步长拉松抽稀，缩放够大时恢复每个大刻度都标", () => {
     const dense = renderToStaticMarkup(<CanvasRulers scope={scope}/>);
-    // scale=1 → 大刻度间距 25px，放不下数字，隔一个标一个
-    for (const value of [">0<", ">50<", ">250<", ">500<"]) {
+    // scale=1 → 大刻度 25px，MIN_LABEL_GAP=64 → 整洁倍率 stride=4（每 100 单位标一个数字）
+    for (const value of [">0<", ">100<", ">200<", ">500<"]) {
       expect(dense).toContain(value);
     }
     expect(dense).not.toContain(">25<");
-    expect(dense).not.toContain(">30<");
+    expect(dense).not.toContain(">50<");
 
-    // scale=2 → 间距 50px，够宽，每个大刻度都标
+    // scale=4 → 大刻度 100px >= minLabelGap(78)，每个大刻度都标
     const roomy = renderToStaticMarkup(
-      <CanvasRulers scope={{ ...scope, canvasScrollScale: { x: 2, y: 2 }, viewBox: { x: 0, y: 0, width: 500, height: 400 } }}/>
+      <CanvasRulers scope={{ ...scope, canvasScrollScale: { x: 4, y: 4 }, viewBox: { x: 0, y: 0, width: 500, height: 400 } }}/>
     );
     expect(roomy).toContain(">25<");
   });
@@ -96,22 +96,22 @@ function labelCount(html: string, name: string): number {
   if (start < 0) throw new Error(`尺子 ${name} 不在渲染结果里`);
   const open = html.indexOf(">", start);
   const inner = html.slice(open + 1, html.indexOf("</div>", open));
-  return (inner.match(/canvas-ruler-label/g) ?? []).length;
+  return (inner.match(/class="canvas-ruler-label"/g) ?? []).length;
 }
 
 describe("CanvasRulers 兜底与阈值分支", () => {
   test("canvasScrollScale 缺 x / 缺 y 键时各自兜底为 1（另一轴取 4 作对照）", () => {
-    // 缺 x：scaleX 走 `?? 1` 右臂 → 步长 25/5；scaleY=4 是对照组（100/20）
+    // 缺 x：scaleX 走 `?? 1` 右臂 → 大刻度 25px，细刻度 5px < MIN_TICK_GAP(8) 退化为 25px；scaleY=4 是对照组（100/20）
     expect({
       x: rulerVars(render({ canvasScrollScale: { y: 4 } }), "top"),
       y: rulerVars(render({ canvasScrollScale: { y: 4 } }), "left")
-    }).toEqual({ x: { major: "25px", minor: "5px" }, y: { major: "100px", minor: "20px" } });
+    }).toEqual({ x: { major: "25px", minor: "25px" }, y: { major: "100px", minor: "20px" } });
 
     // 缺 y：对称地断言一次，否则 L74 那条右臂仍无人看守
     expect({
       x: rulerVars(render({ canvasScrollScale: { x: 4 } }), "top"),
       y: rulerVars(render({ canvasScrollScale: { x: 4 } }), "left")
-    }).toEqual({ x: { major: "100px", minor: "20px" }, y: { major: "25px", minor: "5px" } });
+    }).toEqual({ x: { major: "100px", minor: "20px" }, y: { major: "25px", minor: "25px" } });
   });
 
   test("scale 为 0 是 falsy 但非 nullish：`??` 不兜底、`||` 会兜底成 1", () => {
@@ -127,26 +127,55 @@ describe("CanvasRulers 兜底与阈值分支", () => {
     // viewRight = 0 + (Number(undefined) || 0) = 0 → canvasRulerTicks(0, 0, 25) 只回 [0]。
     // 改成 `?? 0` 则 Number(undefined)=NaN 不短路 → viewRight=NaN → 刻度直接为空数组。
     const html = render({ viewBox: { x: 0, y: 0, height: 400 } });
-    // y 轴对照组：viewBottom=400 → 17 个刻度、抽稀后 9 个
-    expect({ x: labelCount(html, "top"), y: labelCount(html, "left") }).toEqual({ x: 1, y: 9 });
+    // y 轴对照组：viewBottom=400，scale=1 按 100 步进 → 0/100/200/300/400 共 5 个标注
+    expect({ x: labelCount(html, "top"), y: labelCount(html, "left") }).toEqual({ x: 1, y: 5 });
   });
 
   test("viewBox 缺 height 键时 viewBottom 兜底为 0，Y 轴只剩起点一个标注", () => {
     const html = render({ viewBox: { x: 0, y: 0, width: 500 } });
-    // x 轴对照组：viewRight=500 → 21 个刻度、抽稀后 11 个
-    expect({ x: labelCount(html, "top"), y: labelCount(html, "left") }).toEqual({ x: 11, y: 1 });
+    // x 轴对照组：viewRight=500，scale=1 按 100 步进 → 0/100/200/300/400/500 共 6 个标注
+    expect({ x: labelCount(html, "top"), y: labelCount(html, "left") }).toEqual({ x: 6, y: 1 });
   });
 
-  test("细刻度间距小于 4px 时退化成粗刻度间距；恰好等于 4px 时不退化", () => {
-    // scale=0.5 → minorStep=2.5 < MIN_TICK_GAP(4) → 细刻度取粗刻度的 12.5px
+  test("大刻度过密时按整洁倍率拉松，细刻度小于自适应阈值时退化；恰好压线时保留", () => {
+    // scale=0.5 → 标尺自动收细为 12px（minMajorTickGap=16, minTickGap=5），原始大刻度 12.5px < 16 → 放大 2 倍为 25px，细刻度 12.5px >= 5 保留
     expect(rulerVars(render({ canvasScrollScale: { x: 0.5, y: 0.5 } }), "top")).toEqual({
-      major: "12.5px",
+      major: "25px",
       minor: "12.5px"
     });
-    // scale=0.8 → minorStep = 5*0.8 === 4，恰好压在阈值上 → 仍取 minorStep（4px，不是 20px）
-    expect(rulerVars(render({ canvasScrollScale: { x: 0.8, y: 0.8 } }), "top")).toEqual({
-      major: "20px",
-      minor: "4px"
+    // scale=2 → 标尺柔和增至 22px（minTickGap=10），细刻度 5*2 === 10 恰好压线 → 保留 10px
+    expect(rulerVars(render({ canvasScrollScale: { x: 2, y: 2 } }), "top")).toEqual({
+      major: "50px",
+      minor: "10px"
     });
+    // scale=1.4 → 标尺增至 22px（minTickGap=10），细刻度 7px < 10 → 退化为 35px
+    expect(rulerVars(render({ canvasScrollScale: { x: 1.4, y: 1.4 } }), "top")).toEqual({
+      major: "35px",
+      minor: "35px"
+    });
+  });
+
+  test("标尺厚度、刻度长度与字体缩放系数随画布缩放平滑联动，极小缩略态自动隐藏文字防裁切", () => {
+    const tiny = computeRulerVisualMetrics(0.15, 0.15, 260, 140);
+    const normal = computeRulerVisualMetrics(1, 1, 1200, 800);
+    const zoomed = computeRulerVisualMetrics(2.5, 2.5, 3000, 2000);
+
+    expect(tiny.rulerSize).toBeLessThan(normal.rulerSize);
+    expect(normal.rulerSize).toBeLessThan(zoomed.rulerSize);
+    expect(tiny.labelScale).toBeLessThan(normal.labelScale);
+    expect(normal.labelScale).toBeLessThan(zoomed.labelScale);
+    expect(tiny.majorTickLen).toBeLessThan(normal.majorTickLen);
+    expect(normal.majorTickLen).toBeLessThan(zoomed.majorTickLen);
+    expect(tiny.showLabels).toBe(false);
+    expect(normal.showLabels).toBe(true);
+
+    const tinyHtml = render({
+      canvasDisplayWidth: 260,
+      canvasDisplayHeight: 140,
+      canvasScrollScale: { x: 0.15, y: 0.15 },
+      viewBox: { x: 0, y: 0, width: 2800, height: 1500 }
+    });
+    expect(labelCount(tinyHtml, "top")).toBe(0);
+    expect(labelCount(tinyHtml, "left")).toBe(0);
   });
 });

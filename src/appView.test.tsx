@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { areCanvasPropsEqual } from "./appExtracted/appCanvasArea";
+import { formatCompactClassLabel, shouldUseCompactClassCards } from "./appExtracted/appTopbar";
 import * as appViewModule from "./appExtracted/appView";
 import { ExportCompletionViewButton } from "./appExtracted/appView";
 import {
@@ -404,7 +405,7 @@ describe("app view device model parameter keys", () => {
       expectedClassDefinition.effectiveParameterDefinitions.map((definition) => definition.enName)
     );
     expect(keys).toEqual(expectedClassDefinition.effectiveParameterDefinitions.map((definition) => definition.enName));
-    expect(keys).toHaveLength(29);
+    expect(keys).toHaveLength(expectedClassDefinition.effectiveParameterDefinitions.length);
     expect(keys).toContain("status");
     expect(keys).toContain("test2");
     expect(panelDefinitions.find((definition) => definition.enName === "test2")?.typicalValue).toBe("aaa");
@@ -807,7 +808,7 @@ describe("app view device definition parameter rows", () => {
     const source = readFileSync(new URL("./appExtracted/appTopbar.tsx", import.meta.url), "utf8");
     const styles = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
     const actionCluster = source.match(
-      /<div className="action-cluster">[\s\S]*?<input ref=\{imageInputRef\}/
+      /<div className="action-cluster">[\s\S]*?<\/div>\s*\);\s*\}/
     )?.[0] ?? "";
     const groupDropdown = actionCluster.match(
       /<div className="topbar-dropdown group-dropdown">[\s\S]*?<div className="topbar-dropdown display-layer-dropdown">/
@@ -834,19 +835,19 @@ describe("app view device definition parameter rows", () => {
     expect(stateIconMenuButtonRule).toMatch(/background:\s*transparent/);
   });
 
-  test("moves the selection action cluster into the canvas bottom toolbar", () => {
+  test("integrates selection actions and viewport controls into topbar ribbon without floating canvas bars", () => {
     const canvasSource = readFileSync(new URL("./appExtracted/appCanvasArea.tsx", import.meta.url), "utf8");
     const topbarSource = readFileSync(new URL("./appExtracted/appTopbar.tsx", import.meta.url), "utf8");
-    const controls = canvasSource.match(
-      /<div className="viewport-controls" role="group"[\s\S]*?<button type="button" title="适配视图"/
-    )?.[0] ?? "";
     const topbarHeader = topbarSource.match(/<header className="topbar">[\s\S]*?<\/header>/)?.[0] ?? "";
 
-    // 选中操作组挂在视口按钮左侧，紧跟竖线分隔
-    expect(controls).toMatch(/<SelectionActionCluster scope=\{scope\}\/>\s*<span className="viewport-controls-divider"/);
-    // 顶栏不再承载这组按钮
-    expect(topbarHeader).not.toContain('className="action-cluster"');
-    expect(topbarHeader).not.toContain("topbar-group-merge");
+    // 排列操作组与视口控制按钮已整合进顶栏，画布底部与元素旁不再渲染遮挡浮条
+    expect(topbarHeader).toContain("<SelectionActionCluster scope={scope}/>");
+    expect(topbarHeader).toContain('aria-label="适配视图"');
+    expect(topbarHeader).toContain('aria-label="收紧画布"');
+    expect(topbarHeader).toContain('aria-label="整理连接线"');
+    expect(topbarSource).toContain("<HiddenFileInputs scope={scope}/>");
+    expect(canvasSource).not.toContain('className="viewport-controls"');
+    expect(canvasSource).not.toContain("<CanvasFloatingToolbarLayer scope={scope}/>");
     expect(topbarSource).toContain("export function SelectionActionCluster");
   });
 
@@ -1225,18 +1226,39 @@ describe("canvas memoization", () => {
 });
 
 describe("user customization manager entry", () => {
-  test("keeps the customization manager in the topbar to the left of the save button", () => {
+  test("keeps the customization manager in the topbar alongside quick-access save", () => {
     const source = readFileSync(new URL("./appExtracted/appTopbar.tsx", import.meta.url), "utf8");
     const topbarActions = source.match(
       /<div className="topbar-center-actions">[\s\S]*?<div className="topbar-model"/
     )?.[0] ?? "";
 
     expect(topbarActions).toContain("用户自定义修改管理");
-    // 自定义管理按钮位于保存按钮左侧
-    const managerIndex = topbarActions.indexOf("openUserCustomizationManager");
-    const saveIndex = topbarActions.indexOf("saveCurrentProject");
-    expect(managerIndex).toBeGreaterThan(-1);
-    expect(saveIndex).toBeGreaterThan(managerIndex);
+    expect(topbarActions).toContain("openUserCustomizationManager");
+    // Word Fluent Ribbon 结构：快速访问栏内置保存/撤销/重做，并支持按标签页切换（含图元库与模板库画廊）与一键折叠
+    expect(source).toContain('className="ribbon-qat-actions"');
+    expect(source).toContain("saveCurrentProject");
+    expect(source).toContain('className="ribbon-collapse-btn"');
+    expect(source).toContain('id="topbar-ribbon-auto-toggle"');
+    expect(source).toContain('data-ribbon-mode={ribbonMode}');
+    expect(source).toContain('label: "图元库"');
+    expect(source).toContain('label: "模板库"');
+    expect(source).toContain("RibbonDeviceLibrarySection");
+    expect(source).toContain("RibbonTemplateLibrarySection");
+    expect(source).toContain('className="ribbon-category-tabs"');
+    expect(source).toContain('className="ribbon-class-flyout"');
+    expect(source).not.toContain('id="topbar-device-library-category"');
+
+    // 顶栏 3 汉字等宽类卡片均衡断行：杜绝 3+1 等单字孤行
+    expect(formatCompactClassLabel("储氢")).toBe("储氢");
+    expect(formatCompactClassLabel("氢母线")).toBe("氢母线");
+    expect(formatCompactClassLabel("直流电源")).toBe("直流\n电源");
+    expect(formatCompactClassLabel("直流断路器")).toBe("直流\n断路器");
+    expect(formatCompactClassLabel("直流厂站电源")).toBe("直流厂\n站电源");
+    expect(formatCompactClassLabel("并联无功补偿装置")).toBe("并联无\n功补偿\n装置");
+    expect(formatCompactClassLabel("bb")).toBe("bb");
+    // 未满单行舒展、超出容器宽自动切等宽多行
+    expect(shouldUseCompactClassCards(["静态文本", "连接图元", "基础图形"], 960)).toBe(false);
+    expect(shouldUseCompactClassCards(Array.from({ length: 18 }, () => "交流厂站电源"), 960)).toBe(true);
 
     // 已从图元库 tab 移除
     const appSource = readFileSync(new URL("./App.tsx", import.meta.url), "utf8")
@@ -1380,23 +1402,18 @@ describe("顶栏空间选择器", () => {
     expect(topbarSource).toContain('aria-label="工具" aria-haspopup="menu"');
     expect(styles).toContain("container: topbar / inline-size;");
     expect(styles).toMatch(/\.topbar-space-actions-compact > \.topbar-dropdown-trigger,\s*\.topbar-button-groups-compact > \.topbar-dropdown-trigger\s*\{[\s\S]*?width: 48px;[\s\S]*?min-width: 48px;/);
-    expect(styles).toMatch(/@container topbar \(max-width: 1820px\)[\s\S]*?\.topbar-brand h1\s*\{\s*display: none;/);
-    expect(styles).toMatch(/@container topbar \(max-width: 1640px\)[\s\S]*?\.topbar-space-actions\s*\{\s*display: none;[\s\S]*?\.topbar-space-actions-compact\s*\{\s*display: block;/);
-    expect(styles).toMatch(/@container topbar \(max-width: 1560px\)[\s\S]*?\.topbar-button-groups\s*\{\s*display: none;[\s\S]*?\.topbar-button-groups-compact\s*\{\s*display: block;/);
+    expect(styles).toMatch(/@container topbar \(max-width: 1280px\)[\s\S]*?\.topbar-brand h1\s*\{\s*display: none;/);
+    expect(styles).toMatch(/@container topbar \(max-width: 1120px\)[\s\S]*?\.topbar-space-actions\s*\{\s*display: none;[\s\S]*?\.topbar-space-actions-compact\s*\{\s*display: block;/);
+    expect(styles).toMatch(/@container topbar \(max-width: 780px\)[\s\S]*?\.topbar-button-groups\s*\{\s*display: none;[\s\S]*?\.topbar-button-groups-compact\s*\{\s*display: block;/);
   });
 
-  test("小于1280px时把右侧属性面板嵌入左侧属性tab", () => {
+  test("始终保持独立左右分栏：左栏仅展示模型库，属性检查器归属独立右栏", () => {
     const viewSource = readFileSync(new URL("./appExtracted/appView.tsx", import.meta.url), "utf8");
-    const leftPanelSource = readFileSync(new URL("./appExtracted/appLeftPanel.tsx", import.meta.url), "utf8");
-    const rightPanelSource = readFileSync(new URL("./appExtracted/appRightPanel.tsx", import.meta.url), "utf8");
     const styles = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
 
-    expect(viewSource).toContain('embeddedRightPanel={<AppRightPanel scope={__appScope} inputs={rightPanelInputs} embedded />}');
-    expect(leftPanelSource).not.toContain("left-panel-inspector-tab");
-    expect(rightPanelSource).toContain("embedded-inspector-tabs");
-    expect(leftPanelSource).toContain("left-panel-compact-${compactPanelTab}");
-    expect(rightPanelSource).toContain('section={embedded ? "embedded-right-panel" : "right-panel"}');
-    expect(styles).toMatch(/@media \(max-width: 1279\.99px\)[\s\S]*?\.left-panel-embedded-content\s*\{\s*display: flex;[\s\S]*?\.app-shell \.inspector-panel\.floating-side-panel,[\s\S]*?\.app-shell \.side-panel-edge-trigger\.right\s*\{\s*display: none;/);
+    expect(viewSource).not.toContain('embeddedRightPanel={<AppRightPanel');
+    expect(viewSource).toContain("<AppRightPanel");
+    expect(styles).not.toMatch(/@media \(max-width: 1279\.99px\)[\s\S]*?\.left-panel-embedded-content\s*\{\s*display: flex;/);
   });
 
   test("源码把空间状态列进状态栏 memo 输入（否则空间 ID 那格永远停在 —）", () => {

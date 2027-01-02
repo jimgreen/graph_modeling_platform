@@ -15,6 +15,7 @@ import {
   MEASUREMENT_LABEL_VISUAL_WIDTH,
   MEASUREMENT_VALUE_TOTAL_WIDTH,
   MEASUREMENT_CHAR_WIDTH_RATIO,
+  MEASUREMENT_VALUE_UNIT_GAP_FACTOR,
   MEASUREMENT_INTER_COLUMN_GAP,
   measurementVisualWidth,
   measurementPadTextToVisualWidth,
@@ -477,6 +478,15 @@ export function computeMeasurementVisibleContentBox(
   padX = 6,
   padY = 2
 ): { x: number; y: number; width: number; height: number } {
+  if (!Array.isArray(metrics.rows) || metrics.rows.length === 0) {
+    return {
+      x: -metrics.width / 2,
+      y: -metrics.height / 2,
+      width: metrics.width,
+      height: metrics.height
+    };
+  }
+
   let minX = Number.POSITIVE_INFINITY;
   let maxX = Number.NEGATIVE_INFINITY;
 
@@ -499,15 +509,13 @@ export function computeMeasurementVisibleContentBox(
     const trimmedUnit = (row.unitText ?? "").trim();
 
     if (trimmedValue) {
-      const leadingSpaceCount = rawValueText.length - rawValueText.trimStart().length;
-      // 前导空格按较保守的 0.5 倍字号估算，避免左框线贴切首字符
-      const valueVisibleStartX = MEASUREMENT_VALUE_START_X + leadingSpaceCount * charWidth;
-      minX = Math.min(minX, valueVisibleStartX);
+      // 保留 4 位整数位（含负号）的等宽前导空格占位区，使量测框左边界与居中对齐在数值变大/带负号时稳定不跳动
+      minX = Math.min(minX, MEASUREMENT_VALUE_START_X);
 
       if (trimmedUnit) {
-        // 有单位时 unit 紧接完整定宽 valueText（保留尾随空格）之后再空 1 个 charWidth
+        // 有单位时 unit 紧接对齐后的 valueText 之后再空 MEASUREMENT_VALUE_UNIT_GAP_FACTOR 个 charWidth
         const valueFullEndX = MEASUREMENT_VALUE_START_X + measurementVisualWidth(rawValueText) * renderCharWidth;
-        const unitEndX = valueFullEndX + charWidth + measurementVisualWidth(trimmedUnit) * renderCharWidth;
+        const unitEndX = valueFullEndX + charWidth * MEASUREMENT_VALUE_UNIT_GAP_FACTOR + measurementVisualWidth(trimmedUnit) * renderCharWidth;
         maxX = Math.max(maxX, unitEndX);
       } else {
         const valueTrimmedEndText = rawValueText.trimEnd();
@@ -515,7 +523,7 @@ export function computeMeasurementVisibleContentBox(
         maxX = Math.max(maxX, valueEndX);
       }
     } else if (trimmedUnit) {
-      const unitStartX = MEASUREMENT_VALUE_START_X + measurementVisualWidth(rawValueText) * charWidth + charWidth;
+      const unitStartX = MEASUREMENT_VALUE_START_X + measurementVisualWidth(rawValueText) * charWidth + charWidth * MEASUREMENT_VALUE_UNIT_GAP_FACTOR;
       minX = Math.min(minX, unitStartX);
       maxX = Math.max(maxX, unitStartX + measurementVisualWidth(trimmedUnit) * renderCharWidth);
     }
@@ -564,7 +572,7 @@ export function createMeasurementGroupRenderMetrics(__appScope: GraphMeasurement
     if (!group.visible) {
       return null;
     }
-    const rows = group.items.flatMap((item) => {
+    const rawRows = group.items.flatMap((item) => {
       const display = resolveMeasurementItemDisplay({ config: runtimeMeasurementConfig, node, group, item });
       if (!display.visible) {
         return [];
@@ -577,8 +585,6 @@ export function createMeasurementGroupRenderMetrics(__appScope: GraphMeasurement
         "",
         display.format
       );
-      // 自定义格式只改变值的内容、精度和补零规则；值列仍保持定宽，避免 %.3f 等格式破坏列对齐。
-      const valueText = measurementFormatValueText(rawValueText, display.format);
       const unitText = group.unitVisible === false ? "" : display.unit;
       // display.color 是按浅色画布保存的数据色（默认 #334155 深灰）。
       // 深色画布上统一经主题层抬到浅色字；用户显式设过的彩色原样保留。
@@ -586,11 +592,28 @@ export function createMeasurementGroupRenderMetrics(__appScope: GraphMeasurement
       const themedDisplay = display.color === undefined
         ? display
         : { ...display, color: themedMeasurementTextColor(display.color, themeMode, customTheme?.background) };
-      return [{ item, display: themedDisplay, labelText, valueText, unitText, fontSize: display.fontSize }];
+      return [{ item, display: themedDisplay, rawFormat: display.format, labelText, rawValueText, unitText, fontSize: display.fontSize }];
     });
-    if (rows.length === 0) {
+    if (rawRows.length === 0) {
       return null;
     }
+    // 按组内实际出现的最大小数位数对齐小数列，消除全组 1 位小数时末尾多余空格，同时保持同组小数点与单位竖直对齐；
+    // 若整组仅包含占位符 "--"（无具体数值），沿用默认小数列宽保持占位对齐。
+    let hasConcreteValue = false;
+    let maxConcreteDecimals = 0;
+    for (const row of rawRows) {
+      if (row.rawValueText === "--") continue;
+      hasConcreteValue = true;
+      const dotIndex = row.rawValueText.indexOf(".");
+      if (dotIndex >= 0) {
+        maxConcreteDecimals = Math.max(maxConcreteDecimals, row.rawValueText.length - dotIndex - 1);
+      }
+    }
+    const groupDecimalWidth = hasConcreteValue ? maxConcreteDecimals : undefined;
+    const rows = rawRows.map(({ rawFormat, rawValueText, ...rest }) => ({
+      ...rest,
+      valueText: measurementFormatValueText(rawValueText, rawFormat, groupDecimalWidth)
+    }));
     let maxFontSize = 0;
     for (const row of rows) if (row.fontSize > maxFontSize) maxFontSize = row.fontSize;
     const lineHeight = measurementRowLineHeight(maxFontSize);
@@ -681,7 +704,7 @@ export function createBuildMeasurementGroupMarkup(__appScope: GraphMeasurementSc
         ? `<tspan class="measurement-label ml" x="${formatSvgNumber(labelEndX)}" text-anchor="end">${escapeXml(trimmedLabelText)}</tspan>`
         : "";
       const valueMarkup = `<tspan class="measurement-value mv" id="mv-${escapeXml(row.item.id)}" x="4" text-anchor="start" xml:space="preserve" ${itemMetadata}>${escapeXml(row.valueText)}</tspan>`;
-      const unitMarkup = `<tspan class="measurement-unit mu" dx="${formatSvgNumber(charGap * 2)}" text-anchor="start">${escapeXml(row.unitText)}</tspan>`;
+      const unitMarkup = `<tspan class="measurement-unit mu" dx="${formatSvgNumber(charGap * MEASUREMENT_VALUE_UNIT_GAP_FACTOR)}" text-anchor="start">${escapeXml(row.unitText)}</tspan>`;
       return `<text class="measurement-item mi" ${baseAttributes} y="${formatSvgNumber(textY)}" dominant-baseline="middle">${labelMarkup}${valueMarkup}${unitMarkup}</text>`;
     }).join("");
     const contentBox = computeMeasurementVisibleContentBox(metrics);

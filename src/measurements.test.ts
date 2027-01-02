@@ -1023,16 +1023,16 @@ describe("measurement domain", () => {
     expect(formatMeasurementDisplayValue(value(12.9), 3, "", "%d")).toBe("12");
     expect(formatMeasurementDisplayValue(value("RUN"), 3, "", "%s")).toBe("RUN");
     expect(formatMeasurementDisplayValue(value(12.3456), 3, "", "%unsupported")).toBe("12.346");
-    // 自定义格式保持其精度/补零语义；小数点固定在同一列，末尾补空格保持值列宽度。
-    expect(measurementFormatValueText(formatMeasurementDisplayValue(value(0), 3, "", "%.3f"))).toBe("    0.000");
-    expect(measurementFormatValueText(formatMeasurementDisplayValue(value(0), 3, "", "%4.2f"))).toBe("    0.00 ");
-    expect(measurementFormatValueText(formatMeasurementDisplayValue(value(12.9), 3, "", "%04d"), "%04d")).toBe(" 0012    ");
-    expect(measurementFormatValueText(formatMeasurementDisplayValue(value(12.9), 3, "", "%d"), "%d")).toBe("   12    ");
-    expect(measurementFormatValueText(formatMeasurementDisplayValue(value("RUN"), 3, "", "%s"), "%s")).toBe("      RUN");
+    // 自定义格式保持其精度/补零语义；整数位固定 4 位（含负号），小数点固定在同一列，末尾补空格保持值列宽度。
+    expect(measurementFormatValueText(formatMeasurementDisplayValue(value(0), 3, "", "%.3f"))).toBe("   0.000");
+    expect(measurementFormatValueText(formatMeasurementDisplayValue(value(0), 3, "", "%4.2f"))).toBe("   0.00 ");
+    expect(measurementFormatValueText(formatMeasurementDisplayValue(value(12.9), 3, "", "%04d"), "%04d")).toBe("0012    ");
+    expect(measurementFormatValueText(formatMeasurementDisplayValue(value(12.9), 3, "", "%d"), "%d")).toBe("  12    ");
+    expect(measurementFormatValueText(formatMeasurementDisplayValue(value("RUN"), 3, "", "%s"), "%s")).toBe("     RUN");
     const twoDecimals = measurementFormatValueText(formatMeasurementDisplayValue(value(0), 3, "", "%4.2f"));
     const threeDecimals = measurementFormatValueText(formatMeasurementDisplayValue(value(0), 3, "", "%.3f"));
     const fiveWidth = measurementFormatValueText(formatMeasurementDisplayValue(value(5), 3, "", "%5.2f"), "%5.2f");
-    expect(fiveWidth).toBe("    5.00 ");
+    expect(fiveWidth).toBe("   5.00 ");
     expect(twoDecimals.indexOf(".")).toBe(threeDecimals.indexOf("."));
     expect(fiveWidth.indexOf(".")).toBe(threeDecimals.indexOf("."));
   });

@@ -56,58 +56,34 @@ describe("显隐", () => {
     const html = render();
     expect(html).toContain("<aside");
     expect(html).toContain('aria-label="调整左侧栏宽度"');
-    expect(html).toContain('role="tablist"');
+    expect(html).toContain('data-ui-content="module.leftPanel.modelLibrary"');
   });
 });
 
-describe("tab 高亮口径", () => {
-  test("模型库取 effectiveLeftPanelTab：它回落到 projects 时高亮也跟着回落", () => {
-    // 非编辑模式下 leftPanelTab 停在 library，但实际展示的是 projects，
-    // 高亮必须跟着 effective 走，否则用户看到「图元库」被高亮而内容是模型库。
-    const html = render({ leftPanelTab: "library", effectiveLeftPanelTab: "projects" });
-    expect(html).toContain('aria-selected="true"');
-    expect(html).toMatch(/class="active"[^>]*aria-selected="true"[^>]*>模型库/u);
+describe("精简左栏（移除多余页签栏，直出模型库内容）", () => {
+  test("不再渲染模型库 / 图元库 / 模板库页签栏", () => {
+    for (const isEditMode of [false, true]) {
+      const html = render({ isEditMode, leftPanelTab: "library", effectiveLeftPanelTab: "projects" });
+      expect(html).not.toContain("left-panel-tabs");
+      expect(html).not.toContain("模型库");
+      expect(html).not.toContain("图元库");
+      expect(html).not.toContain("模板库");
+    }
   });
 
-  test("模型库未激活时 active 类不落在它身上", () => {
-    const html = render({ effectiveLeftPanelTab: "library" });
-    expect(html).toMatch(/class=""[^>]*aria-selected="false"[^>]*>模型库/u);
+  test("未传入 embeddedRightPanel 时不渲染空的嵌入式属性面板壳", () => {
+    expect(render()).not.toContain("left-panel-embedded-content");
   });
 
-  test("图元库 / 模板库取 leftPanelTab（不是 effective）", () => {
-    const html = render({
-      isEditMode: true,
-      leftPanelTab: "templates",
-      effectiveLeftPanelTab: "projects"
-    });
-    expect(html).toMatch(/class="active"[^>]*aria-selected="true"[^>]*>模板库/u);
-    expect(html).toMatch(/aria-selected="false"[^>]*>图元库/u);
-  });
-});
-
-describe("编辑模式专属 tab", () => {
-  test("非编辑模式只渲染模型库", () => {
-    const html = render({ isEditMode: false });
-    expect(html).toContain("模型库");
-    expect(html).not.toContain("图元库");
-    expect(html).not.toContain("模板库");
-  });
-
-  test("编辑模式补上图元库与模板库", () => {
-    const html = render({ isEditMode: true });
-    expect(html).toContain("图元库");
-    expect(html).toContain("模板库");
-  });
-
-  test("支持窄屏把嵌入属性面板放在左侧资源库按钮下方", () => {
+  test("传入 embeddedRightPanel 时按需挂载于内容区之前", () => {
     const html = render({
       isEditMode: true,
       embeddedRightPanel: <div className="embedded-test-panel">属性面板</div>
     });
 
     expect(html).not.toContain("left-panel-inspector-tab");
-    expect(html.indexOf("left-panel-tabs")).toBeLessThan(html.indexOf("embedded-test-panel"));
     expect(html).toContain("embedded-test-panel");
+    expect(html.indexOf("embedded-test-panel")).toBeLessThan(html.indexOf("left-panel-content"));
   });
 });
 

@@ -65,8 +65,8 @@ export function canvasFitAvailableWidth(frameWidth: number, insets: CanvasFitIns
  * 只在大刻度处标数值。左上角为 (0,0)，X 向右递增、Y 向下递增。
  * ------------------------------------------------------------------------- */
 
-// 尺子厚度（屏幕像素，不随缩放变化）
-export const CANVAS_RULER_SIZE = 24;
+// 尺子厚度（屏幕像素，不随缩放变化；收细为 18px 避免压迫主画布）
+export const CANVAS_RULER_SIZE = 18;
 export const CANVAS_RULER_MAJOR_UNIT = 25;
 export const CANVAS_RULER_MINOR_UNIT = 5;
 

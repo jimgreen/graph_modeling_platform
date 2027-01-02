@@ -2724,13 +2724,8 @@ export function renderAppView(__appScope: Record<string, any>) {
           // 漏了它会导致引导期间按钮「看着可点、点了没反应」。
           // 必须走 __appScope 前缀：该名字未在本函数顶层解构，裸标识符会抛 ReferenceError。
           __appScope.tourBlockedSidePanelMode,
-          __appScope.compactPanelTab,
-          __appScope.interfaceCustomization,
-          // 仅在窄屏切换到嵌入式属性页时才订阅右侧面板 inputs，
-          // 避免宽屏下每次选中节点或编辑右侧属性连带重渲染整棵左侧资源树。
-          ...(__appScope.compactPanelTab === "right" ? rightPanelInputs : [])
+          __appScope.interfaceCustomization
         ]}
-          embeddedRightPanel={<AppRightPanel scope={__appScope} inputs={rightPanelInputs} embedded />}
       />}
 
       <main className="workspace" onPointerEnter={hideAutoPanelsFromWorkspace}>
@@ -2763,6 +2758,14 @@ export function renderAppView(__appScope: Record<string, any>) {
             canUngroupSelectedGraphics,
             canAdjustSelectedDisplayLayer,
             selectedLayoutUnitCount,
+            __appScope.activeSelectedNodeIds,
+            __appScope.activeSelectedEdgeIds,
+            __appScope.canvasClipboard,
+            __appScope.canAddTemplateFromSelection,
+            __appScope.canAutoShrinkContainer,
+            __appScope.selectedAssociationJumpNode,
+            __appScope.selectedViewportActionDisabled,
+            __appScope.minimapVisible,
             // 空间选择器属「当前上下文」控件：不加进 inputs，空间列表加载完成后
             // MemoizedViewSection 会跳过重渲染，选择器永远停在空列表。
             // RT-WS 指示灯已改为独立订阅 runtimeWsIndicatorStore，不再依赖顶栏整体重渲染。
@@ -2774,7 +2777,16 @@ export function renderAppView(__appScope: Record<string, any>) {
             __appScope.interfaceCustomization,
             // 主题切换按钮的图标与 aria 随主题变；不进 inputs 则顶栏被 memo 跳过、图标不交替。
             __appScope.themeMode,
-            eDeviceInterfaceTemplateLabel
+            eDeviceInterfaceTemplateLabel,
+            // 顶栏「图元库 / 模板库」画廊依赖：增删改导库数据或切主题配色时同步刷新
+            __appScope.libraryTemplates,
+            __appScope.displayedCategoryLibraries,
+            __appScope.groupedCategoryLibraryByComponentLibrary,
+            __appScope.displayedGraphTemplateTypes,
+            __appScope.groupedGraphTemplates,
+            __appScope.customGraphTemplates,
+            __appScope.colorPalette,
+            __appScope.modelType
           ]}
         />
         {isInterfaceCustomizationVisible(__appScope.interfaceCustomization, "module.recentGlyphs") && <MemoizedViewSection

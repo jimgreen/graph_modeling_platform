@@ -736,11 +736,14 @@ export function measurementOffsetScaleForNode(node: ModelNode): { x: number; y: 
 
 export const MEASUREMENT_FONT_FAMILY = 'ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace';
 export const MEASUREMENT_LABEL_VISUAL_WIDTH = 14;
-export const MEASUREMENT_VALUE_INTEGER_WIDTH = 5;
+// 整数位（含负号）固定保留 4 位有效字符，不足部分以等宽空格前置占位
+export const MEASUREMENT_VALUE_INTEGER_WIDTH = 4;
 export const MEASUREMENT_VALUE_DECIMAL_WIDTH = 3;
 export const MEASUREMENT_VALUE_TOTAL_WIDTH = MEASUREMENT_VALUE_INTEGER_WIDTH + 1 + MEASUREMENT_VALUE_DECIMAL_WIDTH;
 export const MEASUREMENT_VALUE_DECIMALS = 3;
 export const MEASUREMENT_CHAR_WIDTH_RATIO = 0.5;
+// 数值列末尾与单位之间的水平间距系数（相对 charWidth，约 1 个自然空格宽度）
+export const MEASUREMENT_VALUE_UNIT_GAP_FACTOR = 0.7;
 export const MEASUREMENT_INTER_COLUMN_GAP = 6;
 // 行距：字号不变，只收紧行间余量（旧的 max(16, 字号+6) 在默认字号 12 时给到 18，偏松）。
 // 默认字号 12 ⇒ 行距 max(12, 12+2) = 14，字形 12px 在 dominant-baseline=middle 下
@@ -774,23 +777,31 @@ export function measurementPadTextToVisualWidth(text: string, targetWidth: numbe
   return " ".repeat(targetWidth - currentWidth) + text;
 }
 
-export function measurementFormatValueText(text: string, displayFormat?: string): string {
-  if (text === "--") return text.padStart(MEASUREMENT_VALUE_TOTAL_WIDTH);
+export function measurementFormatValueText(
+  text: string,
+  displayFormat?: string,
+  decimalWidth: number = MEASUREMENT_VALUE_DECIMAL_WIDTH
+): string {
+  const safeDecimalWidth = Math.max(0, Math.floor(decimalWidth));
+  const totalWidth = safeDecimalWidth > 0
+    ? MEASUREMENT_VALUE_INTEGER_WIDTH + 1 + safeDecimalWidth
+    : MEASUREMENT_VALUE_INTEGER_WIDTH;
+  if (text === "--") return text.padStart(totalWidth);
   if (!text.includes(".")) {
     // Integer formats occupy the integer column and end immediately before
     // the decimal column, even though they do not render a decimal point.
     const isIntegerFormat = /^%0?\d*(?:\.0)?[df]$/.test(displayFormat?.trim() ?? "");
     if (isIntegerFormat) {
-      return text.padStart(MEASUREMENT_VALUE_INTEGER_WIDTH).padEnd(MEASUREMENT_VALUE_TOTAL_WIDTH);
+      return text.padStart(MEASUREMENT_VALUE_INTEGER_WIDTH).padEnd(totalWidth);
     }
-    return text.padStart(MEASUREMENT_VALUE_TOTAL_WIDTH);
+    return text.padStart(totalWidth);
   }
   const [intPart, decPart] = text.split(".");
   const decimalText = decPart ?? "";
   // Keep the decimal point in one fixed column. The number of decimals may
-  // vary by format, so fill the remaining width after the decimal part.
+  // vary by format, so fill only up to the group's decimal column width.
   const alignedText = `${intPart.padStart(MEASUREMENT_VALUE_INTEGER_WIDTH)}.${decimalText}`;
-  return alignedText.padEnd(MEASUREMENT_VALUE_TOTAL_WIDTH);
+  return alignedText.padEnd(totalWidth);
 }
 
 function normalizedFontWeight(value: unknown, fallback: MeasurementFontWeight): MeasurementFontWeight {
@@ -1437,7 +1448,8 @@ function defaultMeasurementGroupDeviceOffsetY(
   const labelFontSize = Math.max(6, numericNodeParam(node, "_labelFontSize", DEFAULT_DEVICE_LABEL_FONT_SIZE));
   const labelBottom = labelY + labelFontSize * 0.75;
   const measurementHeight = defaultMeasurementGroupEstimatedHeight(node, items, config);
-  return Math.max(baseOffset, Math.ceil(labelBottom + 8 + measurementHeight / 2));
+  // 设备名称底边与量测组顶边保留 14px 缓冲间隙，避免贴压
+  return Math.max(baseOffset, Math.ceil(labelBottom + 14 + measurementHeight / 2));
 }
 
 function defaultMeasurementGroupOffsetForNode(

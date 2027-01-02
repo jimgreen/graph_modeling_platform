@@ -4107,7 +4107,8 @@ export function useRenderBatch(__appScope: Record<string, any>) {
       "--statusbar-height": `${statusbarHeight}px`
     } as CSSProperties;
   Object.assign(__appScope, { appShellStyle });
-  const effectiveLeftPanelTab = leftPanelTab; Object.assign(__appScope, { effectiveLeftPanelTab });
+  // 左栏已精简为仅保留模型库，图元库与模板库统一由顶栏承接
+  const effectiveLeftPanelTab: typeof leftPanelTab = "projects"; Object.assign(__appScope, { effectiveLeftPanelTab });
   // 按当前激活标签页懒构造左栏内容，避免画布交互/配色变化时为未显示的标签页提前构建整棵 JSX 树
   const libraryPanelContent = useMemo(
       () => (effectiveLeftPanelTab === "library" ? renderLibraryPanel() : null),

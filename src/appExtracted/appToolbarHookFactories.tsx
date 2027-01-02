@@ -39,7 +39,7 @@ type MeasurementGroupRenderRow = {
 import type { CanvasBounds, DeviceParameterDefinition, Edge, ElementTreeChildItem, ElementTreeDeviceGroup, ElementTreeGroup, ElementTreeItem, ModelLayer, ModelNode, OverlappingTerminalGroup, Point, RoutedEdge, SavedProjectRecord, SavedSchemeRecord, Terminal, TerminalBusContactGroup } from "../model";
 import type { BatchCommonParamRow, CanvasResizeCommitAnchor, DeviceLibraryDialogLayouts, DragGhostRoute, FilterSelectionTypeOption, FloatingToolbarPlacement, GroupTransformEdgeRouteSnapshot, ImageAsset, RenderViewportBounds, StaticButtonVisualState, TopologyRunStatus } from "./appCoreCanvasUtilities";
 import type { VoltageBaseClearScope, VoltageBaseSetScope } from "../model-routing";
-import type { MeasurementGroup } from "../measurements";
+import { MEASUREMENT_VALUE_UNIT_GAP_FACTOR, type MeasurementGroup } from "../measurements";
 import type { RouteStore } from "../routeStore";
 import type { SelectionRect } from "../selectionActions";
 import type { CSSProperties, PointerEvent as ReactPointerEvent, MouseEvent as ReactMouseEvent } from "react";
@@ -357,7 +357,7 @@ export function createRenderMeasurementGroup(__appScope: ToolbarHookScope) {
               {row.unitText && (
                 <tspan
                   className="measurement-unit mu"
-                  dx={formatSvgNumber(charWidth)}
+                  dx={formatSvgNumber(charWidth * MEASUREMENT_VALUE_UNIT_GAP_FACTOR)}
                   textAnchor="start"
                 >
                   {row.unitText}

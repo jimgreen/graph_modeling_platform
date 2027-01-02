@@ -6,6 +6,7 @@ import {
   computeMeasurementColumnPositions,
   computeMeasurementVisibleContentBox
 } from "./appExtracted/appGraphMeasurementFactories";
+import { measurementFormatValueText } from "./measurements";
 
 const metrics = (columnMetrics: Array<{ labelWidth: number; valueWidth: number; unitWidth: number }>) => ({
   width: 200,
@@ -58,15 +59,15 @@ describe("computeMeasurementColumnPositions", () => {
 });
 
 describe("computeMeasurementVisibleContentBox", () => {
-  test("大字号 24px 且关闭标签（14 空格）时，左边界紧贴可见数值，不包含左侧 168px 透明空白", () => {
+  test("大字号 24px 且关闭标签（14 空格）时，左边界保留 4 位整数占位空间并移除左侧 168px 标签空白", () => {
     const labelWidth = 14 * 12;
-    const valueWidth = 9 * 12;
+    const valueWidth = 8 * 12;
     const unitWidth = 5 * 12;
     const totalWidth = labelWidth + valueWidth + unitWidth + 12;
     const box = computeMeasurementVisibleContentBox({
       rows: [
-        { labelText: "              ", valueText: "    0.0  ", unitText: "MPa", fontSize: 24 },
-        { labelText: "              ", valueText: "    0.0  ", unitText: "Nm3/h", fontSize: 24 }
+        { labelText: "              ", valueText: "   0.0", unitText: "MPa", fontSize: 24 },
+        { labelText: "              ", valueText: "   0.0", unitText: "Nm3/h", fontSize: 24 }
       ],
       width: totalWidth,
       height: 52,
@@ -76,11 +77,10 @@ describe("computeMeasurementVisibleContentBox", () => {
       interColumnGap: 6
     });
 
-    // 旧逻辑左边界为 -totalWidth/2 = -174，新逻辑应收缩到紧贴 "0.0" 左侧（> 0）
-    expect(box.x).toBeGreaterThan(30);
-    expect(box.x).toBeLessThan(60);
-    // 右边界应完整覆盖最长单位 "Nm3/h"
-    expect(box.x + box.width).toBeGreaterThan(215);
+    // 左边界紧贴 4 位整数占位起点（MEASUREMENT_VALUE_START_X - padX = -2），不含左侧 -totalWidth/2 标签空白
+    expect(box.x).toBe(-2);
+    // 右边界完整覆盖 4 位整数占位 + .0 + 间距 + 最长单位 "Nm3/h"
+    expect(box.x + box.width).toBeGreaterThan(170);
     expect(box.width).toBeLessThan(totalWidth * 0.65);
   });
 
@@ -110,15 +110,15 @@ describe("computeMeasurementVisibleContentBox", () => {
 
   test("无单位时不把定宽尾随空格计入右边界，且全空行安全回退理论框", () => {
     const singleBox = computeMeasurementVisibleContentBox({
-      rows: [{ labelText: "              ", valueText: "   12.5  ", unitText: "", fontSize: 20 }],
+      rows: [{ labelText: "              ", valueText: "  12.5", unitText: "", fontSize: 20 }],
       width: 240,
       height: 22,
       columns: 1,
       columnWidth: 240,
-      columnMetrics: [{ labelWidth: 140, valueWidth: 90, unitWidth: 0 }],
+      columnMetrics: [{ labelWidth: 140, valueWidth: 80, unitWidth: 0 }],
       interColumnGap: 6
     });
-    expect(singleBox.x).toBeGreaterThan(20);
+    expect(singleBox.x).toBe(-2);
     expect(singleBox.width).toBeLessThan(100);
 
     const emptyFallback = computeMeasurementVisibleContentBox({
@@ -131,5 +131,18 @@ describe("computeMeasurementVisibleContentBox", () => {
       interColumnGap: 6
     });
     expect(emptyFallback).toEqual({ x: -90, y: -10, width: 180, height: 20 });
+  });
+
+  test("measurementFormatValueText 按 4 位整数（含负号）空格占位及指定小数位宽对齐", () => {
+    expect(measurementFormatValueText("0.0", undefined, 1)).toBe("   0.0");
+    expect(measurementFormatValueText("12.3", undefined, 1)).toBe("  12.3");
+    expect(measurementFormatValueText("-125.6", undefined, 1)).toBe("-125.6");
+    // 混合 1 位与 2 位小数：按最大 2 位对齐，小数点与末尾均竖直对齐
+    expect(measurementFormatValueText("0.0", undefined, 2)).toBe("   0.0 ");
+    expect(measurementFormatValueText("0.00", undefined, 2)).toBe("   0.00");
+    // 全整数列保留 4 位整数占位，不白留小数点空白
+    expect(measurementFormatValueText("12", "%d", 0)).toBe("  12");
+    // 默认无第 3 参时保持兼容 3 位小数总宽 8（4+1+3）
+    expect(measurementFormatValueText("0.0")).toBe("   0.0  ");
   });
 });

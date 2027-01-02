@@ -1221,7 +1221,6 @@ describe("Phase 3B 画布 SVG 分层渲染解耦", () => {
     const idxMarquee = html.indexOf("marquee-box");
     const idxNode = html.indexOf("diagram-node");
     const idxOverlay = html.indexOf("imperative-multi-node-drag-overlay");
-    const idxControls = html.indexOf("viewport-controls");
     const idxMinimap = html.indexOf("canvas-minimap");
 
     expect(idxDefs).toBeGreaterThan(-1);
@@ -1230,8 +1229,10 @@ describe("Phase 3B 画布 SVG 分层渲染解耦", () => {
     expect(idxMarquee).toBeGreaterThan(idxContent);
     expect(idxNode).toBeGreaterThan(idxMarquee);
     expect(idxOverlay).toBeGreaterThan(idxNode);
-    expect(idxControls).toBeGreaterThan(idxOverlay);
-    expect(idxMinimap).toBeGreaterThan(idxControls);
+    // 画布底部悬浮工具条与选中悬浮条已整合进顶栏，画布仅保留小地图
+    expect(html).not.toContain("viewport-controls");
+    expect(html).not.toContain("canvas-floating-toolbar-layer");
+    expect(idxMinimap).toBeGreaterThan(idxOverlay);
   });
 
   it("远景缩放（< 40%）下保持设备量测框正常渲染，不挂载 data-zoom-lod 隐藏规则", () => {

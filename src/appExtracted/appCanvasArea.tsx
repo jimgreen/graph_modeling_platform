@@ -15,7 +15,6 @@ import { buildElectricFlowLayerMarkup, buildElectricFlowStyleMarkup } from "../e
 import { isContainerNode } from "../acContainer";
 import { snapSingleTerminalAnchorToPerimeter } from "../transformUtils";
 import { CanvasRulers } from "./appCanvasRulers";
-import { SelectionActionCluster } from "./appTopbar";
 import { CanvasConnectionPaths } from "./canvasLayers/CanvasConnectionPaths";
 import { CanvasStaticBackgroundLayer } from "./canvasLayers/CanvasStaticBackgroundLayer";
 import { CanvasTransientUnderlayLayer } from "./canvasLayers/CanvasTransientUnderlayLayer";
@@ -1561,15 +1560,14 @@ export const MemoizedCanvasArea = memo(function CanvasAreaInner({ scope }: { sco
     finishConnectToTarget, finishInteractiveStaticDrawing, cancelInteractiveStaticDrawing,
     fitWholeCanvasFromBlankDoubleClick,
     selectCanvasGraphics, clearLibraryPlacementPreview, clearRecordSelection,
-    centerSelectedInView, fitViewToSelection,
-    fitWholeCanvasToFrame, zoomViewportAtCenter, shrinkCanvasToFitContent,
+    fitWholeCanvasToFrame,
     cancelLibraryPlacement, cancelModifierSelectionPress,
     setConnectSource, setContextMarqueeSelection, setContextMenu,
-    setMarquee, setMinimapVisible, setMode, setRewiring,
+    setMarquee, setMode, setRewiring,
     setRoutableLineEndpointDrag, setRoutableLinePlacement,
     queuePendingBlankCanvasDeselect, flushPendingBlankCanvasDeselect,
     setTerminalPress,
-    resetConnectPreviewState, resetRoutableLinePreviewState, resetViewportZoom,
+    resetConnectPreviewState, resetRoutableLinePreviewState,
     applyConnectPreviewState, applyRoutableLinePreviewState,
     updateLibraryPlacementPreview, updateMouseStatus,
     commitLibraryPlacementAtPoint,
@@ -1587,20 +1585,17 @@ export const MemoizedCanvasArea = memo(function CanvasAreaInner({ scope }: { sco
     appendConnectPreviewManualPoint, appendRoutableLinePreviewManualPoint,
     appendStaticDrawingPoint, insertManualBendFromPointer,
     scheduleRoutableLinePreviewPoint,
-    LocateFixed, MapIcon, Maximize2, Minus, Plus, RotateCcw, ScanSearch, Shrink,
     terminalPressPreviewEdgeIdSet,
-    selectedEdge, selectedViewportActionDisabled,
+    selectedEdge,
     // 电流流水线：开关 + 外观设置 + 整图模型（方向判定要跑在**全图**上，见 electricFlowLayerMarkup 的注释）
     electricFlowVisible, electricFlowSettings, nodes, edges,
-    minimapVisible,
     viewportOverlayStyle, canvasResizePreviewRect, canvasResizeHotzoneStyle,
     draggingDelta, dragAffectedEdgeIdSet,
     dragGhostEdgeIdSet, dragGhostRoutableLineNodeIdSet,
     dragOverlayEdgeIdSet, dragPreviewEdgeIdSet,
     connectTargetPoint, connectTargetSnapPoint,
     groupTransformPreviewEdgeIdSet, groupTransformPreviewNodeIdSet,
-    groupTransformPreviewRoutableLineNodeIdSet,
-    centerSelectedViewportTitle, fitSelectedViewportTitle
+    groupTransformPreviewRoutableLineNodeIdSet
   } = scope;
 
   const selectedEdgeTopmostVisible = Boolean(
@@ -2076,39 +2071,10 @@ export const MemoizedCanvasArea = memo(function CanvasAreaInner({ scope }: { sco
                 <div className="canvas-resize-hotzone canvas-resize-hotzone-bottom-left" onPointerDown={(event) => startCanvasResize(event, "bottom-left")}/>
                 <div className="canvas-resize-hotzone canvas-resize-hotzone-bottom-right" onPointerDown={(event) => startCanvasResize(event, "corner")}/>
               </div>)}
-            <CanvasFloatingToolbarLayer scope={scope}/>
           </div>
         </section>
           <ModelLoadingOverlay scope={scope}/>
           <div className="viewport-overlay" style={viewportOverlayStyle} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
-          <div className="viewport-controls" role="group" aria-label="画布快捷工具栏">
-            <SelectionActionCluster scope={scope}/>
-            <span className="viewport-controls-divider" aria-hidden="true"/>
-            <button type="button" title="适配视图" aria-label="适配视图" onClick={fitWholeCanvasToFrame}>
-              <Maximize2 size={16}/>
-            </button>
-            <button type="button" title={centerSelectedViewportTitle} aria-label="居中选中" disabled={selectedViewportActionDisabled} onClick={centerSelectedInView}>
-              <LocateFixed size={16}/>
-            </button>
-            <button type="button" title={fitSelectedViewportTitle} aria-label="缩放到选中区域" disabled={selectedViewportActionDisabled} onClick={fitViewToSelection}>
-              <ScanSearch size={16}/>
-            </button>
-            <button type="button" title="放大" aria-label="放大" onClick={() => zoomViewportAtCenter(0.82)}>
-              <Plus size={16}/>
-            </button>
-            <button type="button" title="缩小" aria-label="缩小" onClick={() => zoomViewportAtCenter(1.18)}>
-              <Minus size={16}/>
-            </button>
-            <button type="button" title="重置缩放" aria-label="重置缩放" onClick={resetViewportZoom}>
-              <RotateCcw size={16}/>
-            </button>
-            <button type="button" className={minimapVisible ? "active" : ""} title={minimapVisible ? "隐藏小地图" : "显示小地图"} aria-label={minimapVisible ? "隐藏小地图" : "显示小地图"} onClick={() => setMinimapVisible((current: boolean) => !current)}>
-              <MapIcon size={16}/>
-            </button>
-            <button type="button" title="收紧画布" aria-label="收紧画布" onClick={shrinkCanvasToFitContent}>
-              <Shrink size={16}/>
-            </button>
-          </div>
           <CanvasMinimapOverlay scope={scope}/>
         </div>
     </>

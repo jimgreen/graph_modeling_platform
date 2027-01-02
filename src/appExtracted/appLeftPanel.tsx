@@ -19,20 +19,16 @@ export function AppLeftPanel({ scope, inputs, embeddedRightPanel }: AppLeftPanel
 }
 function AppLeftPanelContent({ scope, embeddedRightPanel }: { scope: Record<string, any>; embeddedRightPanel?: ReactNode }) {
   const {
-    effectiveLeftPanelTab,
     activeSchemeKey,
     handleSidePanelPointerLeave,
-    isEditMode,
     leftPanelContent,
     leftPanelRef,
-    leftPanelTab,
     leftPanelVisible,
     compactPanelTab,
     schemes,
     findSavedSchemeById,
     projectIdx,
     renderSidePanelModeControls,
-    setLeftPanelTab,
     startSidePanelResize,
     stopSidePanelEventPropagation,
     updateAutoPanelVisibility
@@ -71,30 +67,13 @@ function AppLeftPanelContent({ scope, embeddedRightPanel }: { scope: Record<stri
     <aside ref={leftPanelRef} className={`library-panel floating-side-panel ${leftPanelVisible ? "visible" : "hidden"} left-panel-compact-${compactPanelTab}`} onPointerDown={stopSidePanelEventPropagation} onPointerMoveCapture={stopSidePanelEventPropagation} onPointerMove={stopSidePanelEventPropagation} onPointerEnter={() => updateAutoPanelVisibility("left", "panel-enter")} onPointerLeave={(event) => handleSidePanelPointerLeave("left", event)} onMouseMoveCapture={stopSidePanelEventPropagation} onMouseMove={stopSidePanelEventPropagation} onClick={stopSidePanelEventPropagation} onDoubleClick={stopSidePanelEventPropagation} onContextMenu={stopSidePanelEventPropagation} onKeyDown={stopSidePanelEventPropagation} onKeyUp={stopSidePanelEventPropagation}>
       <div className="side-panel-resize-handle right-edge" role="separator" aria-orientation="vertical" aria-label="调整左侧栏宽度" title="拖拽调整左侧栏宽度" onPointerDown={(event) => startSidePanelResize(event, "left")}/>
       <div data-ui-content="module.leftPanel.modeControls">{renderSidePanelModeControls("left")}</div>
-      <div className="left-panel-tabs" role="tablist" aria-label="左侧资源库">
-        <button data-ui-content="module.leftPanel.modelLibrary" className={effectiveLeftPanelTab === "projects" ? "active" : ""} onMouseEnter={() => setLeftPanelTab("projects")} onClick={() => { setLeftPanelTab("projects"); scope.setCompactPanelTab?.("left"); }} role="tab" aria-selected={effectiveLeftPanelTab === "projects"}>
-          模型库
-        </button>
-        {isEditMode && (<>
-          <button data-ui-content="module.leftPanel.deviceLibrary" className={leftPanelTab === "library" ? "active" : ""} onMouseEnter={() => setLeftPanelTab("library")} onClick={() => { setLeftPanelTab("library"); scope.setCompactPanelTab?.("left"); }} role="tab" aria-selected={leftPanelTab === "library"}>
-            图元库
-          </button>
-          <button data-ui-content="module.leftPanel.templateLibrary" className={leftPanelTab === "templates" ? "active" : ""} onMouseEnter={() => setLeftPanelTab("templates")} onClick={() => { setLeftPanelTab("templates"); scope.setCompactPanelTab?.("left"); }} role="tab" aria-selected={leftPanelTab === "templates"}>
-            模板库
-          </button>
-        </>)}
-      </div>
-      <div className="left-panel-embedded-content" data-ui-content="module.leftPanel.embeddedInspector">
-        {embeddedRightPanel}
-      </div>
+      {embeddedRightPanel && (
+        <div className="left-panel-embedded-content" data-ui-content="module.leftPanel.embeddedInspector">
+          {embeddedRightPanel}
+        </div>
+      )}
       <div className="left-panel-content">
-        <div data-ui-content={
-          effectiveLeftPanelTab === "projects"
-            ? "module.leftPanel.modelLibrary"
-            : effectiveLeftPanelTab === "library"
-              ? "module.leftPanel.deviceLibrary"
-              : "module.leftPanel.templateLibrary"
-        }>
+        <div data-ui-content="module.leftPanel.modelLibrary">
           {leftPanelContent}
         </div>
       </div>

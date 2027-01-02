@@ -1,11 +1,12 @@
-import { Suspense, createElement, lazy, memo, useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, createElement, lazy, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Input, InputNumber, Modal, Select, Tooltip } from "antd";
 import { ELECTRIC_FLOW_ARROW_STYLES, ELECTRIC_FLOW_DEFAULTS, type ElectricFlowSettings } from "../model";
 import { normalizeElectricFlowSettings } from "../export/electric-flow-markup";
 import { MemoizedViewSection } from "./appViewRenderBoundary";
 import { createNodeFromTemplate } from "../model-node-ops";
-import { modelAssociationModelTypeForKind } from "../model";
+import { modelAssociationDeviceModelTypeFailureMessage, modelAssociationModelTypeForKind } from "../model";
 import { MemoDeviceGlyph } from "../DeviceGlyph";
+import { componentLibraryDisplayParts } from "./appPersistenceLibraryExport";
 import {
   SPACE_NAME_DUPLICATE,
   createSpace,
@@ -20,7 +21,8 @@ import {
 import { currentQiankunUser, filterSpacesForCurrentUser } from "../qiankunUserSpace";
 import { startAppTour } from "../appTour";
 import { getExportProgressState, saveLazyBlobFile, subscribeExportProgress, type SavedExportFile } from "../fileIO";
-import { BookOpen, ChevronDown, Download, ExternalLink, FileCode2, FileText, Loader2, Menu, Palette, Pencil, Puzzle, Redo2, Send, Sparkles, Trash2, Undo2, Upload } from "lucide-react";
+import { ArrowUpRight, BookOpen, ChevronDown, ChevronUp, ClipboardPaste, Copy, Cpu, Download, ExternalLink, FileCode2, FileInput, FileText, Gauge, Keyboard, Layers2, Loader2, LocateFixed, Map as MapIcon, Maximize2, Menu, Minus, Palette, Pencil, Pin, PinOff, Plus, Puzzle, Redo2, RotateCcw, Route, ScanSearch, Scissors, Search, Send, Shrink, Sparkles, Trash2, Undo2, Upload, X } from "lucide-react";
+import { toggleCommandPalette } from "../commandPaletteStore";
 import { QinlingPrefsButton } from "../components/QinlingPrefsButton";
 import { frontendPath } from "../config";
 import { isInterfaceCustomizationVisible } from "../interfaceCustomization";
@@ -603,7 +605,7 @@ function SpaceSwitcher({ scope }: { scope: Record<string, any> }) {
         placeholder="选择空间"
         options={options}
         onChange={changeSpace}
-        style={{ minWidth: 140 }}
+        style={{ minWidth: 92 }}
         aria-label="切换空间"
       />
       <div className="topbar-space-actions">
@@ -711,14 +713,875 @@ function PluginTopbarExtensions({ scope }: { scope: Record<string, any> }) {
     }
   })}</>;
 }
+type RibbonTabId = "file" | "home" | "library" | "templates" | "topology" | "view" | "tools";
+type RibbonDisplayMode = "pinned" | "auto" | "collapsed";
+
+const RIBBON_COLLAPSED_STORAGE_KEY = "grp-ribbon-collapsed";
+const RIBBON_MODE_STORAGE_KEY = "grp-ribbon-mode";
+
+function readInitialRibbonMode(): RibbonDisplayMode {
+  try {
+    const saved = window.localStorage.getItem(RIBBON_MODE_STORAGE_KEY);
+    if (saved === "pinned" || saved === "auto" || saved === "collapsed") {
+      return saved;
+    }
+    return window.localStorage.getItem(RIBBON_COLLAPSED_STORAGE_KEY) === "1" ? "collapsed" : "pinned";
+  } catch {
+    return "pinned";
+  }
+}
+
+function persistRibbonMode(mode: RibbonDisplayMode): void {
+  try {
+    window.localStorage.setItem(RIBBON_MODE_STORAGE_KEY, mode);
+    window.localStorage.setItem(RIBBON_COLLAPSED_STORAGE_KEY, mode === "collapsed" ? "1" : "0");
+  } catch {
+    // 忽略存储不可用异常
+  }
+}
+
+/**
+ * 将顶栏横向组件类/模板分类名称按「2、3、2+2、2+3、3+3」规则均衡断行，
+ * 彻底消除 3 汉字等宽卡片中的孤立单字（如「直流电 / 源」）。
+ */
+export function formatCompactClassLabel(raw: string): string {
+  const text = String(raw ?? "").trim();
+  if (!text) return "";
+  if (/^[\x00-\x7f]+$/.test(text)) return text;
+  const chars = Array.from(text);
+  const len = chars.length;
+  if (len <= 3) return text;
+  if (len === 4) return `${chars.slice(0, 2).join("")}\n${chars.slice(2).join("")}`;
+  if (len === 5) return `${chars.slice(0, 2).join("")}\n${chars.slice(2).join("")}`;
+  if (len === 6) return `${chars.slice(0, 3).join("")}\n${chars.slice(3).join("")}`;
+  if (len === 7) return `${chars.slice(0, 2).join("")}\n${chars.slice(2, 4).join("")}\n${chars.slice(4).join("")}`;
+  if (len === 8) return `${chars.slice(0, 3).join("")}\n${chars.slice(3, 6).join("")}\n${chars.slice(6).join("")}`;
+  return `${chars.slice(0, 3).join("")}\n${chars.slice(3, 6).join("")}\n${chars.slice(6, 9).join("")}`;
+}
+
+/**
+ * 估算当前分类全部卡片在单行模式下平铺所需宽度，超过容器可用宽度时自动切换为 3 汉字等宽多行模式；
+ * 若单行即可完全放下（没满），则直接采用舒展单行模式，不强行折行。
+ */
+export function shouldUseCompactClassCards(labels: readonly string[], containerWidth: number): boolean {
+  if (containerWidth <= 0 || labels.length === 0) return false;
+  let total = 10;
+  for (let i = 0; i < labels.length; i += 1) {
+    const text = String(labels[i] ?? "");
+    let textWidth = 0;
+    for (const ch of Array.from(text)) {
+      textWidth += /[\x00-\x7f]/.test(ch) ? 6.5 : 11;
+    }
+    total += Math.max(46, Math.ceil(textWidth) + 32);
+    if (i > 0) total += 4;
+  }
+  return total > containerWidth;
+}
+
+/**
+ * 顶栏图元缩略图渲染器：复用 MemoDeviceGlyph 渲染代表图元矢量图标（类卡片与具体图元卡片共用）。
+ */
+const RibbonDeviceThumb = memo(function RibbonDeviceThumb({
+  item,
+  scope
+}: {
+  item: any;
+  scope: Record<string, any>;
+}) {
+  const previewNode = useMemo(() => {
+    const cached = scope.libraryPreviewByKind?.get?.(item.kind);
+    const source = cached ?? createNodeFromTemplate(item, { x: 0, y: 0 });
+    return { ...source, scale: 1, scaleX: 1, scaleY: 1 };
+  }, [item, scope.libraryPreviewByKind]);
+
+  const imageHref = !scope.isBusNode?.(previewNode)
+    ? (scope.nodeImage?.(previewNode) || scope.nodeForegroundImage?.(previewNode) || "")
+    : "";
+
+  // DeviceGlyph 在 miniature=true 时统一绘制在 58×38 常量坐标系内（旋转 90/270° 后为 38×58）；
+  // 使用紧致贴合 viewBox（横向 66×46、竖向 52×68），让静态容器/缩放框/电制氢/虚拟电厂等所有图元饱满占满格子且零裁切。
+  const viewBox = useMemo(() => {
+    if (imageHref) {
+      const rawW = previewNode.size?.width || 40;
+      const rawH = previewNode.size?.height || 40;
+      const w = Math.max(48, rawW + 8);
+      const h = Math.max(36, rawH + 8);
+      return `${-w / 2} ${-h / 2} ${w} ${h}`;
+    }
+    const rotation = ((Math.round(previewNode.rotation ?? 0) % 360) + 360) % 360;
+    const isVertical = rotation === 90 || rotation === 270;
+    return isVertical ? "-26 -34 52 68" : "-33 -23 66 46";
+  }, [imageHref, previewNode.rotation, previewNode.size?.height, previewNode.size?.width]);
+
+  return (
+    <svg viewBox={viewBox}>
+      {imageHref ? (
+        <image
+          href={imageHref}
+          x={-(previewNode.size?.width || 40) / 2}
+          y={-(previewNode.size?.height || 40) / 2}
+          width={previewNode.size?.width || 40}
+          height={previewNode.size?.height || 40}
+          preserveAspectRatio="xMidYMid meet"
+        />
+      ) : (
+        <g transform={scope.nodeGeometryTransform?.(previewNode)}>
+          <MemoDeviceGlyph
+            node={previewNode}
+            miniature
+            colorDisplayMode={scope.colorDisplayMode}
+            colorPalette={scope.colorPalette}
+            themeMode={scope.themeMode}
+          />
+        </g>
+      )}
+    </svg>
+  );
+});
+
+/**
+ * 顶栏图元画廊具体图元卡片（悬浮框与全量画廊共用）：支持单击放置与直接拖拽入画布。
+ */
+const RibbonDeviceGalleryCard = memo(function RibbonDeviceGalleryCard({
+  item,
+  section,
+  disabled,
+  disabledReason,
+  scope,
+  iconOnly = false,
+  onPlaced
+}: {
+  item: any;
+  section: string;
+  disabled: boolean;
+  disabledReason: string;
+  scope: Record<string, any>;
+  iconOnly?: boolean;
+  onPlaced?: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`ribbon-gallery-item${iconOnly ? " is-icon-only" : ""}`}
+      draggable={!disabled}
+      disabled={disabled}
+      title={`${item.label}${disabledReason ? `（${disabledReason}）` : ""}`}
+      aria-label={`放置图元 ${item.label}`}
+      onClick={() => {
+        scope.startLibraryDevicePlacement?.(item);
+        onPlaced?.();
+      }}
+      onDragStart={(event) => {
+        if (disabled) {
+          event.preventDefault();
+          return;
+        }
+        scope.cancelLibraryPlacement?.();
+        event.dataTransfer.setData("application/device-kind", item.kind);
+        event.dataTransfer.effectAllowed = "copy";
+        onPlaced?.();
+      }}
+    >
+      <span className="ribbon-gallery-thumb" aria-hidden="true">
+        <RibbonDeviceThumb item={item} scope={scope} />
+      </span>
+      {!iconOnly && <span className="ribbon-gallery-label">{item.label}</span>}
+    </button>
+  );
+});
+
+/**
+ * 顶栏「图元库」功能区：
+ * - 上方横向展示当前类别下的组件类名卡片（如 DCGenerator、DCSwitch 等），鼠标移入弹出该类具体图元悬浮框；
+ * - 下方直接嵌入设备类别分页标签栏（静态图元 / 交流设备 / 直流设备 / 氢能设备 / 热能设备等）+ 迷你搜索框，无需类别下拉框。
+ */
+function RibbonDeviceLibrarySection({
+  scope,
+  modelActionsDisabled,
+  onActionDone
+}: {
+  scope: Record<string, any>;
+  modelActionsDisabled: boolean;
+  onActionDone?: () => void;
+}) {
+  const [selectedCategory, setSelectedCategory] = useState<string>("__all__");
+  const [query, setQuery] = useState("");
+  const [expandedOpen, setExpandedOpen] = useState(false);
+  const [hoveredFlyout, setHoveredFlyout] = useState<{ key: string; left: number; width: number } | null>(null);
+  const [stripWidth, setStripWidth] = useState(0);
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const el = stripRef.current;
+    if (!el) return;
+    const syncWidth = () => setStripWidth(Math.round(el.getBoundingClientRect().width));
+    syncWidth();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(syncWidth);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const categories: string[] = useMemo(() => {
+    const raw = Array.isArray(scope.displayedCategoryLibraries) ? (scope.displayedCategoryLibraries as string[]) : [];
+    if (raw.length > 0) return raw;
+    const grouped = scope.groupedCategoryLibraryByComponentLibrary as Record<string, any[]> | undefined;
+    return grouped ? Object.keys(grouped) : [];
+  }, [scope.displayedCategoryLibraries, scope.groupedCategoryLibraryByComponentLibrary]);
+
+  const effectiveCategory = selectedCategory !== "__all__" && !categories.includes(selectedCategory)
+    ? "__all__"
+    : selectedCategory;
+
+  const filteredSections = useMemo(() => {
+    const grouped = (scope.groupedCategoryLibraryByComponentLibrary ?? {}) as Record<string, Array<{ section: string; templates: any[] }>>;
+    const needle = query.trim().toLowerCase();
+    const targetCategories = effectiveCategory === "__all__" ? categories : [effectiveCategory];
+    const result: Array<{ key: string; category: string; section: string; chinese: string; english: string; templates: any[] }> = [];
+    for (const cat of targetCategories) {
+      const sections = Array.isArray(grouped[cat]) ? grouped[cat] : [];
+      for (const group of sections) {
+        const display = componentLibraryDisplayParts(group.section, scope.customComponentLibraries);
+        const list = (Array.isArray(group.templates) ? group.templates : []).filter((tpl: any) => {
+          if (!needle) return true;
+          return `${tpl.label ?? ""} ${tpl.kind ?? ""} ${group.section ?? ""} ${display.chinese} ${cat}`.toLowerCase().includes(needle);
+        });
+        if (list.length > 0) {
+          result.push({
+            key: `${cat}::${group.section}`,
+            category: cat,
+            section: group.section,
+            chinese: display.chinese,
+            english: display.english,
+            templates: list
+          });
+        }
+      }
+    }
+    if (result.length === 0 && Array.isArray(scope.libraryTemplates) && scope.libraryTemplates.length > 0 && effectiveCategory === "__all__") {
+      const list = (scope.libraryTemplates as any[]).filter((tpl) => {
+        if (!needle) return true;
+        return `${tpl.label ?? ""} ${tpl.kind ?? ""}`.toLowerCase().includes(needle);
+      });
+      if (list.length > 0) {
+        result.push({
+          key: "全部图元::Device",
+          category: "全部图元",
+          section: "Device",
+          chinese: "全部图元",
+          english: "Device",
+          templates: list
+        });
+      }
+    }
+    return result;
+  }, [categories, effectiveCategory, query, scope.customComponentLibraries, scope.groupedCategoryLibraryByComponentLibrary, scope.libraryTemplates]);
+
+  const totalCount = useMemo(
+    () => filteredSections.reduce((sum, sec) => sum + sec.templates.length, 0),
+    [filteredSections]
+  );
+
+  const clearFlyoutTimer = useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleFlyoutClose = useCallback(() => {
+    clearFlyoutTimer();
+    closeTimerRef.current = window.setTimeout(() => {
+      setHoveredFlyout(null);
+      closeTimerRef.current = null;
+    }, 160);
+  }, [clearFlyoutTimer]);
+
+  const openClassFlyout = useCallback((secKey: string, count: number, anchorEl: HTMLElement) => {
+    clearFlyoutTimer();
+    setExpandedOpen(false);
+    const hostEl = hostRef.current;
+    if (!hostEl) {
+      setHoveredFlyout({ key: secKey, left: 0, width: 320 });
+      return;
+    }
+    const hostRect = hostEl.getBoundingClientRect();
+    const anchorRect = anchorEl.getBoundingClientRect();
+    const cols = Math.min(Math.max(count, 1), 8);
+    const maxWidth = Math.max(100, Math.min(344, Math.floor(hostRect.width)));
+    const width = Math.min(maxWidth, Math.max(50, cols * 41 + 10));
+    const rawLeft = anchorRect.left - hostRect.left;
+    const clampedLeft = Math.max(0, Math.min(rawLeft, Math.max(0, hostRect.width - width)));
+    setHoveredFlyout({ key: secKey, left: Math.round(clampedLeft), width: Math.round(width) });
+  }, [clearFlyoutTimer]);
+
+  useEffect(() => () => clearFlyoutTimer(), [clearFlyoutTimer]);
+
+  useEffect(() => {
+    if (!expandedOpen && !hoveredFlyout) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (hostRef.current && !hostRef.current.contains(event.target as Node)) {
+        setExpandedOpen(false);
+        setHoveredFlyout(null);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setExpandedOpen(false);
+        setHoveredFlyout(null);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [expandedOpen, hoveredFlyout]);
+
+  const activeFlyoutSection = hoveredFlyout
+    ? filteredSections.find((sec) => sec.key === hoveredFlyout.key) ?? null
+    : null;
+  const compactMultiLine = useMemo(
+    () => shouldUseCompactClassCards(filteredSections.map((sec) => sec.chinese), stripWidth),
+    [filteredSections, stripWidth]
+  );
+
+  return (
+    <>
+      <div className="topbar-button-group ribbon-group ribbon-gallery-group" data-tabs="library" ref={hostRef}>
+        <div className="ribbon-group-body ribbon-gallery-host">
+          <div className="ribbon-gallery-frame">
+            <div
+              ref={stripRef}
+              className="ribbon-gallery-strip ribbon-class-strip"
+              data-density={compactMultiLine ? "compact" : "single"}
+              role="list"
+              aria-label="图元组件类快捷栏"
+              onScroll={() => setHoveredFlyout(null)}
+            >
+              {filteredSections.length > 0 ? filteredSections.map((sec) => {
+                const isHovered = activeFlyoutSection?.key === sec.key;
+                return (
+                  <Tooltip
+                    key={sec.key}
+                    placement="topLeft"
+                    autoAdjustOverflow={false}
+                    title={`${sec.chinese} (${sec.english})`}
+                    mouseEnterDelay={0.25}
+                    mouseLeaveDelay={0}
+                  >
+                    <button
+                      type="button"
+                      role="listitem"
+                      className={`ribbon-class-card${isHovered ? " is-open" : ""}`}
+                      aria-label={`${sec.chinese}（${sec.english}，${sec.templates.length} 项）`}
+                      aria-expanded={isHovered}
+                      onMouseEnter={(event) => openClassFlyout(sec.key, sec.templates.length, event.currentTarget)}
+                      onMouseLeave={scheduleFlyoutClose}
+                      onClick={(event) => openClassFlyout(sec.key, sec.templates.length, event.currentTarget)}
+                    >
+                      <strong className="ribbon-class-name">
+                        {compactMultiLine ? formatCompactClassLabel(sec.chinese) : sec.chinese}
+                      </strong>
+                      <em className="ribbon-class-count">{sec.templates.length}</em>
+                    </button>
+                  </Tooltip>
+                );
+              }) : (
+                <span className="ribbon-gallery-empty">暂无匹配类</span>
+              )}
+            </div>
+            <button
+              type="button"
+              id="topbar-device-library-expand"
+              className={`ribbon-gallery-expand-btn${expandedOpen ? " active" : ""}`}
+              title={expandedOpen ? "收起全部图元" : `展开全部图元（共 ${totalCount} 项）`}
+              aria-label="展开全部图元画廊"
+              aria-expanded={expandedOpen}
+              onClick={() => {
+                setHoveredFlyout(null);
+                setExpandedOpen((prev) => !prev);
+              }}
+            >
+              <ChevronDown size={13} />
+            </button>
+          </div>
+
+          {/* 悬停具体组件类纯图标悬浮框（无标题栏、无文字标签） */}
+          {activeFlyoutSection && hoveredFlyout && !expandedOpen && (
+            <div
+              className="ribbon-class-flyout"
+              role="dialog"
+              aria-label={`${activeFlyoutSection.english} 具体图元`}
+              style={{ left: hoveredFlyout.left, width: hoveredFlyout.width }}
+              onMouseEnter={clearFlyoutTimer}
+              onMouseLeave={scheduleFlyoutClose}
+            >
+              <div className="ribbon-class-flyout-grid">
+                {activeFlyoutSection.templates.map((item) => {
+                  const reason = modelAssociationDeviceModelTypeFailureMessage(String(scope.modelType ?? ""), item.kind) ?? "";
+                  const disabled = modelActionsDisabled || Boolean(reason);
+                  return (
+                    <RibbonDeviceGalleryCard
+                      key={item.kind}
+                      item={item}
+                      section={activeFlyoutSection.section}
+                      disabled={disabled}
+                      disabledReason={reason}
+                      scope={scope}
+                      iconOnly
+                      onPlaced={() => {
+                        setHoveredFlyout(null);
+                        onActionDone?.();
+                      }}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* 展开全部图元全量分组面板 */}
+          {expandedOpen && (
+            <div className="ribbon-gallery-popover" role="dialog" aria-label="全部图元画廊">
+              <div className="ribbon-gallery-popover-head">
+                <strong>图元库（{totalCount}）</strong>
+                <button type="button" className="ribbon-popover-close" aria-label="关闭图元画廊" onClick={() => setExpandedOpen(false)}>
+                  <X size={14} />
+                </button>
+              </div>
+              <div className="ribbon-gallery-popover-body">
+                {filteredSections.length > 0 ? filteredSections.map((sec) => (
+                  <section key={sec.key} className="ribbon-gallery-popover-section">
+                    <h4>{sec.category} · {sec.english}（{sec.chinese}）<span>{sec.templates.length}</span></h4>
+                    <div className="ribbon-gallery-popover-grid">
+                      {sec.templates.map((item) => {
+                        const reason = modelAssociationDeviceModelTypeFailureMessage(String(scope.modelType ?? ""), item.kind) ?? "";
+                        const disabled = modelActionsDisabled || Boolean(reason);
+                        return (
+                          <RibbonDeviceGalleryCard
+                            key={item.kind}
+                            item={item}
+                            section={sec.section}
+                            disabled={disabled}
+                            disabledReason={reason}
+                            scope={scope}
+                            onPlaced={() => {
+                              setExpandedOpen(false);
+                              onActionDone?.();
+                            }}
+                          />
+                        );
+                      })}
+                    </div>
+                  </section>
+                )) : (
+                  <div className="ribbon-gallery-empty">暂无匹配图元</div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* 底部替换原「图元画廊」标题：具体设备类别分页标签 + 紧凑搜索框 */}
+        <div className="ribbon-category-bar">
+          <div className="ribbon-category-tabs" role="tablist" aria-label="设备类别分页">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectiveCategory === "__all__"}
+              className={`ribbon-category-tab${effectiveCategory === "__all__" ? " is-active" : ""}`}
+              onClick={() => { setSelectedCategory("__all__"); setHoveredFlyout(null); }}
+            >
+              全部
+            </button>
+            {categories.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                role="tab"
+                aria-selected={effectiveCategory === cat}
+                className={`ribbon-category-tab${effectiveCategory === cat ? " is-active" : ""}`}
+                onClick={() => { setSelectedCategory(cat); setHoveredFlyout(null); }}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+          <div className="ribbon-category-search">
+            <Search size={11} aria-hidden="true" />
+            <input
+              type="text"
+              value={query}
+              onChange={(event) => { setQuery(event.target.value); setHoveredFlyout(null); }}
+              placeholder="搜类/图元…"
+              aria-label="搜索顶栏图元库"
+            />
+            {query && (
+              <button type="button" className="ribbon-filter-clear" aria-label="清空图元搜索" onClick={() => setQuery("")}>
+                <X size={10} />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="topbar-button-group ribbon-group" data-tabs="library">
+        <div className="ribbon-group-body">
+          {T("元件定义与图元属性管理", <button type="button" id="topbar-device-definition" className="topbar-primary-button ribbon-btn-lg" onClick={() => scope.openDeviceDefinitionDialog?.()} aria-label="元件定义" data-ribbon-label="元件定义"><Cpu size={19}/></button>)}
+          {T("量测定义与测点模板管理", <button type="button" id="topbar-measurement-config" className="topbar-primary-button ribbon-btn-lg" onClick={() => scope.openMeasurementConfigDialog?.()} aria-label="量测定义" data-ribbon-label="量测定义"><Gauge size={19}/></button>)}
+          <div className="ribbon-btn-stack">
+            {T("导入图元类包", <button type="button" className="topbar-primary-button ribbon-btn-sm" onClick={() => scope.openLibraryPackageImportFilePicker?.("component-library")} aria-label="导入图元类" data-ribbon-label="导入类"><FileInput size={14}/></button>)}
+            {T("导出图元类包", <button type="button" className="topbar-primary-button ribbon-btn-sm" onClick={() => void scope.exportLibraryPackage?.("component-library")} aria-label="导出图元类" data-ribbon-label="导出类"><Download size={14}/></button>)}
+          </div>
+        </div>
+        <span className="ribbon-group-title">库管理</span>
+      </div>
+    </>
+  );
+}
+
+/**
+ * 顶栏「模板库」功能区：与图元库交互统一——横向展示模板分类卡片（悬停弹出具体模板悬浮框）+ 底部分类分页标签 + 紧凑搜索。
+ */
+function RibbonTemplateLibrarySection({
+  scope,
+  modelActionsDisabled,
+  onActionDone
+}: {
+  scope: Record<string, any>;
+  modelActionsDisabled: boolean;
+  onActionDone?: () => void;
+}) {
+  const [selectedType, setSelectedType] = useState<string>("__all__");
+  const [query, setQuery] = useState("");
+  const [expandedOpen, setExpandedOpen] = useState(false);
+  const [hoveredFlyout, setHoveredFlyout] = useState<{ typeName: string; left: number; width: number } | null>(null);
+  const [stripWidth, setStripWidth] = useState(0);
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const el = stripRef.current;
+    if (!el) return;
+    const syncWidth = () => setStripWidth(Math.round(el.getBoundingClientRect().width));
+    syncWidth();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(syncWidth);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const templateTypes: string[] = useMemo(() => {
+    const raw = Array.isArray(scope.displayedGraphTemplateTypes) ? (scope.displayedGraphTemplateTypes as string[]) : [];
+    if (raw.length > 0) return raw;
+    const grouped = scope.groupedGraphTemplates as Record<string, any[]> | undefined;
+    return grouped ? Object.keys(grouped) : [];
+  }, [scope.displayedGraphTemplateTypes, scope.groupedGraphTemplates]);
+
+  const effectiveType = selectedType !== "__all__" && !templateTypes.includes(selectedType)
+    ? "__all__"
+    : selectedType;
+
+  const filteredSections = useMemo(() => {
+    const grouped = (scope.groupedGraphTemplates ?? {}) as Record<string, any[]>;
+    const needle = query.trim().toLowerCase();
+    const targetTypes = effectiveType === "__all__" ? templateTypes : [effectiveType];
+    const result: Array<{ typeName: string; templates: any[] }> = [];
+    for (const typeName of targetTypes) {
+      const list = (Array.isArray(grouped[typeName]) ? grouped[typeName] : []).filter((tpl: any) => {
+        if (!needle) return true;
+        return `${tpl.name ?? ""} ${typeName}`.toLowerCase().includes(needle);
+      });
+      if (list.length > 0) {
+        result.push({ typeName, templates: list });
+      }
+    }
+    return result;
+  }, [effectiveType, query, scope.groupedGraphTemplates, templateTypes]);
+
+  const totalCount = useMemo(
+    () => filteredSections.reduce((sum, sec) => sum + sec.templates.length, 0),
+    [filteredSections]
+  );
+
+  const clearFlyoutTimer = useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleFlyoutClose = useCallback(() => {
+    clearFlyoutTimer();
+    closeTimerRef.current = window.setTimeout(() => {
+      setHoveredFlyout(null);
+      closeTimerRef.current = null;
+    }, 160);
+  }, [clearFlyoutTimer]);
+
+  const openTypeFlyout = useCallback((typeName: string, count: number, anchorEl: HTMLElement) => {
+    clearFlyoutTimer();
+    setExpandedOpen(false);
+    const hostEl = hostRef.current;
+    if (!hostEl) {
+      setHoveredFlyout({ typeName, left: 0, width: 360 });
+      return;
+    }
+    const hostRect = hostEl.getBoundingClientRect();
+    const anchorRect = anchorEl.getBoundingClientRect();
+    const cols = Math.min(Math.max(count, 1), 5);
+    const maxWidth = Math.max(120, Math.min(320, Math.floor(hostRect.width)));
+    const width = Math.min(maxWidth, Math.max(74, cols * 61 + 10));
+    const rawLeft = anchorRect.left - hostRect.left;
+    const clampedLeft = Math.max(0, Math.min(rawLeft, Math.max(0, hostRect.width - width)));
+    setHoveredFlyout({ typeName, left: Math.round(clampedLeft), width: Math.round(width) });
+  }, [clearFlyoutTimer]);
+
+  useEffect(() => () => clearFlyoutTimer(), [clearFlyoutTimer]);
+
+  useEffect(() => {
+    if (!expandedOpen && !hoveredFlyout) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (hostRef.current && !hostRef.current.contains(event.target as Node)) {
+        setExpandedOpen(false);
+        setHoveredFlyout(null);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setExpandedOpen(false);
+        setHoveredFlyout(null);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [expandedOpen, hoveredFlyout]);
+
+  const renderTemplateCard = (template: any, iconOnly = false) => (
+    <button
+      key={template.id}
+      type="button"
+      className={`ribbon-gallery-item ribbon-template-item${iconOnly ? " is-icon-only" : ""}`}
+      draggable={!modelActionsDisabled}
+      disabled={modelActionsDisabled}
+      title={`${template.name}${template.sourceSize ? ` (${template.sourceSize.width}×${template.sourceSize.height})` : ""}`}
+      aria-label={`放置模板 ${template.name}`}
+      onClick={() => {
+        scope.startLibraryGraphTemplatePlacement?.(template);
+        setExpandedOpen(false);
+        setHoveredFlyout(null);
+        onActionDone?.();
+      }}
+      onDragStart={(event) => {
+        if (modelActionsDisabled) {
+          event.preventDefault();
+          return;
+        }
+        scope.cancelLibraryPlacement?.();
+        event.dataTransfer.setData("application/graph-template-id", template.id);
+        event.dataTransfer.effectAllowed = "copy";
+        setExpandedOpen(false);
+        setHoveredFlyout(null);
+        onActionDone?.();
+      }}
+    >
+      <span className="ribbon-gallery-thumb ribbon-template-thumb" aria-hidden="true">
+        {scope.renderGraphTemplatePreview?.(template)}
+      </span>
+      {!iconOnly && <span className="ribbon-gallery-label">{template.name}</span>}
+    </button>
+  );
+
+  const activeFlyoutSection = hoveredFlyout
+    ? filteredSections.find((sec) => sec.typeName === hoveredFlyout.typeName) ?? null
+    : null;
+  const compactMultiLine = useMemo(
+    () => shouldUseCompactClassCards(filteredSections.map((sec) => sec.typeName), stripWidth),
+    [filteredSections, stripWidth]
+  );
+
+  return (
+    <>
+      <div className="topbar-button-group ribbon-group ribbon-gallery-group" data-tabs="templates" ref={hostRef}>
+        <div className="ribbon-group-body ribbon-gallery-host">
+          <div className="ribbon-gallery-frame">
+            <div
+              ref={stripRef}
+              className="ribbon-gallery-strip ribbon-class-strip"
+              data-density={compactMultiLine ? "compact" : "single"}
+              role="list"
+              aria-label="模板分类快捷栏"
+              onScroll={() => setHoveredFlyout(null)}
+            >
+              {filteredSections.length > 0 ? filteredSections.map((sec) => {
+                const isHovered = activeFlyoutSection?.typeName === sec.typeName;
+                return (
+                  <Tooltip
+                    key={sec.typeName}
+                    placement="topLeft"
+                    autoAdjustOverflow={false}
+                    title={`${sec.typeName}（${sec.templates.length} 项）`}
+                    mouseEnterDelay={0.25}
+                    mouseLeaveDelay={0}
+                  >
+                    <button
+                      type="button"
+                      role="listitem"
+                      className={`ribbon-class-card${isHovered ? " is-open" : ""}`}
+                      aria-label={`${sec.typeName}（${sec.templates.length} 项）`}
+                      aria-expanded={isHovered}
+                      onMouseEnter={(event) => openTypeFlyout(sec.typeName, sec.templates.length, event.currentTarget)}
+                      onMouseLeave={scheduleFlyoutClose}
+                      onClick={(event) => openTypeFlyout(sec.typeName, sec.templates.length, event.currentTarget)}
+                    >
+                      <strong className="ribbon-class-name">
+                        {compactMultiLine ? formatCompactClassLabel(sec.typeName) : sec.typeName}
+                      </strong>
+                      <em className="ribbon-class-count">{sec.templates.length}</em>
+                    </button>
+                  </Tooltip>
+                );
+              }) : (
+                <span className="ribbon-gallery-empty">暂无模板</span>
+              )}
+            </div>
+            <button
+              type="button"
+              id="topbar-template-library-expand"
+              className={`ribbon-gallery-expand-btn${expandedOpen ? " active" : ""}`}
+              title={expandedOpen ? "收起全部模板" : `展开全部模板（共 ${totalCount} 项）`}
+              aria-label="展开全部模板画廊"
+              aria-expanded={expandedOpen}
+              onClick={() => {
+                setHoveredFlyout(null);
+                setExpandedOpen((prev) => !prev);
+              }}
+            >
+              <ChevronDown size={13} />
+            </button>
+          </div>
+
+          {activeFlyoutSection && hoveredFlyout && !expandedOpen && (
+            <div
+              className="ribbon-class-flyout"
+              role="dialog"
+              aria-label={`${activeFlyoutSection.typeName} 具体模板`}
+              style={{ left: hoveredFlyout.left, width: hoveredFlyout.width }}
+              onMouseEnter={clearFlyoutTimer}
+              onMouseLeave={scheduleFlyoutClose}
+            >
+              <div className="ribbon-class-flyout-grid ribbon-template-flyout-grid">
+                {activeFlyoutSection.templates.map((tpl) => renderTemplateCard(tpl, true))}
+              </div>
+            </div>
+          )}
+
+          {expandedOpen && (
+            <div className="ribbon-gallery-popover" role="dialog" aria-label="全部模板画廊">
+              <div className="ribbon-gallery-popover-head">
+                <strong>模板库（{totalCount}）</strong>
+                <button type="button" className="ribbon-popover-close" aria-label="关闭模板画廊" onClick={() => setExpandedOpen(false)}>
+                  <X size={14} />
+                </button>
+              </div>
+              <div className="ribbon-gallery-popover-body">
+                {filteredSections.length > 0 ? filteredSections.map((sec) => (
+                  <section key={sec.typeName} className="ribbon-gallery-popover-section">
+                    <h4>{sec.typeName} <span>{sec.templates.length}</span></h4>
+                    <div className="ribbon-gallery-popover-grid ribbon-template-popover-grid">
+                      {sec.templates.map((tpl) => renderTemplateCard(tpl))}
+                    </div>
+                  </section>
+                )) : (
+                  <div className="ribbon-gallery-empty">暂无模板</div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="ribbon-category-bar">
+          <div className="ribbon-category-tabs" role="tablist" aria-label="模板分类分页">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectiveType === "__all__"}
+              className={`ribbon-category-tab${effectiveType === "__all__" ? " is-active" : ""}`}
+              onClick={() => { setSelectedType("__all__"); setHoveredFlyout(null); }}
+            >
+              全部
+            </button>
+            {templateTypes.map((typeName) => (
+              <button
+                key={typeName}
+                type="button"
+                role="tab"
+                aria-selected={effectiveType === typeName}
+                className={`ribbon-category-tab${effectiveType === typeName ? " is-active" : ""}`}
+                onClick={() => { setSelectedType(typeName); setHoveredFlyout(null); }}
+              >
+                {typeName}
+              </button>
+            ))}
+          </div>
+          <div className="ribbon-category-search">
+            <Search size={11} aria-hidden="true" />
+            <input
+              type="text"
+              value={query}
+              onChange={(event) => { setQuery(event.target.value); setHoveredFlyout(null); }}
+              placeholder="搜模板…"
+              aria-label="搜索顶栏模板库"
+            />
+            {query && (
+              <button type="button" className="ribbon-filter-clear" aria-label="清空模板搜索" onClick={() => setQuery("")}>
+                <X size={10} />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="topbar-button-group ribbon-group" data-tabs="templates">
+        <div className="ribbon-group-body">
+          <div className="ribbon-btn-stack">
+            {T("导入模板库", <button type="button" className="topbar-primary-button ribbon-btn-sm" onClick={() => scope.openLibraryPackageImportFilePicker?.("template-library")} aria-label="导入模板库" data-ribbon-label="导入模板"><FileInput size={14}/></button>)}
+            {T("导出模板库", <button type="button" className="topbar-primary-button ribbon-btn-sm" onClick={() => void scope.exportLibraryPackage?.("template-library")} aria-label="导出模板库" data-ribbon-label="导出模板"><Download size={14}/></button>)}
+          </div>
+        </div>
+        <span className="ribbon-group-title">库管理</span>
+      </div>
+    </>
+  );
+}
+
 function AppTopbarContent({ scope }: { scope: Record<string, any> }) {
   const [sendModelDialogOpen, setSendModelDialogOpen] = useState(false);
   const [aiAssistantDialogOpen, setAiAssistantDialogOpen] = useState(false);
   const [electricFlowSettingsDialogOpen, setElectricFlowSettingsDialogOpen] = useState(false);
+  const [activeRibbonTab, setActiveRibbonTab] = useState<RibbonTabId>("home");
+  const [ribbonMode, setRibbonMode] = useState<RibbonDisplayMode>(readInitialRibbonMode);
+  const [autoExpanded, setAutoExpanded] = useState(false);
+  const ribbonShellRef = useRef<HTMLDivElement | null>(null);
+  const autoCollapseTimerRef = useRef<number | null>(null);
+  const isStripOpen = ribbonMode === "pinned" || (ribbonMode === "auto" && autoExpanded);
+  const ribbonCollapsed = !isStripOpen;
   const {
     Bell, Cable, ChevronDown, ChevronRight, Download, FileJson, FolderOpen,
     Grid2X2, Layers, Network, Paintbrush, Palette, Pencil, Save, Settings2, Type, Zap,
     activeLayer, activeModelPathName, colorDisplayMode,
+    copySelection, cutSelection, pasteSelection, deleteSelectedGraphicsFromCanvas,
+    canvasClipboard, activeSelectedNodeIds, activeSelectedEdgeIds,
+    fitWholeCanvasToFrame, resetViewportZoom, minimapVisible, setMinimapVisible,
     deviceLabelsVisible, deviceMeasurementsVisible,
     eDeviceDefinitionInterfaceDialogOpen,
     eDeviceInterfaceTemplateLabel,
@@ -739,6 +1602,118 @@ function AppTopbarContent({ scope }: { scope: Record<string, any> }) {
   const visible = (id: string) => isInterfaceCustomizationVisible(scope.interfaceCustomization, id);
   const canUndo = !modelActionsDisabled && Array.isArray(undoStack) && undoStack.length > 0 && typeof undoLastOperation === "function";
   const canRedo = !modelActionsDisabled && Array.isArray(redoStack) && redoStack.length > 0 && typeof redoLastOperation === "function";
+  const hasNodeSelection = !modelActionsDisabled && (activeSelectedNodeIds?.length ?? 0) > 0;
+  const hasEdgeSelection = !modelActionsDisabled && (activeSelectedEdgeIds?.length ?? 0) > 0;
+  const hasSelection = hasNodeSelection || hasEdgeSelection;
+  const canPaste = !modelActionsDisabled && ((canvasClipboard?.nodes?.length ?? 0) > 0 || (canvasClipboard?.edges?.length ?? 0) > 0);
+  const selectedViewportDisabled = modelActionsDisabled || Boolean(scope.selectedViewportActionDisabled);
+  const warningCount = Array.isArray(topologyErrors) ? topologyErrors.length : 0;
+
+  // 实时同步顶栏真实高度到 CSS 变量 --topbar-height（自动模式下工具栏为悬浮覆层，顶栏文档流恒定 36px，零画布抖动）
+  useEffect(() => {
+    const syncTopbarHeight = () => {
+      const el = ribbonShellRef.current?.closest("header.topbar") as HTMLElement | null;
+      const height = el ? Math.round(el.getBoundingClientRect().height) : (ribbonMode === "pinned" ? 106 : 36);
+      if (height > 0) {
+        document.documentElement.style.setProperty("--topbar-height", `${height}px`);
+      }
+    };
+    syncTopbarHeight();
+    const headerEl = ribbonShellRef.current?.closest("header.topbar") as HTMLElement | null;
+    if (!headerEl || typeof ResizeObserver === "undefined") {
+      return;
+    }
+    const observer = new ResizeObserver(syncTopbarHeight);
+    observer.observe(headerEl);
+    return () => observer.disconnect();
+  }, [ribbonMode, activeRibbonTab]);
+
+  const clearAutoCollapseTimer = useCallback(() => {
+    if (autoCollapseTimerRef.current !== null) {
+      window.clearTimeout(autoCollapseTimerRef.current);
+      autoCollapseTimerRef.current = null;
+    }
+  }, []);
+
+  const closeAutoRibbon = useCallback(() => {
+    clearAutoCollapseTimer();
+    setAutoExpanded(false);
+  }, [clearAutoCollapseTimer]);
+
+  const scheduleAutoCollapse = useCallback(() => {
+    clearAutoCollapseTimer();
+    if (ribbonMode !== "auto") return;
+    autoCollapseTimerRef.current = window.setTimeout(() => {
+      autoCollapseTimerRef.current = null;
+      const activeEl = document.activeElement as HTMLElement | null;
+      if (activeEl && activeEl.tagName === "INPUT" && ribbonShellRef.current?.contains(activeEl)) {
+        return;
+      }
+      setAutoExpanded(false);
+    }, 220);
+  }, [clearAutoCollapseTimer, ribbonMode]);
+
+  useEffect(() => () => clearAutoCollapseTimer(), [clearAutoCollapseTimer]);
+
+  useEffect(() => {
+    if (ribbonMode !== "auto" || !autoExpanded) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (ribbonShellRef.current && !ribbonShellRef.current.contains(event.target as Node)) {
+        closeAutoRibbon();
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        closeAutoRibbon();
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [autoExpanded, closeAutoRibbon, ribbonMode]);
+
+  // 人工折叠 / 展开按钮：收起进入 collapsed；展开恢复固定 pinned
+  const toggleRibbonCollapsed = useCallback(() => {
+    clearAutoCollapseTimer();
+    setAutoExpanded(false);
+    setRibbonMode((prev) => {
+      const next: RibbonDisplayMode = (prev === "pinned" || (prev === "auto" && autoExpanded)) ? "collapsed" : "pinned";
+      persistRibbonMode(next);
+      return next;
+    });
+  }, [autoExpanded, clearAutoCollapseTimer]);
+
+  // 自动折叠 / 固定展开切换按钮
+  const toggleRibbonAutoMode = useCallback(() => {
+    clearAutoCollapseTimer();
+    setRibbonMode((prev) => {
+      const next: RibbonDisplayMode = prev === "auto" ? "pinned" : "auto";
+      persistRibbonMode(next);
+      setAutoExpanded(false);
+      return next;
+    });
+  }, [clearAutoCollapseTimer]);
+
+  const handleRibbonTabClick = useCallback((tabId: RibbonTabId) => {
+    clearAutoCollapseTimer();
+    setActiveRibbonTab(tabId);
+    if (ribbonMode === "auto") {
+      setAutoExpanded(true);
+    } else if (ribbonMode === "collapsed") {
+      setRibbonMode("pinned");
+      persistRibbonMode("pinned");
+    }
+  }, [clearAutoCollapseTimer, ribbonMode]);
+
+  const handleRibbonTabHover = useCallback((tabId: RibbonTabId) => {
+    if (ribbonMode !== "auto") return;
+    clearAutoCollapseTimer();
+    setActiveRibbonTab(tabId);
+    setAutoExpanded(true);
+  }, [clearAutoCollapseTimer, ribbonMode]);
 
   const leftPanelVisible = Boolean(scope.leftPanelVisible);
   const leftPanelMode = scope.leftPanelMode;
@@ -754,281 +1729,512 @@ function AppTopbarContent({ scope }: { scope: Record<string, any> }) {
     }
   };
 
+  const ribbonTabs: Array<{ id: RibbonTabId; label: string; badge?: number }> = [
+    { id: "file", label: "文件" },
+    { id: "home", label: "开始" },
+    ...(visible("module.leftPanel.deviceLibrary") ? [{ id: "library" as const, label: "图元库" }] : []),
+    ...(visible("module.leftPanel.templateLibrary") ? [{ id: "templates" as const, label: "模板库" }] : []),
+    { id: "topology", label: "拓扑", badge: warningCount > 0 ? warningCount : undefined },
+    { id: "view", label: "视图" },
+    { id: "tools", label: "工具" }
+  ];
+
   return (
     <>
     <header className="topbar">
-      {visible("module.leftPanel") && (
-        <button
-          type="button"
-          id="topbar-left-panel-toggle"
-          className={`ui-sidebar-toggle${leftPanelVisible ? " is-active" : ""}`}
-          title={leftPanelVisible ? "隐藏左栏" : "展开左栏"}
-          aria-label={leftPanelVisible ? "隐藏左栏" : "展开左栏"}
-          aria-expanded={leftPanelVisible}
-          onClick={toggleLeftSidebar}
-        >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <rect x="3" y="4" width="18" height="16" rx="2" />
-            <path d="M9 4v16" />
-          </svg>
-        </button>
-      )}
-      {visible("topbar.brand") && <div id="topbar-brand" className="brand topbar-brand">
-        <div className="brand-mark">GRP</div>
-        <div>
-          <h1>电力能源系统图上建模平台</h1>
-        </div>
-      </div>}
-      {visible("topbar.activeModel") && <div className="topbar-model" id="topbar-active-model" title={`当前模型：${activeModelPathName}`}>
-        <strong style={saveRequired ? { color: "#dc2626" } : undefined}>
-          {activeModelPathName}
-          {saveRequired && <sup style={{ fontSize: "0.7em", marginLeft: 2 }}>*</sup>}
-        </strong>
-      </div>}
-      {visible("topbar.layerManagement") && <div ref={layerManagementDropdownRef} className={`topbar-dropdown layer-management-dropdown${modelActionsDisabled ? " model-actions-disabled" : ""}`}>
-        {T(`激活图层：${activeLayer?.name ?? "默认图层"}`, <button type="button" id="topbar-layer-management" className="topbar-dropdown-trigger layer-management-trigger" disabled={modelActionsDisabled} aria-label="图层管理">
-          <Layers size={15}/>
-          <span>{activeLayer?.name ?? "默认图层"}</span>
-          <ChevronDown size={13}/>
-        </button>)}
-        <div className="topbar-dropdown-menu layer-management-dropdown-menu" role="menu" aria-label="图层管理">
-          {renderLayerManager()}
-        </div>
-      </div>}
-      {/* 顶栏按钮分组：按动作域分组，组间以竖线分割 */}
-      <div className="topbar-button-groups">
-        <div className="topbar-button-group"><PluginTopbarExtensions scope={scope} /></div>
-        <div className="topbar-button-group">
-          {visible("topbar.undo") && T(canUndo ? "撤销 (Ctrl+Z)" : "无可撤销操作", <button type="button" id="topbar-undo" className="topbar-primary-button" onClick={() => undoLastOperation?.()} disabled={!canUndo} aria-label="撤销">
-            <Undo2 size={16}/>
-          </button>)}
-          {visible("topbar.redo") && T(canRedo ? "重做 (Ctrl+Y / Ctrl+Shift+Z)" : "无可重做操作", <button type="button" id="topbar-redo" className="topbar-primary-button" onClick={() => redoLastOperation?.()} disabled={!canRedo} aria-label="重做">
-            <Redo2 size={16}/>
-          </button>)}
-        </div>
-        <div className="topbar-button-group">
-          {visible("topbar.smartAlignment") && T(smartAlignmentEnabled ? "对齐标线：开" : "对齐标线：关", <button type="button" id="topbar-smart-alignment" className={`topbar-primary-button ${smartAlignmentEnabled ? "active" : ""}`} disabled={modelActionsDisabled} onClick={() => setSmartAlignmentEnabled((current: boolean) => !current)} aria-label={smartAlignmentEnabled ? "关闭对齐到标线" : "开启对齐到标线"}>
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-              <rect x="2" y="5" width="12" height="6" rx="1"/>
-              <line x1="8" y1="0" x2="8" y2="16" strokeDasharray="2 2"/>
-            </svg>
-          </button>)}
-        </div>
-        {/* 拓扑组 */}
-        <div className="topbar-button-group">
-          {visible("topbar.topology") && T("图上拓扑", <button id="topbar-topology" className="topbar-primary-button" disabled={modelActionsDisabled} onClick={runTopologyCalculation}  aria-label="图上拓扑">
-            <Grid2X2 size={16}/>
-          </button>)}
-          {visible("topbar.globalLines") && T(scope.globalLineListOpen ? "隐藏全局线路列表" : "显示全局线路列表", <button id="topbar-global-lines" className={`topbar-primary-button ${scope.globalLineListOpen ? "active" : ""}`} disabled={modelActionsDisabled} onClick={() => scope.setGlobalLineListOpen((current: boolean) => !current)} aria-label="全局线路" aria-pressed={Boolean(scope.globalLineListOpen)}>
-            <Cable size={16}/>
-          </button>)}
-          {visible("topbar.allNetworkTopology") && T(scope.allNetworkTopologyDialogOpen ? "隐藏全网拓扑窗口" : "显示全网拓扑窗口", <button id="topbar-all-network-topology" className={`topbar-primary-button ${scope.allNetworkTopologyDialogOpen ? "active" : ""}`} disabled={modelActionsDisabled} onClick={() => scope.setAllNetworkTopologyDialogOpen((current: boolean) => !current)} aria-label="全网拓扑" aria-pressed={Boolean(scope.allNetworkTopologyDialogOpen)}>
-            <Network size={16}/>
-          </button>)}
-          {visible("topbar.topologyWarning") && T(topologyErrors.length > 0 ? "显示告警窗口" : "当前没有拓扑告警", <button id="topbar-topology-warning" className={`topbar-primary-button ${topologyErrors.length > 0 && !topologyWarningPanelClosed ? "active" : ""}`} onClick={openTopologyWarningPanel} disabled={modelActionsDisabled || topologyErrors.length === 0} aria-label="告警窗口">
-            <Bell size={16}/>
-          </button>)}
-        </div>
-        {/* 显示与配色组 */}
-        <div className="topbar-button-group">
-          {visible("topbar.colorMode") && T(colorDisplayMode === "voltage" ? "显示方式：电压等级（点击切换）" : "显示方式：能源类型（点击切换）", <button id="topbar-color-mode" className={`topbar-primary-button ${colorDisplayMode === "voltage" ? "active" : ""}`} disabled={modelActionsDisabled} onClick={() => toggleColorDisplayMode()} aria-label="颜色切换">
-            <Paintbrush size={16}/>
-          </button>)}
-          {visible("topbar.colorPalette") && T("配色设置", <button id="topbar-color-palette" className="topbar-primary-button" disabled={modelActionsDisabled} onClick={openColorPaletteDialog}  aria-label="配色设置"><Palette size={16}/></button>)}
-          {visible("topbar.voltageLevel") && T("电压等级设置", <button id="topbar-voltage-level" className="topbar-primary-button" disabled={modelActionsDisabled} onClick={() => setVoltageLevelDialogOpen(true)}  aria-label="电压等级设置"><Zap size={16}/></button>)}
-          {visible("topbar.deviceLabels") && T(deviceLabelsVisible ? "隐藏设备标识" : "显示设备标识", <button id="topbar-device-labels" className={`topbar-primary-button ${deviceLabelsVisible ? "active" : ""}`} disabled={modelActionsDisabled} onClick={() => setDeviceLabelsVisible((current: boolean) => !current)} aria-label={deviceLabelsVisible ? "隐藏设备标识" : "显示设备标识"}><Type size={16}/></button>)}
-          {visible("topbar.deviceMeasurements") && T(deviceMeasurementsVisible ? "隐藏设备量测" : "显示设备量测", <button id="topbar-device-measurements" className={`topbar-primary-button ${deviceMeasurementsVisible ? "active" : ""}`} disabled={modelActionsDisabled} onClick={() => setDeviceMeasurementsVisible((current: boolean) => !current)} aria-label={deviceMeasurementsVisible ? "隐藏设备量测" : "显示设备量测"} style={{ fontWeight: 700, fontSize: 16, fontFamily: "'Times New Roman', Times, serif" }}>M</button>)}
-          {/* 电流流水线：沿线路流动的方向箭头。与「设备标识 / 量测」同属显示类开关，
-              文案口径沿用「对齐标线：开/关」那一组，让用户一眼看出它是可切换的显示态。
-              悬浮展开下拉菜单（与导出文件按钮同一套 .topbar-dropdown 样式），
-              菜单项「设置」打开流水线设置弹窗。 */}
-          {visible("topbar.electricFlow") && <div className="topbar-dropdown electric-flow-dropdown">
-            {T(electricFlowVisible ? "电流流水线：开（点击切换关闭）" : "电流流水线：关（点击切换开启）", <button type="button" id="topbar-electric-flow" className={`topbar-primary-button ${electricFlowVisible ? "active" : ""}`} disabled={modelActionsDisabled} onClick={() => setElectricFlowVisible((current: boolean) => !current)} aria-label={electricFlowVisible ? "关闭电流流水线" : "开启电流流水线"} aria-haspopup="menu" aria-pressed={Boolean(electricFlowVisible)}>
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M1.5 8h13"/>
-                <path d="M10.5 4.5 14 8l-3.5 3.5"/>
-              </svg>
-            </button>)}
-            <div className="topbar-dropdown-menu" role="menu" aria-label="电流流水线选项">
-              {visible("topbar.electricFlowSettings") && <button type="button" id="topbar-electric-flow-settings" role="menuitem" onClick={() => { setElectricFlowSettingsDialogOpen(true); }} disabled={modelActionsDisabled} title="设置" aria-label="电流流水线设置" aria-haspopup="dialog">
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M1.5 8h7"/>
-                  <path d="M5 4.5 8.5 8 5 11.5"/>
-                  <circle cx="12.5" cy="8" r="1.6"/>
+      <div
+        ref={ribbonShellRef}
+        className="ribbon-shell"
+        data-ribbon-mode={ribbonMode}
+        data-ribbon-collapsed={ribbonCollapsed ? "1" : "0"}
+        data-ribbon-tab={activeRibbonTab}
+        onMouseEnter={clearAutoCollapseTimer}
+        onMouseLeave={scheduleAutoCollapse}
+      >
+        {/* 第 1 层（合并后的紧凑单行主栏）：左栏开关 + 品牌 + 快速访问 + 7大功能区标签 | 右侧模型状态 + 搜索 + 空间 + 发布胶囊 + 折叠按钮 */}
+        <div className="ribbon-header-row">
+          <div className="ribbon-header-left">
+            {visible("module.leftPanel") && (
+              <button
+                type="button"
+                id="topbar-left-panel-toggle"
+                className={`ui-sidebar-toggle${leftPanelVisible ? " is-active" : ""}`}
+                title={leftPanelVisible ? "隐藏左栏" : "展开左栏"}
+                aria-label={leftPanelVisible ? "隐藏左栏" : "展开左栏"}
+                aria-expanded={leftPanelVisible}
+                onClick={toggleLeftSidebar}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="16" rx="2" />
+                  <path d="M9 4v16" />
                 </svg>
-                <span>设置</span>
-              </button>}
-            </div>
-          </div>}
-        </div>
-        {/* 图片资源组 */}
-        <div className="topbar-button-group">
-          {visible("topbar.imageLibrary") && T("分类图标库", <button id="topbar-image-library" className="topbar-primary-button" disabled={modelActionsDisabled} onClick={() => setImageTarget({ kind: "canvasIcon" })}  aria-label="分类图标库"><FolderOpen size={16}/></button>)}
-        </div>
-      </div>
-      <div className={`topbar-dropdown topbar-button-groups-compact${modelActionsDisabled ? " model-actions-disabled" : ""}`}>
-        {T("工具", <button type="button" className="topbar-primary-button topbar-dropdown-trigger" disabled={modelActionsDisabled} aria-label="工具" aria-haspopup="menu">
-          <Menu size={16} />
-          <ChevronDown size={13} />
-        </button>)}
-        <div className="topbar-dropdown-menu" role="menu" aria-label="工具">
-          <button type="button" role="menuitem" id="topbar-compact-smart-alignment" className={smartAlignmentEnabled ? "active" : ""} disabled={modelActionsDisabled} onClick={() => setSmartAlignmentEnabled((current: boolean) => !current)} aria-label={smartAlignmentEnabled ? "关闭对齐到标线" : "开启对齐到标线"}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><rect x="2" y="5" width="12" height="6" rx="1"/><line x1="8" y1="0" x2="8" y2="16" strokeDasharray="2 2"/></svg><span>{smartAlignmentEnabled ? "对齐标线：开" : "对齐标线：关"}</span></button>
-          <button type="button" role="menuitem" id="topbar-compact-topology" disabled={modelActionsDisabled} onClick={runTopologyCalculation} aria-label="图上拓扑"><Grid2X2 size={16}/><span>图上拓扑</span></button>
-          <button type="button" role="menuitem" id="topbar-compact-global-lines" className={scope.globalLineListOpen ? "active" : ""} disabled={modelActionsDisabled} onClick={() => scope.setGlobalLineListOpen((current: boolean) => !current)} aria-label="全局线路" aria-pressed={Boolean(scope.globalLineListOpen)}><Cable size={16}/><span>全局线路</span></button>
-          <button type="button" role="menuitem" id="topbar-compact-all-network-topology" className={scope.allNetworkTopologyDialogOpen ? "active" : ""} disabled={modelActionsDisabled} onClick={() => scope.setAllNetworkTopologyDialogOpen((current: boolean) => !current)} aria-label="全网拓扑" aria-pressed={Boolean(scope.allNetworkTopologyDialogOpen)}><Network size={16}/><span>全网拓扑</span></button>
-          <button type="button" role="menuitem" id="topbar-compact-topology-warning" className={topologyErrors.length > 0 && !topologyWarningPanelClosed ? "active" : ""} onClick={openTopologyWarningPanel} disabled={modelActionsDisabled || topologyErrors.length === 0} aria-label="告警窗口"><Bell size={16}/><span>拓扑告警</span></button>
-          <button type="button" role="menuitem" id="topbar-compact-color-mode" className={colorDisplayMode === "voltage" ? "active" : ""} disabled={modelActionsDisabled} onClick={() => toggleColorDisplayMode()} aria-label="颜色切换"><Paintbrush size={16}/><span>{colorDisplayMode === "voltage" ? "电压等级" : "能源类型"}</span></button>
-          <button type="button" role="menuitem" id="topbar-compact-color-palette" disabled={modelActionsDisabled} onClick={openColorPaletteDialog} aria-label="配色设置"><Palette size={16}/><span>配色设置</span></button>
-          <button type="button" role="menuitem" id="topbar-compact-voltage-level" disabled={modelActionsDisabled} onClick={() => setVoltageLevelDialogOpen(true)} aria-label="电压等级设置"><Zap size={16}/><span>电压等级设置</span></button>
-          <button type="button" role="menuitem" id="topbar-compact-device-labels" className={deviceLabelsVisible ? "active" : ""} disabled={modelActionsDisabled} onClick={() => setDeviceLabelsVisible((current: boolean) => !current)} aria-label={deviceLabelsVisible ? "隐藏设备标识" : "显示设备标识"}><Type size={16}/><span>{deviceLabelsVisible ? "隐藏设备标识" : "显示设备标识"}</span></button>
-          <button type="button" role="menuitem" id="topbar-compact-device-measurements" className={deviceMeasurementsVisible ? "active" : ""} disabled={modelActionsDisabled} onClick={() => setDeviceMeasurementsVisible((current: boolean) => !current)} aria-label={deviceMeasurementsVisible ? "隐藏设备量测" : "显示设备量测"}><span className="topbar-compact-letter-icon">M</span><span>{deviceMeasurementsVisible ? "隐藏设备量测" : "显示设备量测"}</span></button>
-          <button type="button" role="menuitem" id="topbar-compact-electric-flow" className={electricFlowVisible ? "active" : ""} disabled={modelActionsDisabled} onClick={() => setElectricFlowVisible((current: boolean) => !current)} aria-label={electricFlowVisible ? "关闭电流流水线" : "开启电流流水线"}><span className="topbar-compact-flow-icon">&gt;</span><span>{electricFlowVisible ? "关闭电流流水线" : "开启电流流水线"}</span></button>
-          <button type="button" role="menuitem" id="topbar-compact-electric-flow-settings" disabled={modelActionsDisabled} onClick={() => setElectricFlowSettingsDialogOpen(true)} aria-label="电流流水线设置" aria-haspopup="dialog"><Settings2 size={16}/><span>电流流水线设置</span></button>
-          <button type="button" role="menuitem" id="topbar-compact-image-library" disabled={modelActionsDisabled} onClick={() => setImageTarget({ kind: "canvasIcon" })} aria-label="分类图标库"><FolderOpen size={16}/><span>分类图标库</span></button>
-        </div>
-      </div>
-      <div className="topbar-center-actions">
-        {visible("topbar.userCustomization") && T("用户自定义修改管理", <button id="topbar-user-customization" className="topbar-primary-button" onClick={() => void openUserCustomizationManager()}  aria-label="用户自定义修改管理"><Settings2 size={16}/></button>)}
-        {visible("topbar.save") && T(hasActiveModel ? (saveRequired ? "保存当前模型" : "当前模型没有新的修改") : "没有打开模型", <button id="topbar-save" className="topbar-primary-button" onClick={() => void saveCurrentProject()} disabled={modelActionsDisabled || !saveRequired} aria-label="保存"><Save size={16}/></button>)}
-        {visible("topbar.eInterface") && T("打开 E 文件接口定义", <button id="topbar-e-interface-definition" className={`topbar-primary-button ${eDeviceDefinitionInterfaceDialogOpen ? "active" : ""}`} disabled={modelActionsDisabled} onClick={() => setEDeviceDefinitionInterfaceDialogOpen(true)} aria-label="打开 E 文件接口定义" aria-pressed={Boolean(eDeviceDefinitionInterfaceDialogOpen)}><FileJson size={16}/></button>)}
-        {visible("topbar.export") && <div className={`topbar-dropdown export-dropdown${modelActionsDisabled ? " model-actions-disabled" : ""}`}>
-          {T("导出文件", <button type="button" id="topbar-export" className="topbar-primary-button" disabled={modelActionsDisabled} aria-label="导出文件" aria-haspopup="menu"><TopbarExportTriggerIcon/></button>)}
-          <div className="topbar-dropdown-menu" role="menu" aria-label="导出选项">
-            {[
-              { key: "bundle", label: "导出 E、JSON 和 SVG", icon: <Download size={16}/>, action: exportSvg, validatesEInterface: true },
-              { key: "e", label: "导出 E 文件", icon: <FileJson size={16}/>, action: exportEFile, validatesEInterface: true },
-              { key: "svg", label: "导出 SVG", icon: <Download size={16}/>, action: exportSvgFile, validatesEInterface: false },
-              { key: "json", label: "导出 JSON", icon: <Download size={16}/>, action: exportJsonFile, validatesEInterface: false },
-              { key: "cim", label: "导出 CIM/XML", icon: <FileJson size={16}/>, action: exportCimFile, validatesEInterface: false }
-            ].map((item) => {
-              const defaultEncoding: "utf-8" | "gbk" = item.key === "e" ? "gbk" : "utf-8";
-              return (
-              <div className="export-menu-item" key={item.key}>
-                <button type="button" id={`topbar-export-${item.key}`} className="export-menu-trigger" disabled={modelActionsDisabled} onClick={(event) => { event.currentTarget.blur(); requestEncodedExport(item.action, defaultEncoding, item.validatesEInterface); }} title={item.label} aria-label={item.label} aria-haspopup="menu">{item.icon}<span>{item.label}</span><ChevronRight className="export-submenu-chevron" size={14}/></button>
-                <div className="export-encoding-submenu" role="menu" aria-label={`${item.label}字符编码`}>
-                  <button type="button" id={`topbar-export-${item.key}-utf8`} role="menuitem" disabled={modelActionsDisabled} onClick={(event) => { event.currentTarget.blur(); requestEncodedExport(item.action, "utf-8", item.validatesEInterface); }} aria-label={`${item.label}，UTF-8 编码`}>UTF-8</button>
-                  <button type="button" id={`topbar-export-${item.key}-gbk`} role="menuitem" disabled={modelActionsDisabled} onClick={(event) => { event.currentTarget.blur(); requestEncodedExport(item.action, "gbk", item.validatesEInterface); }} aria-label={`${item.label}，GBK 编码`}>GBK</button>
-                </div>
+              </button>
+            )}
+            {visible("topbar.brand") && <div id="topbar-brand" className="brand topbar-brand">
+              <div className="brand-mark">GRP</div>
+              <div>
+                <h1>图模一体化</h1>
               </div>
-              );
-            })}
+            </div>}
+            <div className="ribbon-qat-actions" role="group" aria-label="快速访问工具栏">
+              {visible("topbar.save") && T(hasActiveModel ? (saveRequired ? "保存当前模型 (Ctrl+S)" : "当前模型已保存") : "没有打开模型", <button id="topbar-save" className={`topbar-primary-button ribbon-qat-btn${saveRequired ? " is-dirty" : ""}`} onClick={() => void saveCurrentProject()} disabled={modelActionsDisabled || !saveRequired} aria-label="保存"><Save size={15}/></button>)}
+              {visible("topbar.undo") && T(canUndo ? "撤销 (Ctrl+Z)" : "无可撤销操作", <button type="button" id="topbar-undo" className="topbar-primary-button ribbon-qat-btn" onClick={() => undoLastOperation?.()} disabled={!canUndo} aria-label="撤销">
+                <Undo2 size={15}/>
+              </button>)}
+              {visible("topbar.redo") && T(canRedo ? "重做 (Ctrl+Y / Ctrl+Shift+Z)" : "无可重做操作", <button type="button" id="topbar-redo" className="topbar-primary-button ribbon-qat-btn" onClick={() => redoLastOperation?.()} disabled={!canRedo} aria-label="重做">
+                <Redo2 size={15}/>
+              </button>)}
+            </div>
+            <nav className="ribbon-tab-list" role="tablist" aria-label="功能区标签">
+              {ribbonTabs.map((tab) => {
+                const isActive = !ribbonCollapsed && activeRibbonTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    className={`ribbon-tab-btn${isActive ? " is-active" : ""}${tab.id === "file" ? " is-file-tab" : ""}`}
+                    onMouseEnter={() => handleRibbonTabHover(tab.id)}
+                    onClick={() => handleRibbonTabClick(tab.id)}
+                    onDoubleClick={() => {
+                      if (activeRibbonTab === tab.id) {
+                        toggleRibbonCollapsed();
+                      }
+                    }}
+                  >
+                    <span>{tab.label}</span>
+                    {tab.badge ? <span className="ribbon-tab-badge">{tab.badge}</span> : null}
+                  </button>
+                );
+              })}
+            </nav>
           </div>
-        </div>}
-        {visible("topbar.sendModel") && T("发送", <button type="button" id="topbar-send-model" className="topbar-primary-button" disabled={modelActionsDisabled} onClick={() => setSendModelDialogOpen(true)} aria-label="发送"><Send size={16}/></button>)}
-        {visible("topbar.template") && <div className="topbar-model" id="topbar-template" title={`当前模板：${eDeviceInterfaceTemplateLabel}`}>
-          <strong>{eDeviceInterfaceTemplateLabel}</strong>
-        </div>}
-      </div>
-      <SpaceSwitcher scope={scope}/>
-      {/* AI 助手入口：打开非模态 DeepSeek + Agent Harness 建模助手悬浮窗 */}
-      {visible("topbar.aiAssistant") && T("AI 建模助手（DeepSeek + Harness）", (
-        <button
-          type="button"
-          id="topbar-ai-assistant"
-          className={`topbar-primary-button topbar-ai-assistant-btn${aiAssistantDialogOpen ? " active" : ""}`}
-          aria-label="AI 助手"
-          aria-pressed={aiAssistantDialogOpen}
-          onClick={() => setAiAssistantDialogOpen((prev) => !prev)}
-        >
-          <Sparkles size={16} />
-        </button>
-      ))}
-      {/* 软件说明书入口：点击直接新标签页打开在线说明书，悬浮下拉可直接下载 HTML 或 PDF */}
-      {visible("topbar.userManual") && (
-        <div id="topbar-user-manual-group" className="topbar-dropdown user-manual-dropdown">
-          {T("软件说明书（点击在线阅读，悬停可下载 HTML / PDF）", (
+
+          <div className="ribbon-header-right">
+            {visible("topbar.activeModel") && <div className="topbar-model ribbon-model-pill" id="topbar-active-model" title={`当前模型：${activeModelPathName}`}>
+              <strong style={saveRequired ? { color: "#dc2626" } : undefined}>
+                {activeModelPathName}
+                {saveRequired && <sup style={{ fontSize: "0.7em", marginLeft: 2 }}>*</sup>}
+              </strong>
+              <span className={`ribbon-save-badge${saveRequired ? " is-dirty" : ""}`}>
+                {hasActiveModel ? (saveRequired ? "未保存" : "已保存") : "未打开"}
+              </span>
+            </div>}
             <button
               type="button"
-              id="topbar-user-manual"
-              className="topbar-primary-button"
-              aria-label="软件说明书"
-              aria-haspopup="menu"
-              onClick={() => {
-                window.open(frontendPath("/user-manual/index.html"), "_blank", "noopener,noreferrer");
-              }}
+              id="topbar-command-search"
+              className="ribbon-search-trigger"
+              onClick={() => toggleCommandPalette("search")}
+              title="打开全局命令与设备搜索面板 (Ctrl+K)"
+              aria-label="搜索命令、设备或快捷键"
             >
-              <BookOpen size={16} />
+              <Search size={13} />
+              <span className="ribbon-search-placeholder">搜索</span>
+              <kbd className="ribbon-search-kbd">Ctrl+K</kbd>
             </button>
-          ))}
-          <div className="topbar-dropdown-menu user-manual-dropdown-menu" role="menu" aria-label="软件说明书选项">
-            <a
-              id="topbar-user-manual-open"
-              role="menuitem"
-              className="topbar-dropdown-link"
-              href={frontendPath("/user-manual/index.html")}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="在线阅读软件说明书"
+            {/* 全平台统一语言与 14 套界面风格切换胶囊（内嵌门户时自动隐藏） */}
+            {visible("topbar.theme") && (
+              <QinlingPrefsButton
+                themeMode={themeMode}
+                setThemeMode={typeof scope.setThemeMode === "function" ? scope.setThemeMode : undefined}
+                toggleThemeMode={toggleThemeMode}
+              />
+            )}
+            <RuntimeWsIndicator scope={scope}/>
+            {T(
+              ribbonMode === "auto"
+                ? "自动折叠：已开启（悬停标签自动展开，点击切为固定）"
+                : "切换为自动折叠（悬停标签自动展开，移出自动收起）",
+              <button
+                type="button"
+                id="topbar-ribbon-auto-toggle"
+                className={`ribbon-collapse-btn ribbon-auto-btn${ribbonMode === "auto" ? " is-active" : ""}`}
+                onClick={toggleRibbonAutoMode}
+                aria-label={ribbonMode === "auto" ? "关闭工具栏自动折叠" : "开启工具栏自动折叠"}
+                aria-pressed={ribbonMode === "auto"}
+              >
+                {ribbonMode === "auto" ? <PinOff size={13} /> : <Pin size={13} />}
+              </button>
+            )}
+            <button
+              type="button"
+              id="topbar-ribbon-collapse-toggle"
+              className="ribbon-collapse-btn"
+              onClick={toggleRibbonCollapsed}
+              title={ribbonCollapsed ? "人工展开工具栏" : "人工折叠工具栏"}
+              aria-label={ribbonCollapsed ? "展开功能区" : "收起功能区"}
+              aria-expanded={!ribbonCollapsed}
             >
-              <ExternalLink size={15} />
-              <span>在线阅读说明书</span>
-            </a>
-            <a
-              id="topbar-user-manual-download-html"
-              role="menuitem"
-              className="topbar-dropdown-link"
-              href={frontendPath(`/user-manual/${encodeURIComponent("电力能源系统图上建模平台-软件说明书.html")}`)}
-              download="电力能源系统图上建模平台-软件说明书.html"
-              aria-label="下载 HTML 版软件说明书"
-            >
-              <FileCode2 size={15} />
-              <span>下载 HTML 版（离线单文件）</span>
-            </a>
-            <a
-              id="topbar-user-manual-download-pdf"
-              role="menuitem"
-              className="topbar-dropdown-link"
-              href={frontendPath(`/user-manual/${encodeURIComponent("电力能源系统图上建模平台-软件说明书.pdf")}`)}
-              download="电力能源系统图上建模平台-软件说明书.pdf"
-              aria-label="下载 PDF 版软件说明书"
-            >
-              <FileText size={15} />
-              <span>下载 PDF 版</span>
-            </a>
-            <a
-              id="topbar-runtime-logs-open"
-              role="menuitem"
-              className="topbar-dropdown-link"
-              href={frontendPath("/runtime-logs")}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="运行日志文件 (.log)"
-            >
-              <FileText size={15} />
-              <span>运行日志文件 (.log)</span>
-            </a>
+              {ribbonCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+            </button>
           </div>
         </div>
-      )}
-      {/* 新手引导入口：点一下重放引导（跳过/完成后也能找回来） */}
-      {visible("topbar.plugins") && T(pluginManagerOpen ? "关闭插件管理" : "插件管理", <button type="button" id="topbar-plugins" className={`topbar-primary-button ${pluginManagerOpen ? "active" : ""}`} onClick={() => setPluginManagerOpen((current: boolean) => !current)} aria-label="插件管理" aria-pressed={Boolean(pluginManagerOpen)}><Puzzle size={16}/></button>)}
-      {visible("topbar.tour") && T("新手引导", <button type="button" id="topbar-tour" className="topbar-primary-button" onClick={() => startAppTour()} aria-label="新手引导">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="9"/>
-          <path d="M9.6 9.2a2.6 2.6 0 1 1 3.6 2.4c-.8.4-1.2 1-1.2 1.8v.3"/>
-          <line x1="12" y1="17" x2="12" y2="17.01"/>
-        </svg>
-      </button>)}
-      {/* 全平台统一语言与 14 套界面风格切换胶囊（含自定义画布配色入口） */}
-      {visible("topbar.theme") && (
-        <QinlingPrefsButton
-          themeMode={themeMode}
-          setThemeMode={typeof scope.setThemeMode === "function" ? scope.setThemeMode : undefined}
-          toggleThemeMode={toggleThemeMode}
-        />
-      )}
-      {visible("topbar.interfaceCustomization") && <button
-        type="button"
-        id="topbar-interface-customization"
-        className="topbar-primary-button"
-        onClick={() => setInterfaceCustomizationDialogOpen(true)}
-        aria-label="界面定制设置"
-        title="界面定制设置"
-      >
-        <Settings2 size={16}/>
-      </button>}
-      <RuntimeWsIndicator scope={scope}/>
+
+        {/* 第 2 层：Word Fluent 圆角悬浮功能区卡片（按标签页瞬切与一键折叠） */}
+        <div className="ribbon-strip" role="tabpanel" aria-label="功能区命令">
+          <div className="topbar-button-groups">
+            {/* 剪贴板分组（开始） */}
+            <div className="topbar-button-group ribbon-group" data-tabs="home">
+              <div className="ribbon-group-body">
+                {T("粘贴 (Ctrl+V)", <button type="button" className="topbar-primary-button ribbon-btn-lg" disabled={!canPaste} onClick={() => pasteSelection?.()} aria-label="粘贴" data-ribbon-label="粘贴"><ClipboardPaste size={20}/></button>)}
+                <div className="ribbon-btn-stack">
+                  {T("复制 (Ctrl+C)", <button type="button" className="topbar-primary-button ribbon-btn-sm" disabled={!hasSelection} onClick={() => copySelection?.()} aria-label="复制" data-ribbon-label="复制"><Copy size={14}/></button>)}
+                  {T("剪切 (Ctrl+X)", <button type="button" className="topbar-primary-button ribbon-btn-sm" disabled={!hasSelection} onClick={() => cutSelection?.()} aria-label="剪切" data-ribbon-label="剪切"><Scissors size={14}/></button>)}
+                </div>
+                <div className="ribbon-btn-stack">
+                  {T("删除选中 (Delete)", <button type="button" className="topbar-primary-button ribbon-btn-sm" disabled={!hasSelection} onClick={() => deleteSelectedGraphicsFromCanvas?.()} aria-label="删除" data-ribbon-label="删除"><Trash2 size={14}/></button>)}
+                  {visible("topbar.smartAlignment") && T(smartAlignmentEnabled ? "对齐标线：开" : "对齐标线：关", <button type="button" id="topbar-smart-alignment" className={`topbar-primary-button ribbon-btn-sm ${smartAlignmentEnabled ? "active" : ""}`} disabled={modelActionsDisabled} onClick={() => setSmartAlignmentEnabled((current: boolean) => !current)} aria-label={smartAlignmentEnabled ? "关闭对齐到标线" : "开启对齐到标线"} data-ribbon-label="对齐线">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+                      <rect x="2" y="5" width="12" height="6" rx="1"/>
+                      <line x1="8" y1="0" x2="8" y2="16" strokeDasharray="2 2"/>
+                    </svg>
+                  </button>)}
+                </div>
+              </div>
+              <span className="ribbon-group-title">剪贴板</span>
+            </div>
+
+            {/* 排列分组（开始）：整合原画布底部悬浮条左侧「组合 / 层级 / 对齐 / 旋转」与选中浮条的模板/元件/自动收缩 */}
+            <div className="topbar-button-group ribbon-group" data-tabs="home">
+              <div className="ribbon-group-body">
+                <SelectionActionCluster scope={scope}/>
+              </div>
+              <span className="ribbon-group-title">排列</span>
+            </div>
+
+            {/* 图层分组（开始 / 拓扑 / 视图） */}
+            {visible("topbar.layerManagement") && (
+              <div className="topbar-button-group ribbon-group" data-tabs="home topology view">
+                <div className="ribbon-group-body">
+                  <div ref={layerManagementDropdownRef} className={`topbar-dropdown layer-management-dropdown${modelActionsDisabled ? " model-actions-disabled" : ""}`}>
+                    {T(`激活图层：${activeLayer?.name ?? "默认图层"}`, <button type="button" id="topbar-layer-management" className="topbar-dropdown-trigger layer-management-trigger" disabled={modelActionsDisabled} aria-label="图层管理">
+                      <Layers size={16}/>
+                      <span>{activeLayer?.name ?? "默认图层"}</span>
+                      <ChevronDown size={13}/>
+                    </button>)}
+                    <div className="topbar-dropdown-menu layer-management-dropdown-menu" role="menu" aria-label="图层管理">
+                      {renderLayerManager()}
+                    </div>
+                  </div>
+                  {T("修改选中图元所属图层", <button type="button" className="topbar-primary-button ribbon-btn-lg ribbon-only-home" disabled={!hasNodeSelection} onClick={() => scope.openLayerAssignmentDialog?.()} aria-label="图层修改" data-ribbon-label="改图层"><Layers size={16}/></button>)}
+                  {T("将选中图元置于当前激活图层", <button type="button" className="topbar-primary-button ribbon-btn-lg ribbon-only-home" disabled={!hasNodeSelection} onClick={() => scope.assignSelectedNodesToModelLayer?.(scope.activeLayerId)} aria-label="置于当前图层" data-ribbon-label="置当前层"><Layers2 size={16}/></button>)}
+                </div>
+                <span className="ribbon-group-title">图层</span>
+              </div>
+            )}
+
+            {/* 选中项分组（开始）：整合原选中图元/连接线悬浮条中的名称显隐、整理连线、关联跳转 */}
+            <div className="topbar-button-group ribbon-group" data-tabs="home">
+              <div className="ribbon-group-body">
+                {T("切换选中设备名称标识显隐", <button type="button" className="topbar-primary-button ribbon-btn-lg" disabled={!hasNodeSelection} onClick={() => scope.toggleSelectedNodeLabelDisplay?.()} aria-label="标识显示" data-ribbon-label="单显名"><Type size={16}/></button>)}
+                {T("自动整理选中连接线路径", <button type="button" className="topbar-primary-button ribbon-btn-lg" disabled={!hasEdgeSelection} onClick={() => scope.tidySelectedEdgeRoute?.()} aria-label="整理连接线" data-ribbon-label="理线"><Route size={16}/></button>)}
+                {T("跳转到绑定关联模型", <button type="button" className="topbar-primary-button ribbon-btn-lg" disabled={modelActionsDisabled || !scope.selectedAssociationJumpNode} onClick={() => scope.jumpToSelectedAssociationNode?.()} aria-label="跳转到绑定模型" data-ribbon-label="跳转"><ArrowUpRight size={16}/></button>)}
+              </div>
+              <span className="ribbon-group-title">选中项</span>
+            </div>
+
+            {/* 图元库专属画廊功能区（仅在激活「图元库」标签且展开时挂载，零常驻开销） */}
+            {!ribbonCollapsed && activeRibbonTab === "library" && (
+              <RibbonDeviceLibrarySection
+                scope={scope}
+                modelActionsDisabled={modelActionsDisabled}
+                onActionDone={ribbonMode === "auto" ? closeAutoRibbon : undefined}
+              />
+            )}
+
+            {/* 模板库专属画廊功能区（仅在激活「模板库」标签且展开时挂载，零常驻开销） */}
+            {!ribbonCollapsed && activeRibbonTab === "templates" && (
+              <RibbonTemplateLibrarySection
+                scope={scope}
+                modelActionsDisabled={modelActionsDisabled}
+                onActionDone={ribbonMode === "auto" ? closeAutoRibbon : undefined}
+              />
+            )}
+
+            {/* 拓扑分组（开始 / 拓扑） */}
+            <div className="topbar-button-group ribbon-group" data-tabs="home topology">
+              <div className="ribbon-group-body">
+                {visible("topbar.topology") && T("图上拓扑", <button id="topbar-topology" className="topbar-primary-button ribbon-btn-lg" disabled={modelActionsDisabled} onClick={runTopologyCalculation} aria-label="图上拓扑" data-ribbon-label="图上拓扑">
+                  <Grid2X2 size={20}/>
+                </button>)}
+                <div className="ribbon-btn-stack ribbon-hide-on-home">
+                  {visible("topbar.globalLines") && T(scope.globalLineListOpen ? "隐藏全局线路列表" : "显示全局线路列表", <button id="topbar-global-lines" className={`topbar-primary-button ribbon-btn-sm ${scope.globalLineListOpen ? "active" : ""}`} disabled={modelActionsDisabled} onClick={() => scope.setGlobalLineListOpen((current: boolean) => !current)} aria-label="全局线路" aria-pressed={Boolean(scope.globalLineListOpen)} data-ribbon-label="全局线路"><Cable size={16}/></button>)}
+                  {visible("topbar.allNetworkTopology") && T(scope.allNetworkTopologyDialogOpen ? "隐藏全网拓扑窗口" : "显示全网拓扑窗口", <button id="topbar-all-network-topology" className={`topbar-primary-button ribbon-btn-sm ${scope.allNetworkTopologyDialogOpen ? "active" : ""}`} disabled={modelActionsDisabled} onClick={() => scope.setAllNetworkTopologyDialogOpen((current: boolean) => !current)} aria-label="全网拓扑" aria-pressed={Boolean(scope.allNetworkTopologyDialogOpen)} data-ribbon-label="全网拓扑"><Network size={16}/></button>)}
+                </div>
+                {visible("topbar.topologyWarning") && T(topologyErrors.length > 0 ? `显示告警窗口（${topologyErrors.length} 条）` : "当前没有拓扑告警", <button id="topbar-topology-warning" className={`topbar-primary-button ribbon-btn-lg ${topologyErrors.length > 0 && !topologyWarningPanelClosed ? "active" : ""}${warningCount > 0 ? " has-warning" : ""}`} onClick={openTopologyWarningPanel} disabled={modelActionsDisabled || topologyErrors.length === 0} aria-label="告警窗口" data-ribbon-label={warningCount > 0 ? `告警(${warningCount})` : "告警"}>
+                  <Bell size={19}/>
+                </button>)}
+              </div>
+              <span className="ribbon-group-title">拓扑计算</span>
+            </div>
+
+            {/* 显示与配色分组（开始 / 视图） */}
+            <div className="topbar-button-group ribbon-group" data-tabs="home view">
+              <div className="ribbon-group-body">
+                {visible("topbar.colorMode") && T(colorDisplayMode === "voltage" ? "显示方式：电压等级（点击切换）" : "显示方式：能源类型（点击切换）", <button id="topbar-color-mode" className={`topbar-primary-button ribbon-btn-lg ribbon-hide-on-home ${colorDisplayMode === "voltage" ? "active" : ""}`} disabled={modelActionsDisabled} onClick={() => toggleColorDisplayMode()} aria-label="颜色切换" data-ribbon-label={colorDisplayMode === "voltage" ? "电压色" : "能源色"}>
+                  <Paintbrush size={19}/>
+                </button>)}
+                <div className="ribbon-btn-stack ribbon-hide-on-home">
+                  {visible("topbar.colorPalette") && T("配色设置", <button id="topbar-color-palette" className="topbar-primary-button ribbon-btn-sm" disabled={modelActionsDisabled} onClick={openColorPaletteDialog} aria-label="配色设置" data-ribbon-label="配色"><Palette size={14}/></button>)}
+                  {visible("topbar.voltageLevel") && T("电压等级设置", <button id="topbar-voltage-level" className="topbar-primary-button ribbon-btn-sm" disabled={modelActionsDisabled} onClick={() => setVoltageLevelDialogOpen(true)} aria-label="电压等级设置" data-ribbon-label="电压等级"><Zap size={14}/></button>)}
+                </div>
+                <div className="ribbon-btn-stack">
+                  {visible("topbar.deviceLabels") && T(deviceLabelsVisible ? "隐藏设备标识" : "显示设备标识", <button id="topbar-device-labels" className={`topbar-primary-button ribbon-btn-sm ${deviceLabelsVisible ? "active" : ""}`} disabled={modelActionsDisabled} onClick={() => setDeviceLabelsVisible((current: boolean) => !current)} aria-label={deviceLabelsVisible ? "隐藏设备标识" : "显示设备标识"} data-ribbon-label="标识"><Type size={14}/></button>)}
+                  {visible("topbar.deviceMeasurements") && T(deviceMeasurementsVisible ? "隐藏设备量测" : "显示设备量测", <button id="topbar-device-measurements" className={`topbar-primary-button ribbon-btn-sm ${deviceMeasurementsVisible ? "active" : ""}`} disabled={modelActionsDisabled} onClick={() => setDeviceMeasurementsVisible((current: boolean) => !current)} aria-label={deviceMeasurementsVisible ? "隐藏设备量测" : "显示设备量测"} data-ribbon-label="量测"><span className="ribbon-letter-icon">M</span></button>)}
+                </div>
+                {visible("topbar.electricFlow") && <div className="topbar-dropdown electric-flow-dropdown">
+                  {T(electricFlowVisible ? "电流流水线：开（点击切换关闭）" : "电流流水线：关（点击切换开启）", <button type="button" id="topbar-electric-flow" className={`topbar-primary-button ribbon-btn-lg ${electricFlowVisible ? "active" : ""}`} disabled={modelActionsDisabled} onClick={() => setElectricFlowVisible((current: boolean) => !current)} aria-label={electricFlowVisible ? "关闭电流流水线" : "开启电流流水线"} aria-haspopup="menu" aria-pressed={Boolean(electricFlowVisible)} data-ribbon-label="潮流流向">
+                    <svg width="19" height="19" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M1.5 8h13"/>
+                      <path d="M10.5 4.5 14 8l-3.5 3.5"/>
+                    </svg>
+                  </button>)}
+                  <div className="topbar-dropdown-menu" role="menu" aria-label="电流流水线选项">
+                    {visible("topbar.electricFlowSettings") && <button type="button" id="topbar-electric-flow-settings" role="menuitem" onClick={() => { setElectricFlowSettingsDialogOpen(true); }} disabled={modelActionsDisabled} title="设置" aria-label="电流流水线设置" aria-haspopup="dialog">
+                      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M1.5 8h7"/>
+                        <path d="M5 4.5 8.5 8 5 11.5"/>
+                        <circle cx="12.5" cy="8" r="1.6"/>
+                      </svg>
+                      <span>设置</span>
+                    </button>}
+                  </div>
+                </div>}
+              </div>
+              <span className="ribbon-group-title">显示与配色</span>
+            </div>
+
+            {/* 视口控制分组（视图）：完整收纳原画布底部悬浮条右侧 8 个视口与画布整理按钮 */}
+            <div className="topbar-button-group ribbon-group" data-tabs="view">
+              <div className="ribbon-group-body">
+                {T("适配整图到视口", <button type="button" className="topbar-primary-button ribbon-btn-lg" disabled={modelActionsDisabled} onClick={() => fitWholeCanvasToFrame?.()} aria-label="适配视图" data-ribbon-label="适配画布"><Maximize2 size={16}/></button>)}
+                {T(scope.centerSelectedViewportTitle ?? "居中选中图元", <button type="button" className="topbar-primary-button ribbon-btn-lg" disabled={selectedViewportDisabled} onClick={() => scope.centerSelectedInView?.()} aria-label="居中选中" data-ribbon-label="居中选中"><LocateFixed size={16}/></button>)}
+                {T(scope.fitSelectedViewportTitle ?? "缩放到选中区域", <button type="button" className="topbar-primary-button ribbon-btn-lg" disabled={selectedViewportDisabled} onClick={() => scope.fitViewToSelection?.()} aria-label="缩放到选中区域" data-ribbon-label="缩放选中"><ScanSearch size={16}/></button>)}
+                <div className="ribbon-btn-stack">
+                  {T("放大画布", <button type="button" className="topbar-primary-button ribbon-btn-sm" disabled={modelActionsDisabled} onClick={() => scope.zoomViewportAtCenter?.(0.82)} aria-label="放大" data-ribbon-label="放大"><Plus size={16}/></button>)}
+                  {T("缩小画布", <button type="button" className="topbar-primary-button ribbon-btn-sm" disabled={modelActionsDisabled} onClick={() => scope.zoomViewportAtCenter?.(1.18)} aria-label="缩小" data-ribbon-label="缩小"><Minus size={16}/></button>)}
+                </div>
+                <div className="ribbon-btn-stack">
+                  {T("重置为 100% 缩放", <button type="button" className="topbar-primary-button ribbon-btn-sm" disabled={modelActionsDisabled} onClick={() => resetViewportZoom?.()} aria-label="100%缩放" data-ribbon-label="100%缩放"><RotateCcw size={14}/></button>)}
+                  {T(minimapVisible ? "隐藏缩略图" : "显示缩略图", <button type="button" className={`topbar-primary-button ribbon-btn-sm ${minimapVisible ? "active" : ""}`} disabled={modelActionsDisabled} onClick={() => setMinimapVisible?.((v: boolean) => !v)} aria-label="缩略图" data-ribbon-label="缩略图"><MapIcon size={14}/></button>)}
+                </div>
+                {T("按内容自动收紧画布边界", <button type="button" className="topbar-primary-button ribbon-btn-lg" disabled={modelActionsDisabled} onClick={() => scope.shrinkCanvasToFitContent?.()} aria-label="收紧画布" data-ribbon-label="收紧画布"><Shrink size={16}/></button>)}
+              </div>
+              <span className="ribbon-group-title">视口</span>
+            </div>
+
+            {/* 文件与发布分组（文件）：集中收纳保存、导出（含编码子菜单）、发送、E接口、自定义管理与当前模板 */}
+            <div className="topbar-button-group ribbon-group" data-tabs="file">
+              <div className="ribbon-group-body">
+                {T("保存当前模型 (Ctrl+S)", <button type="button" className="topbar-primary-button ribbon-btn-lg" disabled={modelActionsDisabled || !saveRequired} onClick={() => void saveCurrentProject()} aria-label="保存模型" data-ribbon-label="保存"><Save size={16}/></button>)}
+                <div className="topbar-center-actions">
+                  {visible("topbar.userCustomization") && T("用户自定义修改管理", <button id="topbar-user-customization" className="topbar-primary-button ribbon-btn-lg" onClick={() => void openUserCustomizationManager()} aria-label="用户自定义修改管理" data-ribbon-label="自定义管理"><Settings2 size={16}/></button>)}
+                  {visible("topbar.eInterface") && T("打开 E 文件接口定义", <button id="topbar-e-interface-definition" className={`topbar-primary-button ribbon-btn-lg ${eDeviceDefinitionInterfaceDialogOpen ? "active" : ""}`} disabled={modelActionsDisabled} onClick={() => setEDeviceDefinitionInterfaceDialogOpen(true)} aria-label="打开 E 文件接口定义" aria-pressed={Boolean(eDeviceDefinitionInterfaceDialogOpen)} data-ribbon-label="E接口"><FileJson size={16}/></button>)}
+                  {visible("topbar.export") && <div className={`topbar-dropdown export-dropdown${modelActionsDisabled ? " model-actions-disabled" : ""}`}>
+                    {T("导出文件（悬停选择格式与 UTF-8 / GBK 编码）", <button type="button" id="topbar-export" className="topbar-primary-button" disabled={modelActionsDisabled} aria-label="导出文件" aria-haspopup="menu" data-ribbon-label="导出"><TopbarExportTriggerIcon/></button>)}
+                    <div className="topbar-dropdown-menu" role="menu" aria-label="导出选项">
+                      {[
+                        { key: "bundle", label: "导出 E、JSON 和 SVG", icon: <Download size={16}/>, action: exportSvg, validatesEInterface: true },
+                        { key: "e", label: "导出 E 文件", icon: <FileJson size={16}/>, action: exportEFile, validatesEInterface: true },
+                        { key: "svg", label: "导出 SVG", icon: <Download size={16}/>, action: exportSvgFile, validatesEInterface: false },
+                        { key: "json", label: "导出 JSON", icon: <Download size={16}/>, action: exportJsonFile, validatesEInterface: false },
+                        { key: "cim", label: "导出 CIM/XML", icon: <FileJson size={16}/>, action: exportCimFile, validatesEInterface: false }
+                      ].map((item) => {
+                        const defaultEncoding: "utf-8" | "gbk" = item.key === "e" ? "gbk" : "utf-8";
+                        return (
+                        <div className="export-menu-item" key={item.key}>
+                          <button type="button" id={`topbar-export-${item.key}`} className="export-menu-trigger" disabled={modelActionsDisabled} onClick={(event) => { event.currentTarget.blur(); requestEncodedExport(item.action, defaultEncoding, item.validatesEInterface); }} title={item.label} aria-label={item.label} aria-haspopup="menu">{item.icon}<span>{item.label}</span><ChevronRight className="export-submenu-chevron" size={14}/></button>
+                          <div className="export-encoding-submenu" role="menu" aria-label={`${item.label}字符编码`}>
+                            <button type="button" id={`topbar-export-${item.key}-utf8`} role="menuitem" disabled={modelActionsDisabled} onClick={(event) => { event.currentTarget.blur(); requestEncodedExport(item.action, "utf-8", item.validatesEInterface); }} aria-label={`${item.label}，UTF-8 编码`}>UTF-8</button>
+                            <button type="button" id={`topbar-export-${item.key}-gbk`} role="menuitem" disabled={modelActionsDisabled} onClick={(event) => { event.currentTarget.blur(); requestEncodedExport(item.action, "gbk", item.validatesEInterface); }} aria-label={`${item.label}，GBK 编码`}>GBK</button>
+                          </div>
+                        </div>
+                        );
+                      })}
+                    </div>
+                  </div>}
+                  <div className="ribbon-btn-stack">
+                    {T("导出 E 文件 (GBK)", <button type="button" className="topbar-primary-button ribbon-btn-sm" disabled={modelActionsDisabled} onClick={() => requestEncodedExport(exportEFile, "gbk", true)} aria-label="导出 E" data-ribbon-label="导出 E"><FileJson size={14}/></button>)}
+                    {T("导出 SVG 图形", <button type="button" className="topbar-primary-button ribbon-btn-sm" disabled={modelActionsDisabled} onClick={() => requestEncodedExport(exportSvgFile, "utf-8", false)} aria-label="导出 SVG" data-ribbon-label="导出 SVG"><Download size={14}/></button>)}
+                  </div>
+                  <div className="ribbon-btn-stack">
+                    {T("导出 JSON 模型", <button type="button" className="topbar-primary-button ribbon-btn-sm" disabled={modelActionsDisabled} onClick={() => requestEncodedExport(exportJsonFile, "utf-8", false)} aria-label="导出 JSON" data-ribbon-label="导出 JSON"><FileCode2 size={14}/></button>)}
+                    {T("导出 CIM/XML", <button type="button" className="topbar-primary-button ribbon-btn-sm" disabled={modelActionsDisabled} onClick={() => requestEncodedExport(exportCimFile, "utf-8", false)} aria-label="导出 CIM" data-ribbon-label="导出 CIM"><FileText size={14}/></button>)}
+                  </div>
+                  {visible("topbar.sendModel") && T("发送", <button type="button" id="topbar-send-model" className="topbar-primary-button" disabled={modelActionsDisabled} onClick={() => setSendModelDialogOpen(true)} aria-label="发送"><Send size={16}/></button>)}
+                  {visible("topbar.template") && <div className="topbar-model" id="topbar-template" title={`当前模板：${eDeviceInterfaceTemplateLabel}`}>
+                    <strong>{eDeviceInterfaceTemplateLabel}</strong>
+                  </div>}
+                </div>
+              </div>
+              <span className="ribbon-group-title">保存与导出</span>
+            </div>
+
+            {/* 空间管理分组（文件）：集中收纳空间切换器与导出/导入/重命名/删除 */}
+            <div className="topbar-button-group ribbon-group" data-tabs="file">
+              <div className="ribbon-group-body ribbon-space-body">
+                <SpaceSwitcher scope={scope}/>
+              </div>
+              <span className="ribbon-group-title">空间管理</span>
+            </div>
+
+            {/* 资源与智能分组（工具） */}
+            <div className="topbar-button-group ribbon-group" data-tabs="tools">
+              <div className="ribbon-group-body">
+                {visible("topbar.imageLibrary") && T("分类图标库", <button id="topbar-image-library" className="topbar-primary-button ribbon-btn-lg" disabled={modelActionsDisabled} onClick={() => setImageTarget({ kind: "canvasIcon" })} aria-label="分类图标库" data-ribbon-label="图标库"><FolderOpen size={19}/></button>)}
+                {/* AI 助手入口：打开非模态 DeepSeek + Agent Harness 建模助手悬浮窗 */}
+                {visible("topbar.aiAssistant") && T("AI 建模助手（DeepSeek + Harness）", (
+                  <button
+                    type="button"
+                    id="topbar-ai-assistant"
+                    className={`topbar-primary-button topbar-ai-assistant-btn ribbon-btn-lg${aiAssistantDialogOpen ? " active" : ""}`}
+                    aria-label="AI 助手"
+                    aria-pressed={aiAssistantDialogOpen}
+                    onClick={() => setAiAssistantDialogOpen((prev) => !prev)}
+                    data-ribbon-label="AI 助手"
+                  >
+                    <Sparkles size={19} />
+                  </button>
+                ))}
+                {visible("topbar.plugins") && T(pluginManagerOpen ? "关闭插件管理" : "插件管理", <button type="button" id="topbar-plugins" className={`topbar-primary-button ribbon-btn-lg ${pluginManagerOpen ? "active" : ""}`} onClick={() => setPluginManagerOpen((current: boolean) => !current)} aria-label="插件管理" aria-pressed={Boolean(pluginManagerOpen)} data-ribbon-label="插件管理"><Puzzle size={19}/></button>)}
+                <PluginTopbarExtensions scope={scope} />
+              </div>
+              <span className="ribbon-group-title">资源与智能</span>
+            </div>
+
+            {/* 界面设置分组（工具） */}
+            {visible("topbar.interfaceCustomization") && (
+              <div className="topbar-button-group ribbon-group" data-tabs="tools">
+                <div className="ribbon-group-body">
+                  {T("界面定制设置", (
+                    <button
+                      type="button"
+                      id="topbar-interface-customization"
+                      className="topbar-primary-button ribbon-btn-lg"
+                      onClick={() => setInterfaceCustomizationDialogOpen(true)}
+                      aria-label="界面定制设置"
+                      data-ribbon-label="界面定制"
+                    >
+                      <Settings2 size={16}/>
+                    </button>
+                  ))}
+                </div>
+                <span className="ribbon-group-title">界面设置</span>
+              </div>
+            )}
+
+            {/* 文档与帮助分组（工具与帮助） */}
+            <div className="topbar-button-group ribbon-group" data-tabs="tools">
+              <div className="ribbon-group-body">
+                {visible("topbar.userManual") && (
+                  <div id="topbar-user-manual-group" className="topbar-dropdown user-manual-dropdown">
+                    {T("软件说明书（点击在线阅读，悬停可下载 HTML / PDF）", (
+                      <button
+                        type="button"
+                        id="topbar-user-manual"
+                        className="topbar-primary-button ribbon-btn-lg"
+                        aria-label="软件说明书"
+                        aria-haspopup="menu"
+                        data-ribbon-label="说明书"
+                        onClick={() => {
+                          window.open(frontendPath("/user-manual/index.html"), "_blank", "noopener,noreferrer");
+                        }}
+                      >
+                        <BookOpen size={19} />
+                      </button>
+                    ))}
+                    <div className="topbar-dropdown-menu user-manual-dropdown-menu" role="menu" aria-label="软件说明书选项">
+                      <a
+                        id="topbar-user-manual-open"
+                        role="menuitem"
+                        className="topbar-dropdown-link"
+                        href={frontendPath("/user-manual/index.html")}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="在线阅读软件说明书"
+                      >
+                        <ExternalLink size={15} />
+                        <span>在线阅读说明书</span>
+                      </a>
+                      <a
+                        id="topbar-user-manual-download-html"
+                        role="menuitem"
+                        className="topbar-dropdown-link"
+                        href={frontendPath(`/user-manual/${encodeURIComponent("电力能源系统图上建模平台-软件说明书.html")}`)}
+                        download="电力能源系统图上建模平台-软件说明书.html"
+                        aria-label="下载 HTML 版软件说明书"
+                      >
+                        <FileCode2 size={15} />
+                        <span>下载 HTML 版（离线单文件）</span>
+                      </a>
+                      <a
+                        id="topbar-user-manual-download-pdf"
+                        role="menuitem"
+                        className="topbar-dropdown-link"
+                        href={frontendPath(`/user-manual/${encodeURIComponent("电力能源系统图上建模平台-软件说明书.pdf")}`)}
+                        download="电力能源系统图上建模平台-软件说明书.pdf"
+                        aria-label="下载 PDF 版软件说明书"
+                      >
+                        <FileText size={15} />
+                        <span>下载 PDF 版</span>
+                      </a>
+                      <a
+                        id="topbar-runtime-logs-open"
+                        role="menuitem"
+                        className="topbar-dropdown-link"
+                        href={frontendPath("/runtime-logs")}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="运行日志文件 (.log)"
+                      >
+                        <FileText size={15} />
+                        <span>运行日志文件 (.log)</span>
+                      </a>
+                    </div>
+                  </div>
+                )}
+                <div className="ribbon-btn-stack">
+                  {visible("topbar.tour") && T("新手引导", <button type="button" id="topbar-tour" className="topbar-primary-button ribbon-btn-sm" onClick={() => startAppTour()} aria-label="新手引导" data-ribbon-label="新手引导">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="9"/>
+                      <path d="M9.6 9.2a2.6 2.6 0 1 1 3.6 2.4c-.8.4-1.2 1-1.2 1.8v.3"/>
+                      <line x1="12" y1="17" x2="12" y2="17.01"/>
+                    </svg>
+                  </button>)}
+                  {T("查看快捷键表 (Shift+?)", <button type="button" className="topbar-primary-button ribbon-btn-sm" onClick={() => toggleCommandPalette("shortcuts")} aria-label="快捷键" data-ribbon-label="快捷键"><Keyboard size={14}/></button>)}
+                </div>
+              </div>
+              <span className="ribbon-group-title">帮助与文档</span>
+            </div>
+          </div>
+
+          {/* 极窄屏折叠菜单兜底（保留既有新手引导与契约锚点） */}
+          <div className={`topbar-dropdown topbar-button-groups-compact${modelActionsDisabled ? " model-actions-disabled" : ""}`}>
+            {T("工具", <button type="button" className="topbar-primary-button topbar-dropdown-trigger" disabled={modelActionsDisabled} aria-label="工具" aria-haspopup="menu">
+              <Menu size={16} />
+              <ChevronDown size={13} />
+            </button>)}
+            <div className="topbar-dropdown-menu" role="menu" aria-label="工具">
+              <button type="button" role="menuitem" id="topbar-compact-smart-alignment" className={smartAlignmentEnabled ? "active" : ""} disabled={modelActionsDisabled} onClick={() => setSmartAlignmentEnabled((current: boolean) => !current)} aria-label={smartAlignmentEnabled ? "关闭对齐到标线" : "开启对齐到标线"}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><rect x="2" y="5" width="12" height="6" rx="1"/><line x1="8" y1="0" x2="8" y2="16" strokeDasharray="2 2"/></svg><span>{smartAlignmentEnabled ? "对齐标线：开" : "对齐标线：关"}</span></button>
+              <button type="button" role="menuitem" id="topbar-compact-topology" disabled={modelActionsDisabled} onClick={runTopologyCalculation} aria-label="图上拓扑"><Grid2X2 size={16}/><span>图上拓扑</span></button>
+              <button type="button" role="menuitem" id="topbar-compact-global-lines" className={scope.globalLineListOpen ? "active" : ""} disabled={modelActionsDisabled} onClick={() => scope.setGlobalLineListOpen((current: boolean) => !current)} aria-label="全局线路" aria-pressed={Boolean(scope.globalLineListOpen)}><Cable size={16}/><span>全局线路</span></button>
+              <button type="button" role="menuitem" id="topbar-compact-all-network-topology" className={scope.allNetworkTopologyDialogOpen ? "active" : ""} disabled={modelActionsDisabled} onClick={() => scope.setAllNetworkTopologyDialogOpen((current: boolean) => !current)} aria-label="全网拓扑" aria-pressed={Boolean(scope.allNetworkTopologyDialogOpen)}><Network size={16}/><span>全网拓扑</span></button>
+              <button type="button" role="menuitem" id="topbar-compact-topology-warning" className={topologyErrors.length > 0 && !topologyWarningPanelClosed ? "active" : ""} onClick={openTopologyWarningPanel} disabled={modelActionsDisabled || topologyErrors.length === 0} aria-label="告警窗口"><Bell size={16}/><span>拓扑告警</span></button>
+              <button type="button" role="menuitem" id="topbar-compact-color-mode" className={colorDisplayMode === "voltage" ? "active" : ""} disabled={modelActionsDisabled} onClick={() => toggleColorDisplayMode()} aria-label="颜色切换"><Paintbrush size={16}/><span>{colorDisplayMode === "voltage" ? "电压等级" : "能源类型"}</span></button>
+              <button type="button" role="menuitem" id="topbar-compact-color-palette" disabled={modelActionsDisabled} onClick={openColorPaletteDialog} aria-label="配色设置"><Palette size={16}/><span>配色设置</span></button>
+              <button type="button" role="menuitem" id="topbar-compact-voltage-level" disabled={modelActionsDisabled} onClick={() => setVoltageLevelDialogOpen(true)} aria-label="电压等级设置"><Zap size={16}/><span>电压等级设置</span></button>
+              <button type="button" role="menuitem" id="topbar-compact-device-labels" className={deviceLabelsVisible ? "active" : ""} disabled={modelActionsDisabled} onClick={() => setDeviceLabelsVisible((current: boolean) => !current)} aria-label={deviceLabelsVisible ? "隐藏设备标识" : "显示设备标识"}><Type size={16}/><span>{deviceLabelsVisible ? "隐藏设备标识" : "显示设备标识"}</span></button>
+              <button type="button" role="menuitem" id="topbar-compact-device-measurements" className={deviceMeasurementsVisible ? "active" : ""} disabled={modelActionsDisabled} onClick={() => setDeviceMeasurementsVisible((current: boolean) => !current)} aria-label={deviceMeasurementsVisible ? "隐藏设备量测" : "显示设备量测"}><span className="topbar-compact-letter-icon">M</span><span>{deviceMeasurementsVisible ? "隐藏设备量测" : "显示设备量测"}</span></button>
+              <button type="button" role="menuitem" id="topbar-compact-electric-flow" className={electricFlowVisible ? "active" : ""} disabled={modelActionsDisabled} onClick={() => setElectricFlowVisible((current: boolean) => !current)} aria-label={electricFlowVisible ? "关闭电流流水线" : "开启电流流水线"}><span className="topbar-compact-flow-icon">&gt;</span><span>{electricFlowVisible ? "关闭电流流水线" : "开启电流流水线"}</span></button>
+              <button type="button" role="menuitem" id="topbar-compact-electric-flow-settings" disabled={modelActionsDisabled} onClick={() => setElectricFlowSettingsDialogOpen(true)} aria-label="电流流水线设置" aria-haspopup="dialog"><Settings2 size={16}/><span>电流流水线设置</span></button>
+              <button type="button" role="menuitem" id="topbar-compact-image-library" disabled={modelActionsDisabled} onClick={() => setImageTarget({ kind: "canvasIcon" })} aria-label="分类图标库"><FolderOpen size={16}/><span>分类图标库</span></button>
+            </div>
+          </div>
+        </div>
+      </div>
     </header>
+      <HiddenFileInputs scope={scope}/>
       {sendModelDialogOpen && (
         <Suspense fallback={null}>
           <SendModelDialog open={sendModelDialogOpen} onClose={() => setSendModelDialogOpen(false)} scope={scope}/>
@@ -1050,38 +2256,69 @@ type RecentGlyphsToolbarProps = {
 
 // 「选中操作」按钮组（组合 / 显示层级 / 对齐 / 旋转）连同隐藏的文件选择锚点。
 // 渲染在画布底部悬浮工具栏的左侧，与视口控制按钮同一条、以竖线分隔（见 styles.css 的 .viewport-controls .action-cluster）。
+/** 常驻文件选择隐藏锚点（置于顶栏根部，折叠功能区或切换标签页时始终可响应导入动作） */
+function HiddenFileInputs({ scope }: { scope: Record<string, any> }) {
+  const {
+    chooseCustomDeviceBackground, chooseDefinitionTemplateIcon, chooseImage,
+    chooseStateIconDrawingImport, chooseStateVisualImage,
+    customComponentSvgImportInputRef, customDeviceImageInputRef, definitionTemplateIconInputRef,
+    imageInputRef, importCustomComponentSvg, importModelFile, importSchemeFile,
+    modelImportInputRef, schemeImportInputRef, stateIconDrawingImportInputRef, stateVisualImageInputRef
+  } = scope;
+
+  return (
+    <>
+      <input ref={imageInputRef} type="file" accept="image/*,.svg,image/svg+xml" data-image-import-kind="image" hidden multiple onChange={chooseImage}/>
+      <input ref={scope.imageArchiveInputRef} type="file" accept=".docx,.docm,.pptx,.pptm,.ppsx,.ppsm,.xlsx,.xlsm,.vsdx,.wps,.dps,.zip" data-image-import-kind="archive" hidden multiple onChange={chooseImage}/>
+      <input ref={customDeviceImageInputRef} type="file" accept="image/*,.svg,image/svg+xml" hidden onChange={chooseCustomDeviceBackground}/>
+      <input ref={customComponentSvgImportInputRef} type="file" accept=".svg,image/svg+xml" hidden onChange={importCustomComponentSvg}/>
+      <input ref={definitionTemplateIconInputRef} type="file" accept="image/*,.svg,image/svg+xml" hidden onChange={chooseDefinitionTemplateIcon}/>
+      <input ref={stateVisualImageInputRef} type="file" accept="image/*,.svg,image/svg+xml" hidden onChange={chooseStateVisualImage}/>
+      <input ref={stateIconDrawingImportInputRef} type="file" accept=".svg,image/svg+xml" hidden onChange={chooseStateIconDrawingImport}/>
+      <input ref={modelImportInputRef} type="file" accept=".json,application/json" hidden onChange={importModelFile}/>
+      <input ref={scope.svgModelImportInputRef} type="file" accept=".svg,image/svg+xml" hidden onChange={scope.importSvgModelFile}/>
+      <input ref={scope.dotModelImportInputRef} type="file" accept=".dot,text/vnd.graphviz" hidden onChange={scope.importDotModelFile}/>
+      <input ref={schemeImportInputRef} type="file" accept=".zip,application/zip,.json,application/json" hidden onChange={importSchemeFile}/>
+      <input ref={scope.libraryPackageImportInputRef} type="file" accept=".json,application/json" hidden onChange={scope.importLibraryPackageFile}/>
+      <input ref={scope.userCustomizationImportInputRef} type="file" accept=".json,application/json" hidden onChange={scope.importUserCustomizationFile}/>
+    </>
+  );
+}
+
 export function SelectionActionCluster({ scope }: { scope: Record<string, any> }) {
   const {
     AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical,
     AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical,
     AlignVerticalDistributeCenter, ArrowDown, ArrowUp, ChevronDown, ChevronsDown, ChevronsUp,
-    FlipHorizontal, FlipVertical, Group, Layers2, RotateCcw, RotateCw, Ungroup,
+    FlipHorizontal, FlipVertical, Grid2X2, Group, Layers2, RotateCcw, RotateCw, Ungroup,
     adjustSelectedDisplayLayer, alignSelected, canAdjustSelectedDisplayLayer,
     canGroupSelectedGraphics, canUngroupSelectedGraphics,
-    chooseCustomDeviceBackground, chooseDefinitionTemplateIcon, chooseImage,
-    chooseStateIconDrawingImport, chooseStateVisualImage,
-    customComponentSvgImportInputRef, customDeviceImageInputRef, definitionTemplateIconInputRef,
-    distributeSelected, groupSelectedGraphics, imageInputRef,
-    importCustomComponentSvg, importModelFile, importSchemeFile,
-    mirrorSelectedNodes, modelImportInputRef,
-    rotateSelectedLayoutUnits, schemeImportInputRef, selectedLayoutUnitCount,
-    stateIconDrawingImportInputRef, stateVisualImageInputRef, ungroupSelectedGraphics,
+    canAddTemplateFromSelection, canAutoShrinkContainer,
+    distributeSelected, groupSelectedGraphics,
+    mirrorSelectedNodes,
+    rotateSelectedLayoutUnits, selectedLayoutUnitCount,
+    ungroupSelectedGraphics,
     hasActiveModel
   } = scope;
   const modelActionsDisabled = !Boolean(hasActiveModel ?? scope.activeProjectKey);
-  const visible = (id: string) => isInterfaceCustomizationVisible(scope.interfaceCustomization, id);
+  const canOpenGroupMenu = Boolean(
+    canGroupSelectedGraphics || canUngroupSelectedGraphics || canAddTemplateFromSelection || canAutoShrinkContainer
+  );
 
   return (
     <div className="action-cluster">
       <div className="topbar-dropdown group-dropdown">
-        {T("组合操作", <button type="button" id="topbar-group" className="topbar-dropdown-trigger" disabled={modelActionsDisabled || (!canGroupSelectedGraphics && !canUngroupSelectedGraphics)} aria-label="组合操作"><Group size={16}/><ChevronDown size={13}/></button>)}
+        {T("组合、存模板与容器操作", <button type="button" id="topbar-group" className="topbar-dropdown-trigger ribbon-dropdown-btn" disabled={modelActionsDisabled || !canOpenGroupMenu} aria-label="组合操作" data-ribbon-label="组合"><Group size={16}/><ChevronDown className="ribbon-dropdown-caret" size={11}/></button>)}
         <div className="topbar-dropdown-menu" role="menu" aria-label="组合操作">
           <button id="topbar-group-merge" onClick={groupSelectedGraphics} disabled={modelActionsDisabled || !canGroupSelectedGraphics} title="组合" aria-label="组合"><Group size={16}/><span>组合</span></button>
           <button id="topbar-group-unmerge" onClick={ungroupSelectedGraphics} disabled={modelActionsDisabled || !canUngroupSelectedGraphics} title="解除组合" aria-label="解除组合"><Ungroup size={16}/><span>解除组合</span></button>
+          <button id="topbar-group-add-template" onClick={() => scope.openAddTemplateDialog?.()} disabled={modelActionsDisabled || !canAddTemplateFromSelection} title="添加到模板库" aria-label="添加到模板库"><Grid2X2 size={16}/><span>存为模板</span></button>
+          <button id="topbar-group-define-device" onClick={() => scope.openGroupDeviceDefinitionDialog?.()} disabled={modelActionsDisabled || !canAddTemplateFromSelection} title="定义为元件" aria-label="定义为元件"><Plus size={16}/><span>定义为元件</span></button>
+          <button id="topbar-group-auto-shrink" onClick={() => scope.autoShrinkContainer?.()} disabled={modelActionsDisabled || !canAutoShrinkContainer} title="容器自动收缩" aria-label="自动收缩"><Shrink size={16}/><span>自动收缩</span></button>
         </div>
       </div>
       <div className="topbar-dropdown display-layer-dropdown">
-        {T("显示层级", <button type="button" id="topbar-display-layer" className="topbar-dropdown-trigger" disabled={modelActionsDisabled || !canAdjustSelectedDisplayLayer} aria-label="显示层级"><Layers2 size={16}/><ChevronDown size={13}/></button>)}
+        {T("显示层级", <button type="button" id="topbar-display-layer" className="topbar-dropdown-trigger ribbon-dropdown-btn" disabled={modelActionsDisabled || !canAdjustSelectedDisplayLayer} aria-label="显示层级" data-ribbon-label="层级"><Layers2 size={16}/><ChevronDown className="ribbon-dropdown-caret" size={11}/></button>)}
         <div className="topbar-dropdown-menu" role="menu" aria-label="显示层级">
           <button id="topbar-display-layer-raise" onClick={() => adjustSelectedDisplayLayer("raise")} disabled={modelActionsDisabled || !canAdjustSelectedDisplayLayer} title="提升显示层级" aria-label="提升显示层级"><ArrowUp size={16}/><span>提升显示层级</span></button>
           <button id="topbar-display-layer-lower" onClick={() => adjustSelectedDisplayLayer("lower")} disabled={modelActionsDisabled || !canAdjustSelectedDisplayLayer} title="降低显示层级" aria-label="降低显示层级"><ArrowDown size={16}/><span>降低显示层级</span></button>
@@ -1090,7 +2327,7 @@ export function SelectionActionCluster({ scope }: { scope: Record<string, any> }
         </div>
       </div>
       <div className="topbar-dropdown align-dropdown">
-        {T("对齐操作", <button type="button" id="topbar-align" className="topbar-dropdown-trigger" disabled={modelActionsDisabled || selectedLayoutUnitCount < 2} aria-label="对齐操作"><AlignCenterHorizontal size={16}/><ChevronDown size={13}/></button>)}
+        {T("对齐与分布", <button type="button" id="topbar-align" className="topbar-dropdown-trigger ribbon-dropdown-btn" disabled={modelActionsDisabled || selectedLayoutUnitCount < 2} aria-label="对齐操作" data-ribbon-label="对齐"><AlignCenterHorizontal size={16}/><ChevronDown className="ribbon-dropdown-caret" size={11}/></button>)}
         <div className="topbar-dropdown-menu" role="menu" aria-label="对齐操作">
           <button id="topbar-align-left" onClick={() => alignSelected("left")} disabled={modelActionsDisabled || selectedLayoutUnitCount < 2} title="左对齐" aria-label="左对齐"><AlignStartVertical size={16}/><span>左对齐</span></button>
           <button id="topbar-align-right" onClick={() => alignSelected("right")} disabled={modelActionsDisabled || selectedLayoutUnitCount < 2} title="右对齐" aria-label="右对齐"><AlignEndVertical size={16}/><span>右对齐</span></button>
@@ -1103,7 +2340,7 @@ export function SelectionActionCluster({ scope }: { scope: Record<string, any> }
         </div>
       </div>
       <div className="topbar-dropdown rotate-dropdown">
-        {T("旋转操作", <button type="button" id="topbar-rotate" className="topbar-dropdown-trigger" disabled={modelActionsDisabled || selectedLayoutUnitCount < 1} aria-label="旋转操作"><RotateCw size={16}/><ChevronDown size={13}/></button>)}
+        {T("旋转与镜像", <button type="button" id="topbar-rotate" className="topbar-dropdown-trigger ribbon-dropdown-btn" disabled={modelActionsDisabled || selectedLayoutUnitCount < 1} aria-label="旋转操作" data-ribbon-label="旋转"><RotateCw size={16}/><ChevronDown className="ribbon-dropdown-caret" size={11}/></button>)}
         <div className="topbar-dropdown-menu" role="menu" aria-label="旋转操作">
           <button id="topbar-rotate-left" onClick={() => rotateSelectedLayoutUnits("left")} disabled={modelActionsDisabled || selectedLayoutUnitCount < 1} title="向左旋转90度" aria-label="向左旋转90度"><RotateCcw size={16}/><span>左转90度</span></button>
           <button id="topbar-rotate-right" onClick={() => rotateSelectedLayoutUnits("right")} disabled={modelActionsDisabled || selectedLayoutUnitCount < 1} title="向右旋转90度" aria-label="向右旋转90度"><RotateCw size={16}/><span>右转90度</span></button>
@@ -1111,19 +2348,6 @@ export function SelectionActionCluster({ scope }: { scope: Record<string, any> }
           <button id="topbar-mirror-vertical" onClick={() => mirrorSelectedNodes("vertical")} disabled={modelActionsDisabled || selectedLayoutUnitCount < 1} title="垂直镜像" aria-label="垂直镜像"><FlipVertical size={16}/><span>垂直镜像</span></button>
         </div>
       </div>
-      <input ref={imageInputRef} type="file" accept="image/*,.svg,image/svg+xml" data-image-import-kind="image" hidden multiple onChange={chooseImage}/>
-      <input ref={scope.imageArchiveInputRef} type="file" accept=".docx,.docm,.pptx,.pptm,.ppsx,.ppsm,.xlsx,.xlsm,.vsdx,.wps,.dps,.zip" data-image-import-kind="archive" hidden multiple onChange={chooseImage}/>
-      <input ref={customDeviceImageInputRef} type="file" accept="image/*,.svg,image/svg+xml" hidden onChange={chooseCustomDeviceBackground}/>
-      <input ref={customComponentSvgImportInputRef} type="file" accept=".svg,image/svg+xml" hidden onChange={importCustomComponentSvg}/>
-      <input ref={definitionTemplateIconInputRef} type="file" accept="image/*,.svg,image/svg+xml" hidden onChange={chooseDefinitionTemplateIcon}/>
-      <input ref={stateVisualImageInputRef} type="file" accept="image/*,.svg,image/svg+xml" hidden onChange={chooseStateVisualImage}/>
-      <input ref={stateIconDrawingImportInputRef} type="file" accept="image/*,.svg,image/svg+xml" hidden onChange={chooseStateIconDrawingImport}/>
-      <input ref={modelImportInputRef} type="file" accept=".json,application/json" hidden onChange={importModelFile}/>
-      <input ref={scope.svgModelImportInputRef} type="file" accept=".svg,image/svg+xml" hidden onChange={scope.importSvgModelFile}/>
-      <input ref={scope.dotModelImportInputRef} type="file" accept=".dot,text/vnd.graphviz" hidden onChange={scope.importDotModelFile}/>
-      <input ref={schemeImportInputRef} type="file" accept=".zip,application/zip,.json,application/json" hidden onChange={importSchemeFile}/>
-      <input ref={scope.libraryPackageImportInputRef} type="file" accept=".json,application/json" hidden onChange={scope.importLibraryPackageFile}/>
-      <input ref={scope.userCustomizationImportInputRef} type="file" accept=".json,application/json" hidden onChange={scope.importUserCustomizationFile}/>
     </div>
   );
 }
